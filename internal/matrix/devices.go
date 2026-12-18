@@ -3,9 +3,10 @@ package matrix
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"log"
+	"net/http"
+	"slices"
 	"sort"
 	"time"
 
@@ -74,17 +75,21 @@ func (c *Client) RenameDevice(ctx context.Context, deviceID, name string) error 
 // SignOutDevice deletes another session. The server asks for the account
 // password first (user interactive auth): without one, ErrNeedPassword.
 func (c *Client) SignOutDevice(ctx context.Context, deviceID, password string) error {
-	err := c.cli.DeleteDevice(ctx, id.DeviceID(deviceID), &mautrix.ReqDeleteDevice[any]{})
+	// DeleteDevice drops the 401 body, which holds the UIA session
+	req := mautrix.FullRequest{
+		Method:      http.MethodDelete,
+		URL:         c.cli.BuildClientURL("v3", "devices", deviceID),
+		RequestJSON: &mautrix.ReqDeleteDevice[any]{},
+	}
+	body, err := c.cli.MakeFullRequest(ctx, req)
 	if !isUIAError(err) {
 		return err
 	}
 	if password == "" {
 		return ErrNeedPassword
 	}
-	var httpErr mautrix.HTTPError
-	errors.As(err, &httpErr)
 	var uia mautrix.RespUserInteractive
-	if json.Unmarshal([]byte(httpErr.ResponseBody), &uia) != nil {
+	if json.Unmarshal(body, &uia) != nil {
 		return err
 	}
 	if !uia.HasSingleStageFlow(mautrix.AuthTypePassword) {
@@ -153,6 +158,10 @@ func (c *Client) checkIdentities(ctx context.Context, changed []id.UserID, befor
 				c.send(IdentityWarningMsg{UserID: user.String(), Text: fmt.Sprintf("%s has a new session %s that they did not verify.", user, deviceID)})
 			}
 		}
+	}
+	if slices.Contains(changed, c.cli.UserID) {
+		// A reset elsewhere drops our private keys and our verified state
+		c.sendStatus(ctx)
 	}
 	c.refreshShields(ctx)
 }

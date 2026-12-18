@@ -188,3 +188,15 @@ func TestInRoomVerificationRequestIsVerification(t *testing.T) {
 		t.Error("wrong verification event detection")
 	}
 }
+
+// Secrets from other devices are checked against the published keys
+func TestSeedPublicKey(t *testing.T) {
+	mach := crypto.NewOlmMachine(&mautrix.Client{UserID: "@me:example.org"}, nil, crypto.NewMemoryStore(nil), mautrix.NewMemoryStateStore().(crypto.StateStore))
+	keys, err := mach.GenerateCrossSigningKeys()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := seedPublicKey(keys.Seeds().SelfSigningKey); got != keys.PublicKeys().SelfSigningKey {
+		t.Errorf("seed gives %s, want %s", got, keys.PublicKeys().SelfSigningKey)
+	}
+}

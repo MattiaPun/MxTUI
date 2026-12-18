@@ -2,6 +2,7 @@ package matrix
 
 import (
 	"context"
+	"crypto/ed25519"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -171,9 +172,18 @@ func (c *Client) ResetRecovery(ctx context.Context, password string) error {
 	if c.mach == nil {
 		return errNoCrypto
 	}
+	old, _ := c.mach.GetOwnCrossSigningPublicKeys(ctx)
 	key, err := c.bootstrap(ctx, password)
 	if err != nil {
 		return err
+	}
+	if old != nil {
+		// Users we verified with the old keys are not verified anymore
+		for _, k := range []id.Ed25519{old.MasterKey, old.SelfSigningKey, old.UserSigningKey} {
+			if _, err := c.mach.CryptoStore.DropSignaturesByKey(ctx, c.cli.UserID, k); err != nil {
+				log.Printf("[CRYPTO] Drop old signatures: %v", err)
+			}
+		}
 	}
 	c.mu.Lock()
 	c.recoveryKey = key
@@ -271,7 +281,21 @@ func (c *Client) loadCrossSigningSecrets(ctx context.Context) {
 	err := c.mach.ImportCrossSigningKeys(crypto.CrossSigningSeeds{MasterKey: seeds[0], SelfSigningKey: seeds[1], UserSigningKey: seeds[2]})
 	if err != nil {
 		log.Printf("[CRYPTO] Load cross-signing keys: %v", err)
+		return
 	}
+	// A reset on another device replaced them while we were away
+	keys, _ := c.mach.CryptoStore.GetCrossSigningKeys(ctx, c.cli.UserID)
+	if master, ok := keys[id.XSUsageMaster]; ok && master.Key != c.mach.CrossSigningKeys.PublicKeys().MasterKey {
+		c.mach.CrossSigningKeys = nil
+	}
+}
+
+func seedPublicKey(seed []byte) id.Ed25519 {
+	return id.Ed25519(base64.RawStdEncoding.EncodeToString(ed25519.NewKeyFromSeed(seed).Public().(ed25519.PublicKey)))
+}
+
+func backupPublicKey(key *backup.MegolmBackupKey) id.Ed25519 {
+	return id.Ed25519(base64.RawStdEncoding.EncodeToString(key.PublicKey().Bytes()))
 }
 
 func decodeSecret(secret string) ([]byte, error) {
@@ -281,12 +305,23 @@ func decodeSecret(secret string) ([]byte, error) {
 // requestSecrets asks our verified devices for the private keys after
 // this device was verified by one of them.
 func (c *Client) requestSecrets(ctx context.Context) {
+	// Stored secrets can be stale after a reset elsewhere: only take keys
+	// that match the published ones
+	published, _ := c.mach.CryptoStore.GetCrossSigningKeys(ctx, c.cli.UserID)
+	usages := []id.CrossSigningUsage{id.XSUsageMaster, id.XSUsageSelfSigning, id.XSUsageUserSigning}
 	var seeds [3][]byte
 	for i, name := range []id.Secret{id.SecretXSMaster, id.SecretXSSelfSigning, id.SecretXSUserSigning} {
 		err := c.mach.GetOrRequestSecret(ctx, name, func(secret string) (bool, error) {
-			var err error
-			seeds[i], err = decodeSecret(secret)
-			return err == nil, nil
+			seed, err := decodeSecret(secret)
+			if err != nil || len(seed) != ed25519.SeedSize {
+				return false, nil
+			}
+			want, known := published[usages[i]]
+			if known && seedPublicKey(seed) != want.Key {
+				return false, nil
+			}
+			seeds[i] = seed
+			return true, nil
 		}, 30*time.Second)
 		if err != nil {
 			log.Printf("[CRYPTO] Request secret %s: %v", name, err)
@@ -296,13 +331,30 @@ func (c *Client) requestSecrets(ctx context.Context) {
 	err := c.mach.ImportCrossSigningKeys(crypto.CrossSigningSeeds{MasterKey: seeds[0], SelfSigningKey: seeds[1], UserSigningKey: seeds[2]})
 	if err != nil {
 		log.Printf("[CRYPTO] Import cross-signing keys: %v", err)
+	} else if err := c.storeCrossSigningSecrets(ctx); err != nil {
+		log.Printf("[CRYPTO] Store cross-signing keys: %v", err)
+	} else if err := c.mach.SignOwnDevice(ctx, c.mach.OwnIdentity()); err != nil {
+		// The other device signed us too; this only spares a key fetch
+		log.Printf("[CRYPTO] Sign this device: %v", err)
 	}
 
+	info, err := c.cli.GetKeyBackupLatestVersion(ctx)
+	if err != nil {
+		log.Printf("[CRYPTO] Key backup: %v", err)
+		return
+	}
 	var raw []byte
 	err = c.mach.GetOrRequestSecret(ctx, id.SecretMegolmBackupV1, func(secret string) (bool, error) {
-		var err error
-		raw, err = decodeSecret(secret)
-		return err == nil, nil
+		decoded, err := decodeSecret(secret)
+		if err != nil {
+			return false, nil
+		}
+		key, err := backup.MegolmBackupKeyFromBytes(decoded)
+		if err != nil || backupPublicKey(key) != info.AuthData.PublicKey {
+			return false, nil
+		}
+		raw = decoded
+		return true, nil
 	}, 30*time.Second)
 	if err != nil {
 		log.Printf("[CRYPTO] Request backup key: %v", err)
@@ -406,10 +458,14 @@ func (c *Client) resumeBackup(ctx context.Context) error {
 		return err
 	}
 	info, err := c.mach.GetAndVerifyLatestKeyBackupVersion(ctx, key)
-	if err != nil {
+	if err != nil || info == nil {
 		return err
 	}
-	if info == nil || info.Version != c.mach.KeyBackupVersion() {
+	if info.AuthData.PublicKey != backupPublicKey(key) {
+		// A reset elsewhere made a backup with a key we do not hold
+		return c.mach.SetKeyBackupVersion(ctx, "")
+	}
+	if info.Version != c.mach.KeyBackupVersion() {
 		// The backup changed elsewhere: a reset on another device
 		if err := c.restoreBackup(ctx, raw); err != nil {
 			return err
