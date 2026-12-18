@@ -49,7 +49,7 @@ func (m model) handleKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m.loginKeys(msg)
 	}
 
-	if m.e2ee.active() {
+	if m.e2eeShown() {
 		return m.e2eeKeys(msg)
 	}
 	if keyMatches(key, kb.Other.VerifySession) {

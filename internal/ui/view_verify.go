@@ -63,6 +63,14 @@ func (m model) e2eePopup() string {
 		lines = []string{title.Render("Verify a user"), "",
 			"Compare emoji with them, in person or on a call.", "", s.input.View()}
 
+	case popupReset:
+		lines = []string{warningStyle.Bold(true).Render("Reset encryption?"), "",
+			"This makes a new recovery key and key backup. Your old",
+			"recovery key stops working, and other users must verify",
+			"you again.", "",
+			subtleStyle.Render("[y] Reset   [n] Cancel")}
+		return popupStyle.Render(strings.Join(lines, "\n"))
+
 	case popupWarnings:
 		lines = []string{warningStyle.Bold(true).Render("Encryption warning"), ""}
 		for _, w := range s.warnings {

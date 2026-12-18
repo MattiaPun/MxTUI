@@ -29,6 +29,7 @@ const (
 	popupRename    // New name for a device
 	popupVerifyWho // User ID to verify
 	popupWarnings  // A verified user's keys changed
+	popupReset     // Confirm a new recovery key
 )
 
 // What a password prompt is for.
@@ -49,6 +50,7 @@ type e2eeState struct {
 	pwFor    int
 	target   string // Device of a rename or sign-out
 	asked    bool   // The unverified-session popup opened once already
+	deferred bool   // Opened by itself while the user typed: waits until the composer is left
 	key      string // Recovery key on show
 	copied   string // Copy result
 	devices  []matrix.Device
@@ -82,7 +84,7 @@ type roomTrustMsg struct {
 }
 
 func (s *e2eeState) open(popup int, prompt, value string, hidden bool) tea.Cmd {
-	s.popup, s.err, s.busy = popup, "", false
+	s.popup, s.err, s.busy, s.deferred = popup, "", false, false
 	if prompt == "" {
 		return nil
 	}
@@ -97,8 +99,24 @@ func (s *e2eeState) open(popup int, prompt, value string, hidden bool) tea.Cmd {
 	return textinput.Blink
 }
 
-// active reports whether a popup takes the keys.
+// active reports whether a popup is open.
 func (s *e2eeState) active() bool { return s.verify != nil || s.popup != popupNone }
+
+// e2eeShown reports whether a popup shows and takes the keys. One that
+// opened by itself waits while the composer has the focus, so it cannot
+// eat what the user types.
+func (m model) e2eeShown() bool {
+	return m.e2ee.active() && !(m.e2ee.deferred && m.focus == focusComposer)
+}
+
+// deferPopup holds back a popup that just opened by itself if the user is
+// typing, with a notice in the header instead.
+func (m *model) deferPopup(notice string) {
+	if m.focus == focusComposer {
+		m.e2ee.deferred = true
+		m.status = notice + ": press esc to see it"
+	}
+}
 
 func e2eeCmd(action string, f func(ctx context.Context) error) tea.Cmd {
 	return func() tea.Msg {
@@ -152,13 +170,16 @@ func (m model) handleE2EEMsg(msg tea.Msg) (model, tea.Cmd, bool) {
 		case msg.RecoveryKey != "":
 			s.key, s.copied = msg.RecoveryKey, ""
 			s.open(popupKey, "", "", false)
+			m.deferPopup("new recovery key")
 		case msg.NeedPassword && !s.asked:
 			s.asked = true
 			s.pwFor = pwSetup
 			cmd = s.open(popupPassword, "Password: ", "", true)
+			m.deferPopup("encryption setup needs your password")
 		case msg.CrossSigning && !msg.Verified && !s.asked && s.popup == popupNone:
 			s.asked = true
 			s.open(popupSecurity, "", "", false)
+			m.deferPopup("verify this session")
 		}
 		return m, tea.Batch(cmd, roomTrustCmd(m.client, m.openRoom)), true
 
@@ -169,6 +190,7 @@ func (m model) handleE2EEMsg(msg tea.Msg) (model, tea.Cmd, bool) {
 		s.warnings = append(s.warnings, msg.Text)
 		if s.popup == popupNone {
 			s.open(popupWarnings, "", "", false)
+			m.deferPopup("encryption warning")
 		}
 		return m, roomTrustCmd(m.client, m.openRoom), true
 
@@ -239,6 +261,7 @@ func (m *model) handleVerify(msg matrix.VerifyMsg) tea.Cmd {
 			return nil
 		}
 		s.verify = &verifyState{VerifyMsg: msg, user: msg.UserID, device: msg.DeviceID}
+		m.deferPopup("verification request from " + msg.UserID)
 		return nil
 	}
 	if s.verify == nil || (s.verify.TxnID != "" && s.verify.TxnID != msg.TxnID) {
@@ -306,6 +329,16 @@ func (m model) e2eeKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 
+	case popupReset:
+		switch {
+		case key == "y":
+			s.pwFor = pwReset
+			return m, s.open(popupPassword, "Password: ", "", true)
+		case key == "n" || back:
+			s.open(popupSecurity, "", "", false)
+		}
+		return m, nil
+
 	case popupWarnings:
 		if key == "enter" || back {
 			s.warnings = nil
@@ -353,8 +386,7 @@ func (m *model) securityKeys(key string, back bool) tea.Cmd {
 		s.open(popupDevices, "", "", false)
 		return devicesCmd(client)
 	case key == "n":
-		s.pwFor = pwReset
-		return s.open(popupPassword, "Password: ", "", true)
+		s.open(popupReset, "", "", false)
 	}
 	return nil
 }

@@ -155,3 +155,39 @@ func TestResetKeepsNewRecoveryKey(t *testing.T) {
 		t.Error("the reset result closed the recovery key popup")
 	}
 }
+
+func TestAutoPopupWaitsWhileTyping(t *testing.T) {
+	m := roomWithTimeline(t, bobMsg)
+	m, _ = update(t, m, "i", "hel")
+	m, _ = sendMsg(t, m, matrix.SecurityMsg{Ready: true, CrossSigning: true})
+	m, _ = sendMsg(t, m, matrix.VerifyMsg{TxnID: "t1", Step: matrix.VerifyRequested, UserID: "@bob:example.org"})
+	// "n" would start a reset in the security popup, "y" accept the request
+	m, _ = update(t, m, "n", "y", "lo")
+	if m.composer.Value() != "helnylo" || m.e2ee.verify.Step != matrix.VerifyRequested {
+		t.Fatalf("the popup took the keys: value=%q", m.composer.Value())
+	}
+	if strings.Contains(m.View(), "wants to verify you") {
+		t.Error("popup shown over the composer")
+	}
+	m, _ = update(t, m, "esc")
+	if !strings.Contains(m.View(), "wants to verify you") {
+		t.Error("popup should show once the composer is left")
+	}
+}
+
+func TestResetAsksFirst(t *testing.T) {
+	m := testModel(t)
+	m, _ = sendMsg(t, m, matrix.SecurityMsg{Ready: true, CrossSigning: true})
+	m, _ = press(t, m, "n")
+	if m.e2ee.popup != popupReset {
+		t.Fatalf("reset should ask first, popup=%d", m.e2ee.popup)
+	}
+	m, _ = press(t, m, "n")
+	if m.e2ee.popup != popupSecurity {
+		t.Fatal("n should cancel the reset")
+	}
+	m, _ = press(t, m, "n", "y")
+	if m.e2ee.popup != popupPassword || m.e2ee.pwFor != pwReset {
+		t.Fatal("y should ask for the password")
+	}
+}

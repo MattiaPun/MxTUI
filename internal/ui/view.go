@@ -17,7 +17,7 @@ func (m model) View() string {
 
 	base := m.BaseView()
 
-	if popup := m.e2eePopup(); popup != "" && m.viewMode == viewMain {
+	if popup := m.e2eePopup(); popup != "" && m.viewMode == viewMain && m.e2eeShown() {
 		return overlay.New(ContentModel{Content: popup}, BackgroundWrapper{RenderedView: base}, overlay.Center, overlay.Center, 0, 0).View()
 	}
 

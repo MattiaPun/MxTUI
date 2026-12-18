@@ -57,6 +57,9 @@ func (m *model) focusComposer() tea.Cmd {
 func (m *model) leaveComposer() {
 	m.composer.Blur()
 	m.focus = focusTimeline
+	if m.e2ee.deferred {
+		m.status = "" // The popup it announced shows now
+	}
 }
 
 func (m model) composerKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
