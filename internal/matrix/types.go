@@ -1,0 +1,57 @@
+package matrix
+
+import "time"
+
+// Flat structs the UI renders. No mautrix types cross into the ui package.
+
+type Room struct {
+	ID         string
+	Name       string
+	Topic      string
+	Alias      string
+	Unread     int
+	Highlight  int
+	IsDirect   bool
+	Encrypted  bool
+	Invite     bool
+	Order      int64 // Higher is more recent
+	MemberSize int
+}
+
+type MessageKind int
+
+const (
+	KindText MessageKind = iota
+	KindNotice
+	KindEmote
+	KindMedia
+	KindState // membership, topic, name changes
+	KindEncrypted
+	KindRedacted
+)
+
+type Message struct {
+	ID         string
+	Sender     string
+	SenderName string
+	Time       time.Time
+	Kind       MessageKind
+	Body       string
+	Edited     bool
+}
+
+// Sync modes shown in the timeline header.
+const (
+	ModeConnecting = "connecting"
+	ModeSliding    = "sliding sync"
+	ModeV2         = "sync v2"
+	ModeOffline    = "offline"
+)
+
+// UpdateMsg is sent to the UI after every processed sync batch.
+type UpdateMsg struct {
+	Rooms   []Room
+	Changed map[string]bool // Rooms whose timeline changed
+	Mode    string
+	Err     string
+}
