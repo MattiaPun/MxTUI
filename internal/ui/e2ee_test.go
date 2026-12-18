@@ -191,3 +191,13 @@ func TestResetAsksFirst(t *testing.T) {
 		t.Fatal("y should ask for the password")
 	}
 }
+
+func TestWrongPasswordKeepsResetText(t *testing.T) {
+	m := testModel(t)
+	m, _ = sendMsg(t, m, matrix.SecurityMsg{Ready: true, CrossSigning: true})
+	m, _ = press(t, m, "n", "y", "bad", "enter")
+	m, _ = sendMsg(t, m, e2eeResultMsg{action: "setup", err: matrix.ErrNeedPassword})
+	if m.e2ee.pwFor != pwReset || !strings.Contains(m.View(), "replaces your recovery key") {
+		t.Fatalf("re-prompt lost the reset text, pwFor=%d", m.e2ee.pwFor)
+	}
+}

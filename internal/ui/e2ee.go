@@ -211,10 +211,7 @@ func (m *model) handleE2EEResult(msg e2eeResultMsg) tea.Cmd {
 	s := &m.e2ee
 	s.busy = false
 	if errors.Is(msg.err, matrix.ErrNeedPassword) {
-		s.pwFor = pwSetup
-		if msg.action == "signout" {
-			s.pwFor = pwSignOut
-		}
+		// pwFor still says what the prompt was for: setup, reset or sign-out
 		cmd := s.open(popupPassword, "Password: ", "", true)
 		s.err = msg.err.Error()
 		return cmd
