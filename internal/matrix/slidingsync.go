@@ -1,0 +1,343 @@
+package matrix
+
+import (
+	"context"
+	"errors"
+	"log"
+	"net/http"
+	"strconv"
+	"time"
+
+	"maunium.net/go/mautrix"
+	"maunium.net/go/mautrix/event"
+	"maunium.net/go/mautrix/id"
+)
+
+// Simplified sliding sync, MSC4186. One list sorted by recency whose window
+// grows as the room list scrolls, plus a subscription for the open room.
+
+const (
+	slidingPageSize   = 100
+	slidingPollMillis = 30000
+	openRoomTimeline  = 50
+)
+
+var listRequiredState = [][2]string{
+	{"m.room.name", ""},
+	{"m.room.topic", ""},
+	{"m.room.avatar", ""},
+	{"m.room.encryption", ""},
+	{"m.room.canonical_alias", ""},
+	{"m.room.create", ""},
+	{"m.room.power_levels", ""},
+	{"m.room.member", "$ME"},
+}
+
+var openRoomRequiredState = append([][2]string{{"m.room.member", "$LAZY"}}, listRequiredState...)
+
+type slidingState struct {
+	pos    string
+	end    int // Inclusive end of the list window
+	count  int // Rooms the server has in the list
+	open   id.RoomID
+	cancel context.CancelFunc // Aborts the running long poll so new params apply now
+
+	crypto        bool   // Olm machine ready: request to-device and e2ee data
+	toDeviceSince string // Kept across connections, unlike pos
+}
+
+type ssList struct {
+	Ranges        [][2]int    `json:"ranges"`
+	RequiredState [][2]string `json:"required_state"`
+	TimelineLimit int         `json:"timeline_limit"`
+}
+
+type ssRoomSub struct {
+	RequiredState [][2]string `json:"required_state"`
+	TimelineLimit int         `json:"timeline_limit"`
+}
+
+type ssRequest struct {
+	Lists             map[string]ssList       `json:"lists"`
+	RoomSubscriptions map[id.RoomID]ssRoomSub `json:"room_subscriptions,omitempty"`
+	Extensions        ssExtensions            `json:"extensions"`
+}
+
+type ssEnabled struct {
+	Enabled bool   `json:"enabled"`
+	Since   string `json:"since,omitempty"` // to_device only
+}
+
+// Receipts and typing come with phase 2, which shows them.
+type ssExtensions struct {
+	ToDevice    *ssEnabled `json:"to_device,omitempty"`
+	E2EE        *ssEnabled `json:"e2ee,omitempty"`
+	AccountData *ssEnabled `json:"account_data,omitempty"`
+}
+
+type ssExtensionsResponse struct {
+	ToDevice *struct {
+		NextBatch string         `json:"next_batch"`
+		Events    []*event.Event `json:"events"`
+	} `json:"to_device"`
+	E2EE *struct {
+		DeviceLists mautrix.DeviceLists `json:"device_lists"`
+		OTKCount    *mautrix.OTKCount   `json:"device_one_time_keys_count"`
+	} `json:"e2ee"`
+	AccountData *struct {
+		Global []*event.Event `json:"global"`
+	} `json:"account_data"`
+}
+
+type ssHero struct {
+	UserID      id.UserID `json:"user_id"`
+	Displayname string    `json:"displayname"`
+}
+
+type ssRoom struct {
+	Name              string         `json:"name"`
+	Heroes            []ssHero       `json:"heroes"`
+	Initial           bool           `json:"initial"`
+	RequiredState     []*event.Event `json:"required_state"`
+	InviteState       []*event.Event `json:"invite_state"`
+	Timeline          []*event.Event `json:"timeline"`
+	PrevBatch         string         `json:"prev_batch"`
+	Limited           bool           `json:"limited"`
+	NotificationCount *int           `json:"notification_count"`
+	HighlightCount    *int           `json:"highlight_count"`
+	JoinedCount       *int           `json:"joined_count"`
+	IsDM              *bool          `json:"is_dm"`
+}
+
+type ssResponse struct {
+	Pos   string `json:"pos"`
+	Lists map[string]struct {
+		Count int `json:"count"`
+	} `json:"lists"`
+	Rooms      map[id.RoomID]ssRoom `json:"rooms"`
+	Extensions ssExtensionsResponse `json:"extensions"`
+}
+
+// request builds the next request body. Caller holds c.mu.
+func (s *slidingState) request() ssRequest {
+	if s.end == 0 {
+		s.end = slidingPageSize - 1
+	}
+	req := ssRequest{Lists: map[string]ssList{
+		"all": {Ranges: [][2]int{{0, s.end}}, RequiredState: listRequiredState, TimelineLimit: 1},
+	}}
+	req.Extensions.AccountData = &ssEnabled{Enabled: true}
+	if s.crypto {
+		req.Extensions.ToDevice = &ssEnabled{Enabled: true, Since: s.toDeviceSince}
+		req.Extensions.E2EE = &ssEnabled{Enabled: true}
+	}
+	if s.open != "" {
+		req.RoomSubscriptions = map[id.RoomID]ssRoomSub{
+			s.open: {RequiredState: openRoomRequiredState, TimelineLimit: openRoomTimeline},
+		}
+	}
+	return req
+}
+
+// wake aborts the running long poll. Caller holds c.mu.
+func (s *slidingState) wake() {
+	if s.cancel != nil {
+		s.cancel()
+	}
+}
+
+func (c *Client) runSliding(ctx context.Context) error {
+	backoff := time.Second
+	poll := false // The first request returns at once, even when resuming a saved pos
+	for ctx.Err() == nil {
+		reqCtx, cancel := context.WithCancel(ctx)
+		c.mu.Lock()
+		c.slide.cancel = cancel
+		body := c.slide.request()
+		pos := c.slide.pos
+		c.mu.Unlock()
+
+		resp, err := c.slidingRequest(reqCtx, pos, body, poll)
+		woken := reqCtx.Err() != nil
+		cancel()
+
+		if err != nil {
+			switch {
+			case ctx.Err() != nil:
+				return nil
+			case woken:
+				continue
+			case errCode(err) == "M_UNKNOWN_POS":
+				// Session expired on the server: start a new connection.
+				c.mu.Lock()
+				c.slide.pos = ""
+				c.mu.Unlock()
+				continue
+			case sessionExpired(c, err):
+				return nil
+			case errCode(err) == mautrix.MUnrecognized.ErrCode || statusCode(err) == http.StatusNotFound:
+				return errSlidingUnsupported
+			}
+			c.setMode(ModeOffline, err.Error())
+			if !sleep(ctx, backoff) {
+				return nil
+			}
+			backoff = min(backoff*2, 30*time.Second)
+			continue
+		}
+
+		backoff, poll = time.Second, true
+		state := c.applySliding(resp)
+		c.processCrypto(ctx, resp, state)
+	}
+	return nil
+}
+
+func (c *Client) slidingRequest(ctx context.Context, pos string, body ssRequest, poll bool) (*ssResponse, error) {
+	query := map[string]string{"timeout": "0"}
+	if pos != "" {
+		query["pos"] = pos
+	}
+	if pos != "" && poll {
+		query["timeout"] = strconv.Itoa(slidingPollMillis)
+	}
+	url := c.cli.BuildURLWithQuery(mautrix.ClientURLPath{"unstable", slidingFeature, "sync"}, query)
+
+	var resp ssResponse
+	_, err := c.cli.MakeFullRequest(ctx, mautrix.FullRequest{
+		Method:       http.MethodPost,
+		URL:          url,
+		RequestJSON:  body,
+		ResponseJSON: &resp,
+		MaxAttempts:  1,
+	})
+	if err != nil {
+		return nil, err
+	}
+	if resp.Pos == "" {
+		return nil, errors.New("sliding sync response without pos")
+	}
+	return &resp, nil
+}
+
+// applySliding merges rooms and account data. It returns the state events
+// for the crypto state store. Caller must not hold c.mu.
+func (c *Client) applySliding(resp *ssResponse) []*event.Event {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	if ad := resp.Extensions.AccountData; ad != nil {
+		c.applyAccountData(ad.Global)
+	}
+	var stateEvents []*event.Event
+
+	c.slide.pos = resp.Pos
+	if list, ok := resp.Lists["all"]; ok {
+		c.slide.count = list.Count
+	}
+
+	for roomID, room := range resp.Rooms {
+		u := roomUpdate{
+			ServerName: room.Name,
+			state:      append(room.RequiredState, room.InviteState...),
+			Timeline:   room.Timeline,
+			limited:    room.Limited || room.Initial,
+			PrevBatch:  room.PrevBatch,
+			Unread:     room.NotificationCount,
+			Highlight:  room.HighlightCount,
+			MemberSize: room.JoinedCount,
+			isDM:       room.IsDM,
+		}
+		if len(room.Heroes) > 0 {
+			u.heroNames = make(map[id.UserID]string, len(room.Heroes))
+			for _, h := range room.Heroes {
+				u.Heroes = append(u.Heroes, h.UserID)
+				u.heroNames[h.UserID] = h.Displayname
+			}
+		}
+		c.applyRoom(roomID, u)
+		for _, evt := range u.state {
+			evt.RoomID = roomID
+			stateEvents = append(stateEvents, evt)
+		}
+		for _, evt := range room.Timeline {
+			if evt.StateKey != nil {
+				stateEvents = append(stateEvents, evt)
+			}
+		}
+	}
+
+	c.mode, c.lastErr = ModeSliding, ""
+	c.emit()
+	return stateEvents
+}
+
+// processCrypto feeds the e2ee and to_device extensions to the Olm machine,
+// as the crypto helper does for /sync v2. The to_device token only moves
+// after its events are handled, so a crash replays them instead of losing
+// them. Runs on the sync goroutine, outside c.mu.
+func (c *Client) processCrypto(ctx context.Context, resp *ssResponse, state []*event.Event) {
+	if c.crypto == nil {
+		return
+	}
+	mach := c.crypto.Machine()
+
+	for _, evt := range state {
+		c.cli.StateStoreSyncHandler(ctx, evt)
+		switch evt.Type {
+		case event.StateMember:
+			mach.HandleMemberEvent(ctx, evt)
+		case event.StateHistoryVisibility:
+			mach.HandleHistoryVisibility(ctx, evt)
+		}
+	}
+
+	if e2ee := resp.Extensions.E2EE; e2ee != nil {
+		mach.HandleDeviceLists(ctx, &e2ee.DeviceLists, "")
+		if e2ee.OTKCount != nil { // Absent means unchanged, not zero
+			mach.HandleOTKCounts(ctx, e2ee.OTKCount)
+		}
+	}
+
+	td := resp.Extensions.ToDevice
+	if td == nil {
+		return
+	}
+	for _, evt := range td.Events {
+		evt.Type.Class = event.ToDeviceEventType
+		if err := evt.Content.ParseRaw(evt.Type); err != nil {
+			log.Printf("[CRYPTO] Bad to-device event %s: %v", evt.Type.Type, err)
+			continue
+		}
+		mach.HandleToDeviceEvent(ctx, evt)
+	}
+	mach.MarkOlmHashSavePoint(ctx)
+
+	c.mu.Lock()
+	c.slide.toDeviceSince = td.NextBatch
+	c.dirty = true
+	c.mu.Unlock()
+}
+
+// OpenRoom subscribes to the room so its timeline and members stream in.
+// Only one room is subscribed at a time. No-op under /sync v2.
+func (c *Client) OpenRoom(roomID string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.mode == ModeV2 || c.slide.open == id.RoomID(roomID) {
+		return
+	}
+	c.slide.open = id.RoomID(roomID)
+	c.slide.wake()
+}
+
+// LoadMoreRooms grows the sliding window when the list is near its end.
+func (c *Client) LoadMoreRooms() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.mode != ModeSliding || c.slide.count <= c.slide.end+1 {
+		return
+	}
+	c.slide.end += slidingPageSize
+	c.slide.wake()
+}

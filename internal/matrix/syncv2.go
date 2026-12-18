@@ -1,0 +1,138 @@
+package matrix
+
+import (
+	"context"
+	"time"
+
+	"maunium.net/go/mautrix"
+	"maunium.net/go/mautrix/event"
+	"maunium.net/go/mautrix/id"
+)
+
+// v2Syncer reports failed syncs to the UI. It embeds DefaultSyncer so the
+// crypto helper can hook into it later (it needs an ExtensibleSyncer).
+type v2Syncer struct {
+	*mautrix.DefaultSyncer
+	c *Client
+}
+
+func (s v2Syncer) OnFailedSync(_ *mautrix.RespSync, err error) (time.Duration, error) {
+	if errCode(err) == mautrix.MUnknownToken.ErrCode {
+		return 0, err // Stops SyncWithContext
+	}
+	s.c.setMode(ModeOffline, err.Error())
+	return 5 * time.Second, nil
+}
+
+// setupSyncer installs the /sync v2 syncer. The crypto helper needs it even
+// under sliding sync. The client is its own sync store: next_batch is saved
+// together with the room state it belongs to.
+func (c *Client) setupSyncer() {
+	syncer := mautrix.NewDefaultSyncer()
+	syncer.FilterJSON = &mautrix.Filter{Room: &mautrix.RoomFilter{
+		Timeline: &mautrix.FilterPart{Limit: 30, LazyLoadMembers: true},
+		State:    &mautrix.FilterPart{LazyLoadMembers: true},
+	}}
+	syncer.OnSync(func(_ context.Context, resp *mautrix.RespSync, _ string) bool {
+		c.applyV2(resp)
+		return true
+	})
+	c.cli.Syncer = v2Syncer{DefaultSyncer: syncer, c: c}
+	c.cli.Store = c
+}
+
+func (c *Client) runV2(ctx context.Context) {
+	// mautrix long-polls from the first request when resuming a saved token.
+	// /versions just answered, so the server is reachable: show the mode now.
+	c.mu.Lock()
+	resumed := c.nextBatch != ""
+	c.mu.Unlock()
+	if resumed {
+		c.setMode(ModeV2, "")
+	}
+	for ctx.Err() == nil {
+		err := c.cli.SyncWithContext(ctx)
+		if ctx.Err() != nil {
+			return
+		}
+		if sessionExpired(c, err) {
+			return
+		}
+		if err != nil {
+			c.setMode(ModeOffline, err.Error())
+		}
+		sleep(ctx, 5*time.Second)
+	}
+}
+
+// mautrix.SyncStore. The filter is created again on each start.
+func (c *Client) SaveFilterID(context.Context, id.UserID, string) error { return nil }
+func (c *Client) LoadFilterID(context.Context, id.UserID) (string, error) {
+	return "", nil
+}
+
+func (c *Client) SaveNextBatch(_ context.Context, _ id.UserID, token string) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.nextBatch, c.dirty = token, true
+	return nil
+}
+
+func (c *Client) LoadNextBatch(context.Context, id.UserID) (string, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.nextBatch, nil
+}
+
+func (c *Client) applyV2(resp *mautrix.RespSync) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	c.applyAccountData(resp.AccountData.Events)
+
+	for roomID, room := range resp.Rooms.Join {
+		u := roomUpdate{
+			Heroes:    room.Summary.Heroes,
+			state:     room.State.Events,
+			Timeline:  room.Timeline.Events,
+			limited:   room.Timeline.Limited,
+			PrevBatch: room.Timeline.PrevBatch,
+		}
+		if n := room.Summary.MemberCount(); n > 0 {
+			u.MemberSize = &n
+		}
+		if room.UnreadNotifications != nil {
+			u.Unread = &room.UnreadNotifications.NotificationCount
+			u.Highlight = &room.UnreadNotifications.HighlightCount
+		}
+		c.applyRoom(roomID, u)
+	}
+	for roomID, room := range resp.Rooms.Invite {
+		c.applyRoom(roomID, roomUpdate{state: room.State.Events})
+	}
+	for roomID := range resp.Rooms.Leave {
+		delete(c.rooms, roomID)
+	}
+
+	c.mode, c.lastErr = ModeV2, ""
+	c.emit()
+}
+
+// applyAccountData reads m.direct from global account data. Caller holds c.mu.
+func (c *Client) applyAccountData(events []*event.Event) {
+	for _, evt := range events {
+		if evt.Type.Type != event.AccountDataDirectChats.Type {
+			continue
+		}
+		evt.Type.Class = event.AccountDataEventType
+		_ = evt.Content.ParseRaw(event.AccountDataDirectChats)
+		if direct, ok := evt.Content.Parsed.(*event.DirectChatsEventContent); ok {
+			c.direct = make(map[id.RoomID]bool)
+			for _, rooms := range *direct {
+				for _, roomID := range rooms {
+					c.direct[roomID] = true
+				}
+			}
+		}
+	}
+}
