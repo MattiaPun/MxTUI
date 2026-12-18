@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"github.com/MattiaPun/MxTUI/internal/config"
 	"go.mau.fi/util/dbutil"
@@ -124,6 +125,8 @@ func (c *Client) saveState() error {
 			saved.Timeline = saved.Timeline[len(saved.Timeline)-savedTimeline:]
 			saved.PrevBatch = ""
 		}
+		// A local echo still sending would show as sending forever
+		saved.Timeline = slices.DeleteFunc(slices.Clone(saved.Timeline), func(m Message) bool { return m.Pending })
 		saved.UTD = nil
 		for _, m := range saved.Timeline {
 			if evt, ok := r.UTD[id.EventID(m.ID)]; ok {

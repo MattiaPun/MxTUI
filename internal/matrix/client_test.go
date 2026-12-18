@@ -168,3 +168,22 @@ func TestSlidingExtensionsNeedCrypto(t *testing.T) {
 		t.Fatal("crypto extensions missing")
 	}
 }
+
+func TestPendingEchoNotSaved(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	acc := config.Account{Homeserver: "http://hs", UserID: "@a:hs", DeviceID: "DEV", AccessToken: "x"}
+	c, _ := New(acc, func(any) {})
+	r := c.room("!r:hs")
+	r.Timeline = []Message{{ID: "$1"}, {ID: "txn", Pending: true}}
+	if err := c.saveState(); err != nil {
+		t.Fatal(err)
+	}
+	c2, _ := New(acc, func(any) {})
+	c2.loadState()
+	if got := c2.rooms["!r:hs"].Timeline; len(got) != 1 || got[0].ID != "$1" {
+		t.Errorf("restored %+v, want the pending echo dropped", got)
+	}
+	if len(r.Timeline) != 2 {
+		t.Error("saving changed the live timeline")
+	}
+}
