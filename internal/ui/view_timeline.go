@@ -59,7 +59,10 @@ func (m model) timelineHeader(width int) string {
 
 	var right []string
 	if room := m.openRoomData(); room != nil && room.Encrypted {
-		right = append(right, specialStyle.Render("E2E"))
+		right = append(right, m.trustLabel(room.ID))
+	}
+	if st := m.e2ee.status; st.CrossSigning && !st.Verified {
+		right = append(right, warningStyle.Render("unverified session ("+join(config.AppConfig.Keybinds.Other.VerifySession)+")"))
 	}
 	if m.status != "" {
 		right = append(right, warningStyle.Render(m.status))
@@ -148,7 +151,7 @@ func styledBody(msg *matrix.Message) string {
 	if msg.Edited {
 		body += subtleStyle.Render(" (edited)")
 	}
-	return body
+	return body + shieldMark(msg.Shield)
 }
 
 // wrap breaks text to width, keeping ANSI styles. Always returns at least one line.

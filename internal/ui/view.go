@@ -17,6 +17,10 @@ func (m model) View() string {
 
 	base := m.BaseView()
 
+	if popup := m.e2eePopup(); popup != "" && m.viewMode == viewMain {
+		return overlay.New(ContentModel{Content: popup}, BackgroundWrapper{RenderedView: base}, overlay.Center, overlay.Center, 0, 0).View()
+	}
+
 	if m.confirmLogout {
 		content := popupStyle.Render(lipgloss.JoinVertical(lipgloss.Center,
 			lipgloss.NewStyle().Bold(true).Render("Log out?"),
