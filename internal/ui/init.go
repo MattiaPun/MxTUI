@@ -21,6 +21,11 @@ func InitialModel(send func(tea.Msg)) model {
 		loginInputs: initialLoginInputs(),
 		loginFocus:  inputUser,
 		helpModel:   HelpModel{},
+		composer:    newComposer(),
+		readSent:    make(map[string]string),
+		reactInput:  newInput("emoji or :shortcode: "),
+		filter:      newInput("/ "),
+		recentEmoji: append([]string(nil), defaultEmoji...),
 	}
 
 	if config.AppCredentials.Account.LoggedIn() {

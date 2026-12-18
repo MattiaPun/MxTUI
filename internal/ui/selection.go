@@ -1,0 +1,177 @@
+package ui
+
+import (
+	"strings"
+
+	"github.com/MattiaPun/MxTUI/internal/config"
+	"github.com/MattiaPun/MxTUI/internal/matrix"
+	tea "github.com/charmbracelet/bubbletea"
+)
+
+// The timeline cursor is a message ID, so it stays on its message while
+// new messages arrive or history loads. Empty follows the newest message.
+
+func indexOf(msgs []matrix.Message, eventID string) int {
+	for i := range msgs {
+		if msgs[i].ID == eventID {
+			return i
+		}
+	}
+	return -1
+}
+
+// cursorIndex is the selected message, -1 for an empty timeline.
+func (m model) cursorIndex() int {
+	if i := indexOf(m.timeline, m.cursorMsg); i >= 0 {
+		return i
+	}
+	return len(m.timeline) - 1
+}
+
+func (m model) selectedMessage() *matrix.Message {
+	if i := m.cursorIndex(); i >= 0 {
+		return &m.timeline[i]
+	}
+	return nil
+}
+
+// selectedRange spans the visual selection, or just the cursor.
+func (m model) selectedRange() (int, int) {
+	cur := m.cursorIndex()
+	if m.anchor == "" {
+		return cur, cur
+	}
+	a := indexOf(m.timeline, m.anchor)
+	if a < 0 {
+		a = cur
+	}
+	return min(a, cur), max(a, cur)
+}
+
+func (m *model) setCursor(i int) {
+	if len(m.timeline) == 0 {
+		return
+	}
+	i = clamp(i, 0, len(m.timeline)-1)
+	m.cursorMsg = m.timeline[i].ID
+	if i == len(m.timeline)-1 && m.anchor == "" {
+		m.cursorMsg = "" // Back at the bottom: follow new messages
+	}
+}
+
+// scrollToCursor scrolls just enough to show the whole selected message.
+func (m *model) scrollToCursor() {
+	cur := m.cursorIndex()
+	_, owner := m.timelineRows()
+	first, last := -1, -1
+	for i, o := range owner {
+		if o == cur {
+			if first < 0 {
+				first = i
+			}
+			last = i
+		}
+	}
+	if first < 0 {
+		return
+	}
+	height := m.timelineBodyHeight()
+	end := len(owner) - m.scroll // Exclusive end of the visible lines
+	if last >= end {
+		m.scroll = len(owner) - last - 1
+	} else if first < end-height {
+		m.scroll = len(owner) - first - height
+	}
+	m.scroll = clamp(m.scroll, 0, len(owner)-height)
+}
+
+// cursorToView moves the cursor onto the screen after a page scroll.
+func (m *model) cursorToView() {
+	_, owner := m.timelineRows()
+	end := len(owner) - m.scroll
+	start := max(end-m.timelineBodyHeight(), 0)
+	cur := m.cursorIndex()
+	for i := start; i < end && i < len(owner); i++ {
+		if owner[i] == cur {
+			return
+		}
+	}
+	for i := end - 1; i >= start && i >= 0 && i < len(owner); i-- {
+		if owner[i] >= 0 {
+			m.setCursor(owner[i])
+			return
+		}
+	}
+}
+
+// canRelate reports whether a message can get replies, reactions or edits.
+func canRelate(msg *matrix.Message) bool {
+	return !msg.Pending && msg.Kind != matrix.KindState && msg.Kind != matrix.KindRedacted
+}
+
+// messageKeys handles the actions on the selected message. ok is false for
+// keys that are not message actions.
+func (m model) messageKeys(key string) (tea.Model, tea.Cmd, bool) {
+	kb := config.AppConfig.Keybinds
+	msg := m.selectedMessage()
+
+	switch {
+	case keyMatches(key, kb.Messages.Compose):
+		return m, m.focusComposer(), true
+	case keyMatches(key, kb.Messages.ToggleSelection):
+		if m.anchor != "" {
+			m.anchor = ""
+		} else if msg != nil {
+			m.anchor = msg.ID
+		}
+		return m, nil, true
+	case keyMatches(key, kb.Messages.Copy):
+		lo, hi := m.selectedRange()
+		if lo < 0 {
+			return m, nil, true
+		}
+		m.anchor = ""
+		if lo == hi {
+			return m, copyCmd(m.timeline[lo].Body, "message"), true
+		}
+		var lines []string
+		for _, s := range m.timeline[lo : hi+1] {
+			lines = append(lines, "["+s.Time.Format(config.AppConfig.App.TimestampFormat)+"] "+s.SenderName+": "+s.Body)
+		}
+		return m, copyCmd(strings.Join(lines, "\n"), "messages"), true
+	case keyMatches(key, kb.Messages.CopyLink):
+		if msg == nil || msg.Pending {
+			return m, nil, true
+		}
+		return m, copyCmd(matrix.EventLink(m.openRoom, msg.ID), "link"), true
+	}
+
+	if msg == nil || !canRelate(msg) {
+		return m, nil, keyMatches(key, kb.Messages.Reply) || keyMatches(key, kb.Messages.Edit) ||
+			keyMatches(key, kb.Messages.Delete) || keyMatches(key, kb.Messages.React)
+	}
+	mine := m.client != nil && msg.Sender == m.client.UserID()
+
+	switch {
+	case keyMatches(key, kb.Messages.Reply):
+		m.replyTo, m.editing = msg.ID, ""
+		return m, m.focusComposer(), true
+	case keyMatches(key, kb.Messages.Edit):
+		if !mine || (msg.Kind != matrix.KindText && msg.Kind != matrix.KindEmote) {
+			m.status = "only your own text messages can be edited"
+			return m, nil, true
+		}
+		m.editing, m.editEmote, m.replyTo = msg.ID, msg.Kind == matrix.KindEmote, ""
+		m.composer.SetValue(msg.Body)
+		m.composer.SetHeight(m.composerRows())
+		return m, m.focusComposer(), true
+	case keyMatches(key, kb.Messages.Delete):
+		m.confirmDelete = msg.ID
+		return m, nil, true
+	case keyMatches(key, kb.Messages.React):
+		m.reacting, m.reactTarget = true, msg.ID
+		m.reactInput.Reset()
+		return m, m.reactInput.Focus(), true
+	}
+	return m, nil, false
+}

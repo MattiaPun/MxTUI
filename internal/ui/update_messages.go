@@ -17,11 +17,11 @@ func (m model) handleSyncUpdate(msg matrix.UpdateMsg) (tea.Model, tea.Cmd) {
 
 	// Keep the cursor on the same room when the order changes
 	var selected string
-	if m.cursorRooms < len(m.rooms) {
-		selected = m.rooms[m.cursorRooms].ID
+	if rooms := m.roomList(); m.cursorRooms < len(rooms) {
+		selected = rooms[m.cursorRooms].ID
 	}
 	m.rooms = msg.Rooms
-	for i, r := range m.rooms {
+	for i, r := range m.roomList() {
 		if r.ID == selected {
 			m.cursorRooms = i
 			break
@@ -33,20 +33,58 @@ func (m model) handleSyncUpdate(msg matrix.UpdateMsg) (tea.Model, tea.Cmd) {
 	if m.openRoom != "" && msg.Changed[m.openRoom] {
 		m.refreshTimeline()
 	}
+	if m.openRoom != "" && m.openRoomData() == nil {
+		// Left or forgotten elsewhere (or with /leave): close it
+		m.openRoom, m.timeline, m.replyTo, m.editing = "", nil, "", ""
+		if m.focus != focusRooms {
+			m.composer.Blur()
+			m.focus = focusRooms
+		}
+	}
 
-	return m, m.maybePaginate()
+	return m, tea.Batch(m.maybePaginate(), m.markRead())
+}
+
+// markRead moves the read marker to the newest message of the open room.
+func (m *model) markRead() tea.Cmd {
+	if m.client == nil || m.openRoom == "" {
+		return nil
+	}
+	for i := len(m.timeline) - 1; i >= 0; i-- {
+		msg := m.timeline[i]
+		if msg.Pending {
+			continue
+		}
+		if m.readSent[m.openRoom] == msg.ID {
+			return nil
+		}
+		m.readSent[m.openRoom] = msg.ID
+		return markReadCmd(m.client, m.openRoom, msg.ID)
+	}
+	return nil
+}
+
+func (m model) handleActionResult(msg actionResultMsg) (tea.Model, tea.Cmd) {
+	if msg.err != nil {
+		log.Printf("[UI] Action failed: %v", msg.err)
+		m.status = msg.err.Error()
+	} else if msg.status != "" {
+		m.status = msg.status
+	}
+	return m, nil
 }
 
 // refreshTimeline reloads the open room. When scrolled up and new messages
 // arrive at the bottom, the scroll offset grows so the view stays put.
 func (m *model) refreshTimeline() {
 	oldLast := lastID(m.timeline)
-	oldLines := len(timelineLines(m.timeline, m.timelineWidth()))
+	oldLines, _ := m.timelineRows()
 
 	m.timeline = m.client.Timeline(m.openRoom)
 
 	if m.scroll > 0 && lastID(m.timeline) != oldLast {
-		m.scroll += len(timelineLines(m.timeline, m.timelineWidth())) - oldLines
+		newLines, _ := m.timelineRows()
+		m.scroll += len(newLines) - len(oldLines)
 	}
 }
 
@@ -82,8 +120,8 @@ func (m *model) maybePaginate() tea.Cmd {
 	if room := m.openRoomData(); room != nil && room.Invite {
 		return nil // No history before joining
 	}
-	lines := len(timelineLines(m.timeline, m.timelineWidth()))
-	if m.scroll+m.timelineBodyHeight() < lines {
+	lines, _ := m.timelineRows()
+	if m.scroll+m.timelineBodyHeight() < len(lines) {
 		return nil
 	}
 	m.paginating = true
@@ -151,6 +189,9 @@ func (m model) handleLogoutResult(msg logoutResultMsg) (tea.Model, tea.Cmd) {
 
 	m.client = nil
 	m.rooms, m.timeline, m.openRoom = nil, nil, ""
+	m.cursorMsg, m.anchor, m.replyTo, m.editing = "", "", "", ""
+	m.readSent = make(map[string]string)
+	m.composer.Reset()
 	m.atStart = make(map[string]bool)
 	m.cursorRooms, m.roomsOffset, m.scroll = 0, 0, 0
 	m.confirmLogout = false

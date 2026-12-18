@@ -1,0 +1,292 @@
+package ui
+
+import (
+	"fmt"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/MattiaPun/MxTUI/internal/config"
+	"github.com/MattiaPun/MxTUI/internal/matrix"
+	"github.com/charmbracelet/bubbles/textarea"
+	"github.com/charmbracelet/bubbles/textinput"
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
+)
+
+var commands = []string{"/dm", "/html", "/invite", "/join", "/leave", "/me", "/nick", "/plain", "/react", "/shrug", "/topic"}
+
+const shrug = `¯\_(ツ)_/¯`
+
+// Refresh our typing notification this often while the user types.
+const typingRefresh = matrix.TypingTimeout * 2 / 3
+
+func newComposer() textarea.Model {
+	ta := textarea.New()
+	ta.Prompt = "> "
+	ta.ShowLineNumbers = false
+	ta.CharLimit = 0
+	ta.MaxHeight = 0
+	ta.SetHeight(1)
+	ta.FocusedStyle.CursorLine = lipgloss.NewStyle()
+	ta.FocusedStyle.Placeholder = subtleStyle
+	ta.BlurredStyle.Placeholder = subtleStyle
+	ta.KeyMap.InsertNewline.SetEnabled(false) // Our own newline binding inserts it
+	return ta
+}
+
+func newInput(prompt string) textinput.Model {
+	in := textinput.New()
+	in.Prompt = prompt
+	return in
+}
+
+// composerRows is the input height: it grows with the text up to a limit.
+func (m model) composerRows() int {
+	return clamp(m.composer.LineCount(), 1, composerMaxRows)
+}
+
+func (m *model) focusComposer() tea.Cmd {
+	if m.openRoom == "" {
+		return nil
+	}
+	m.focus = focusComposer
+	return m.composer.Focus()
+}
+
+func (m *model) leaveComposer() {
+	m.composer.Blur()
+	m.focus = focusTimeline
+}
+
+func (m model) composerKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	key := msg.String()
+	kb := config.AppConfig.Keybinds.Composer
+
+	if m.openRoom == "" {
+		m.leaveComposer()
+		return m, nil
+	}
+	if !m.composer.Focused() {
+		m.composer.Focus() // Reached with tab
+	}
+
+	if !keyMatches(key, kb.Complete) {
+		m.completion = completion{} // Any other key ends the tab cycle
+	}
+
+	switch {
+	case keyMatches(key, kb.Cancel):
+		if m.editing != "" {
+			m.composer.Reset()
+		}
+		m.replyTo, m.editing = "", ""
+		m.leaveComposer()
+		return m, m.stopTyping()
+	case keyMatches(key, kb.Send):
+		return m.submit()
+	case keyMatches(key, kb.Newline):
+		m.composer.InsertString("\n")
+	case keyMatches(key, kb.Complete):
+		m.complete()
+	default:
+		var cmd tea.Cmd
+		m.composer, cmd = m.composer.Update(msg)
+		m.composer.SetHeight(m.composerRows())
+		return m, tea.Batch(cmd, m.typing())
+	}
+	m.composer.SetHeight(m.composerRows())
+	return m, nil
+}
+
+// typing tells the room we type, at most once per refresh interval.
+func (m *model) typing() tea.Cmd {
+	if !config.AppConfig.App.SendTyping || m.client == nil {
+		return nil
+	}
+	if strings.TrimSpace(m.composer.Value()) == "" || strings.HasPrefix(m.composer.Value(), "/") {
+		return m.stopTyping()
+	}
+	if time.Since(m.typingSent) < typingRefresh {
+		return nil
+	}
+	m.typingSent = time.Now()
+	return typingCmd(m.client, m.openRoom, true)
+}
+
+func (m *model) stopTyping() tea.Cmd {
+	if m.typingSent.IsZero() || m.client == nil {
+		return nil
+	}
+	m.typingSent = time.Time{}
+	return typingCmd(m.client, m.openRoom, false)
+}
+
+// submit sends the composer text or runs its slash command.
+func (m model) submit() (tea.Model, tea.Cmd) {
+	text := m.composer.Value()
+	if strings.TrimSpace(text) == "" {
+		return m, nil
+	}
+	stop := m.stopTyping()
+
+	draft := matrix.Draft{Text: text}
+	name, args, isCmd := parseCommand(text)
+	if isCmd {
+		d, cmd, errText := m.runCommand(name, args)
+		if errText != "" {
+			m.status = errText
+			return m, stop // Keep the text to fix it
+		}
+		if d == nil {
+			m.composer.Reset()
+			m.composer.SetHeight(1)
+			return m, tea.Batch(stop, cmd)
+		}
+		draft = *d
+	} else if strings.HasPrefix(text, "//") {
+		draft.Text = text[1:] // Escaped slash
+	}
+
+	draft.ReplyTo = m.replyTo
+	if m.editing != "" {
+		draft.EditOf, draft.ReplyTo, draft.Emote = m.editing, "", m.editEmote
+	}
+	m.replyTo, m.editing = "", ""
+	m.composer.Reset()
+	m.composer.SetHeight(1)
+	m.cursorMsg, m.scroll = "", 0 // Jump to the newest message
+	return m, tea.Batch(stop, sendCmd(m.client, m.openRoom, draft))
+}
+
+// parseCommand splits "/name args". "//text" is an escaped slash, not a command.
+func parseCommand(text string) (name, args string, ok bool) {
+	if !strings.HasPrefix(text, "/") || strings.HasPrefix(text, "//") {
+		return "", "", false
+	}
+	rest := text[1:]
+	i := strings.IndexAny(rest, " \n")
+	if i < 0 {
+		return strings.ToLower(rest), "", true
+	}
+	return strings.ToLower(rest[:i]), strings.TrimSpace(rest[i+1:]), true
+}
+
+// runCommand returns a draft to send, or a command to run, or an error text.
+func (m model) runCommand(name, args string) (*matrix.Draft, tea.Cmd, string) {
+	needArgs := map[string]string{
+		"join": "<#alias or !id>", "invite": "<@user:server>", "nick": "<name>", "dm": "<@user:server>",
+		"react": "<emoji>", "me": "<action>", "plain": "<text>", "html": "<html>",
+	}
+	if usage, ok := needArgs[name]; ok && args == "" {
+		return nil, nil, fmt.Sprintf("usage: /%s %s", name, usage)
+	}
+
+	room := m.openRoom
+	switch name {
+	case "me":
+		return &matrix.Draft{Text: args, Emote: true}, nil, ""
+	case "shrug":
+		return &matrix.Draft{Text: strings.TrimSpace(shrug + " " + args), Format: matrix.FormatPlain}, nil, ""
+	case "plain":
+		return &matrix.Draft{Text: args, Format: matrix.FormatPlain}, nil, ""
+	case "html":
+		return &matrix.Draft{Text: args, Format: matrix.FormatHTML}, nil, ""
+	case "join":
+		return nil, joinCmd(m.client, args), ""
+	case "leave":
+		return nil, leaveCmd(m.client, room), ""
+	case "invite":
+		return nil, inviteCmd(m.client, room, args), ""
+	case "nick":
+		return nil, nickCmd(m.client, args), ""
+	case "topic":
+		return nil, topicCmd(m.client, room, args), ""
+	case "dm":
+		return nil, dmCmd(m.client, args), ""
+	case "react":
+		target := m.selectedMessage()
+		if target == nil || !canRelate(target) {
+			return nil, nil, "no message to react to"
+		}
+		return nil, reactCmd(m.client, room, target.ID, shortcodeToEmoji(args)), ""
+	}
+	return nil, nil, "unknown command /" + name
+}
+
+// completion cycles through the candidates for the word at the end of the
+// composer while tab is pressed again and again.
+type completion struct {
+	prefix  string
+	options []string
+	idx     int
+}
+
+// complete replaces the last word with the next candidate.
+// ponytail: completes the word at the end of the text only, not at the cursor.
+func (m *model) complete() {
+	if m.completion.options == nil {
+		value := m.composer.Value()
+		start := strings.LastIndexAny(value, " \n") + 1
+		var members []matrix.Member
+		if m.client != nil {
+			members = m.client.Members(m.openRoom)
+		}
+		options := completions(value[start:], start == 0, members, m.rooms)
+		if len(options) == 0 {
+			return
+		}
+		m.completion = completion{prefix: value[:start], options: options, idx: -1}
+	}
+	m.completion.idx = (m.completion.idx + 1) % len(m.completion.options)
+	m.composer.SetValue(m.completion.prefix + m.completion.options[m.completion.idx] + " ")
+}
+
+// completions lists what a word can complete to: slash commands at the
+// start, @user IDs, #room aliases and :emoji: shortcodes.
+func completions(word string, first bool, members []matrix.Member, rooms []matrix.Room) []string {
+	if len(word) < 1 {
+		return nil
+	}
+	lower := strings.ToLower(word)
+	var out []string
+	switch word[0] {
+	case '/':
+		if first {
+			for _, c := range commands {
+				if strings.HasPrefix(c, lower) {
+					out = append(out, c)
+				}
+			}
+		}
+	case '@':
+		for _, mem := range members {
+			if strings.HasPrefix(strings.ToLower(mem.ID), lower) || strings.HasPrefix(strings.ToLower(mem.Name), lower[1:]) {
+				out = append(out, mem.ID)
+			}
+		}
+	case '#':
+		for _, r := range rooms {
+			if r.Alias != "" && strings.HasPrefix(strings.ToLower(r.Alias), lower) {
+				out = append(out, r.Alias)
+			}
+		}
+	case ':':
+		if len(word) < 2 {
+			return nil
+		}
+		var codes []string
+		for code := range emojiShortcodes {
+			if strings.HasPrefix(":"+code+":", lower) {
+				codes = append(codes, code)
+			}
+		}
+		sort.Strings(codes)
+		for _, code := range codes {
+			out = append(out, emojiShortcodes[code])
+		}
+		return out
+	}
+	sort.Strings(out)
+	return out
+}

@@ -5,6 +5,9 @@ import (
 
 	"github.com/MattiaPun/MxTUI/internal/config"
 	"github.com/MattiaPun/MxTUI/internal/matrix"
+	"time"
+
+	"github.com/charmbracelet/bubbles/textarea"
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 )
@@ -50,6 +53,30 @@ type model struct {
 	// Input state
 	lastKey string
 
+	// Composer
+	composer   textarea.Model
+	replyTo    string // Event ID
+	editing    string // Event ID of the own message being edited
+	editEmote  bool
+	completion completion
+	typingSent time.Time // Last typing notification, zero when not typing
+
+	// Timeline cursor and visual selection
+	cursorMsg string // Selected message ID; empty follows the newest message
+	anchor    string // Visual selection start; empty when off
+	readSent  map[string]string
+
+	// Popups
+	confirmDelete string // Event ID waiting for confirmation
+	reacting      bool
+	reactTarget   string
+	reactInput    textinput.Model
+	recentEmoji   []string
+
+	// Room filter
+	filtering bool
+	filter    textinput.Model
+
 	// View states
 	showHelp      bool
 	confirmLogout bool
@@ -91,4 +118,10 @@ type paginateResultMsg struct {
 
 type logoutResultMsg struct {
 	err error
+}
+
+// actionResultMsg ends a fire-and-forget action: an error, or a status line.
+type actionResultMsg struct {
+	status string
+	err    error
 }

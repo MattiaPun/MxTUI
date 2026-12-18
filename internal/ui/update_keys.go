@@ -60,6 +60,19 @@ func (m model) handleKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 
+	if m.confirmDelete != "" {
+		return m.confirmDeleteKeys(key)
+	}
+	if m.reacting {
+		return m.reactKeys(msg)
+	}
+	if m.filtering {
+		return m.filterKeys(msg)
+	}
+	if m.focus == focusComposer {
+		return m.composerKeys(msg)
+	}
+
 	if keyMatches(key, kb.Global.Help) {
 		m.showHelp = !m.showHelp
 		return m, nil
@@ -83,10 +96,22 @@ func (m model) handleKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 
 	if keyMatches(key, kb.Global.CycleFocusNext) {
 		m.focus = (m.focus + 1) % focusCount
+		if m.focus == focusComposer {
+			if cmd := m.focusComposer(); cmd != nil {
+				return m, cmd
+			}
+			m.focus = focusRooms // No room open: skip the composer
+		}
 		return m, nil
 	}
 	if keyMatches(key, kb.Global.CycleFocusPrev) {
 		m.focus = (m.focus - 1 + focusCount) % focusCount
+		if m.focus == focusComposer {
+			if cmd := m.focusComposer(); cmd != nil {
+				return m, cmd
+			}
+			m.focus = focusTimeline
+		}
 		return m, nil
 	}
 
@@ -110,10 +135,29 @@ func (m model) handleKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 }
 
 func (m model) roomKeys(key string) (tea.Model, tea.Cmd) {
-	nav := config.AppConfig.Keybinds.Navigation
+	kb := config.AppConfig.Keybinds
+	nav := kb.Navigation
 	page := m.roomListHeight()
+	rooms := m.roomList()
 
 	switch {
+	case keyMatches(key, kb.Search.FocusSearch):
+		m.filtering = true
+		return m, m.filter.Focus()
+	case keyMatches(key, kb.Global.Back) && m.filter.Value() != "":
+		var selected string
+		if m.cursorRooms < len(rooms) {
+			selected = rooms[m.cursorRooms].ID
+		}
+		m.filter.Reset()
+		m.cursorRooms = 0
+		for i, r := range m.rooms { // Stay on the selected room
+			if r.ID == selected {
+				m.cursorRooms = i
+			}
+		}
+	case keyMatches(key, kb.Messages.Compose):
+		return m, m.focusComposer()
 	case keyMatches(key, nav.Up):
 		m.cursorRooms--
 	case keyMatches(key, nav.Down):
@@ -121,7 +165,7 @@ func (m model) roomKeys(key string) (tea.Model, tea.Cmd) {
 	case keyMatches(key, nav.Top):
 		m.cursorRooms = 0
 	case keyMatches(key, nav.Bottom):
-		m.cursorRooms = len(m.rooms) - 1
+		m.cursorRooms = len(rooms) - 1
 	case keyMatches(key, nav.GoPageUp):
 		m.cursorRooms -= page
 	case keyMatches(key, nav.GoPageDown):
@@ -137,7 +181,7 @@ func (m model) roomKeys(key string) (tea.Model, tea.Cmd) {
 	}
 
 	m.fixRoomsOffset()
-	if m.cursorRooms >= len(m.rooms)-page/2 && m.client != nil {
+	if m.cursorRooms >= len(rooms)-page/2 && m.client != nil {
 		m.client.LoadMoreRooms()
 	}
 	return m, nil
@@ -145,21 +189,29 @@ func (m model) roomKeys(key string) (tea.Model, tea.Cmd) {
 
 // fixRoomsOffset clamps the cursor and scrolls the room list to keep it visible.
 func (m *model) fixRoomsOffset() {
-	m.cursorRooms = clamp(m.cursorRooms, 0, len(m.rooms)-1)
+	rooms := m.roomList()
+	m.cursorRooms = clamp(m.cursorRooms, 0, len(rooms)-1)
 	height := m.roomListHeight()
 	if m.cursorRooms < m.roomsOffset {
 		m.roomsOffset = m.cursorRooms
 	} else if m.cursorRooms >= m.roomsOffset+height {
 		m.roomsOffset = m.cursorRooms - height + 1
 	}
-	m.roomsOffset = clamp(m.roomsOffset, 0, len(m.rooms)-height)
+	m.roomsOffset = clamp(m.roomsOffset, 0, len(rooms)-height)
 }
 
 func (m model) openSelectedRoom() (tea.Model, tea.Cmd) {
-	if m.cursorRooms >= len(m.rooms) {
+	rooms := m.roomList()
+	if m.cursorRooms >= len(rooms) {
 		return m, nil
 	}
-	room := m.rooms[m.cursorRooms]
+	room := rooms[m.cursorRooms]
+	stop := m.stopTyping()
+	if room.ID != m.openRoom {
+		m.replyTo, m.editing, m.cursorMsg, m.anchor = "", "", "", ""
+		m.composer.Reset()
+		m.composer.SetHeight(1)
+	}
 	m.openRoom = room.ID
 	m.scroll = 0
 	m.status = ""
@@ -167,26 +219,41 @@ func (m model) openSelectedRoom() (tea.Model, tea.Cmd) {
 	m.timeline = m.client.Timeline(room.ID)
 	m.client.OpenRoom(room.ID)
 	m.focus = focusTimeline
-	return m, m.maybePaginate()
+	return m, tea.Batch(stop, m.maybePaginate(), m.markRead())
 }
 
 func (m model) timelineKeys(key string) (tea.Model, tea.Cmd) {
 	kb := config.AppConfig.Keybinds
 	nav := kb.Navigation
 	page := m.timelineBodyHeight()
-	total := len(timelineLines(m.timeline, m.timelineWidth()))
+	lines, _ := m.timelineRows()
+	total := len(lines)
+
+	if next, cmd, ok := m.messageKeys(key); ok {
+		return next, cmd
+	}
 
 	switch {
 	case keyMatches(key, kb.Global.Back):
+		if m.anchor != "" {
+			m.anchor = ""
+			return m, nil
+		}
 		m.focus = focusRooms
 		return m, nil
 	case keyMatches(key, nav.Up):
-		m.scroll++
+		m.setCursor(m.cursorIndex() - 1)
+		m.scrollToCursor()
+		return m, m.maybePaginate()
 	case keyMatches(key, nav.Down):
-		m.scroll--
+		m.setCursor(m.cursorIndex() + 1)
+		m.scrollToCursor()
+		return m, m.maybePaginate()
 	case keyMatches(key, nav.Top):
+		m.setCursor(0)
 		m.scroll = total
 	case keyMatches(key, nav.Bottom):
+		m.setCursor(len(m.timeline) - 1)
 		m.scroll = 0
 	case keyMatches(key, nav.GoPageUp):
 		m.scroll += page
@@ -201,6 +268,7 @@ func (m model) timelineKeys(key string) (tea.Model, tea.Cmd) {
 	}
 
 	m.scroll = clamp(m.scroll, 0, total-page)
+	m.cursorToView()
 	return m, m.maybePaginate()
 }
 

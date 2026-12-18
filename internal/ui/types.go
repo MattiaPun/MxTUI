@@ -3,6 +3,7 @@ package ui
 const (
 	focusRooms = iota
 	focusTimeline
+	focusComposer
 	focusCount
 )
 
@@ -30,6 +31,7 @@ const (
 	minHeight       = 25
 	railBreakpoint  = 100
 	railWidth       = 4 // Box width with padding, 6 columns with borders
-	composerInner   = 2
+	composerInner   = 2 // Typing line plus one input line
+	composerMaxRows = 5
 	groupingMinutes = 5
 )

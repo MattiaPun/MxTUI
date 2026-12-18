@@ -28,6 +28,14 @@ func (m model) View() string {
 		return overlay.New(ContentModel{Content: content}, BackgroundWrapper{RenderedView: base}, overlay.Center, overlay.Center, 0, 0).View()
 	}
 
+	if m.confirmDelete != "" {
+		return overlay.New(ContentModel{Content: deletePopup()}, BackgroundWrapper{RenderedView: base}, overlay.Center, overlay.Center, 0, 0).View()
+	}
+
+	if m.reacting {
+		return overlay.New(ContentModel{Content: m.reactPopup()}, BackgroundWrapper{RenderedView: base}, overlay.Center, overlay.Center, 0, 0).View()
+	}
+
 	if m.showHelp {
 		return overlay.New(m.helpModel, BackgroundWrapper{RenderedView: base}, overlay.Center, overlay.Center, 0, 0).View()
 	}
@@ -53,12 +61,16 @@ func (m model) layout() layout {
 	}
 	l.mainW = m.width - used - 2
 	l.listH = m.height - 2
-	l.timelineH = m.height - (composerInner + 2) - 2
+	l.timelineH = m.height - (m.composerHeight() + 2) - 2
 	return l
 }
 
-// Content area of the timeline: one cell of padding each side, header + blank line on top.
-func (m model) timelineWidth() int      { return max(m.layout().mainW-2, 10) }
+// composerHeight is the typing line plus the input rows.
+func (m model) composerHeight() int { return composerInner - 1 + m.composerRows() }
+
+// Content area of the timeline: one cell of padding each side, a cursor
+// gutter, header + blank line on top.
+func (m model) timelineWidth() int      { return max(m.layout().mainW-3, 10) }
 func (m model) timelineBodyHeight() int { return max(m.layout().timelineH-2, 1) }
 func (m model) roomListHeight() int     { return max(m.layout().listH-3, 1) }
 
@@ -98,7 +110,7 @@ func (m model) BaseView() string {
 	cols = append(cols, box(m.border(focusRooms), l.listW, l.listH, m.roomListContent(l.listW-2)))
 
 	timeline := box(m.border(focusTimeline), l.mainW, l.timelineH, m.timelineContent())
-	composer := box(borderStyle, l.mainW, composerInner, m.composerContent())
+	composer := titledBox(m.border(focusComposer), l.mainW, m.composerHeight(), m.composerTitle(), m.composerContent(l.mainW-2))
 	cols = append(cols, lipgloss.JoinVertical(lipgloss.Left, timeline, composer))
 
 	return lipgloss.JoinHorizontal(lipgloss.Top, cols...)
@@ -113,9 +125,17 @@ func (m model) roomListContent(width int) string {
 	}
 	header := lipgloss.NewStyle().Bold(true).Render("HOME")
 	summary := subtleStyle.Render(fmt.Sprintf("%d rooms · %d unread", len(m.rooms), unread))
+	if m.filtering || m.filter.Value() != "" {
+		summary = m.filter.View()
+	}
+	rooms := m.roomList()
 
 	lines := []string{header, summary, ""}
-	if len(m.rooms) == 0 {
+	if len(rooms) == 0 && m.filter.Value() != "" {
+		lines = append(lines, subtleStyle.Render("No matching rooms"))
+		return strings.Join(lines, "\n")
+	}
+	if len(rooms) == 0 {
 		empty := "No rooms yet"
 		if m.syncMode == matrix.ModeConnecting || m.syncMode == matrix.ModeOffline {
 			empty = "Loading rooms..."
@@ -125,8 +145,8 @@ func (m model) roomListContent(width int) string {
 	}
 
 	height := m.roomListHeight()
-	for i := m.roomsOffset; i < len(m.rooms) && i < m.roomsOffset+height; i++ {
-		lines = append(lines, m.roomLine(m.rooms[i], i, width))
+	for i := m.roomsOffset; i < len(rooms) && i < m.roomsOffset+height; i++ {
+		lines = append(lines, m.roomLine(rooms[i], i, width))
 	}
 	return strings.Join(lines, "\n")
 }
@@ -169,13 +189,52 @@ func (m model) roomLine(r matrix.Room, i, width int) string {
 	return cursor + nameStyle.Render(name) + gap + right
 }
 
-func (m model) composerContent() string {
+func (m model) composerContent(width int) string {
 	room := m.openRoomData()
 	if room == nil {
 		return "\n" + subtleStyle.Render("> select a room")
 	}
-	// ponytail: read-only until phase 2 brings the composer
-	return "\n" + subtleStyle.Render("> message "+room.Name)
+	m.composer.Placeholder = "message " + room.Name
+	m.composer.SetWidth(width)
+	return subtleStyle.Italic(true).Render(typingText(room.Typing)) + "\n" + m.composer.View()
+}
+
+func typingText(names []string) string {
+	switch len(names) {
+	case 0:
+		return ""
+	case 1:
+		return names[0] + " is typing..."
+	case 2, 3:
+		return strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1] + " are typing..."
+	}
+	return "several people are typing..."
+}
+
+// composerTitle is the border label: what the next message does.
+func (m model) composerTitle() string {
+	switch {
+	case m.editing != "":
+		return "EDITING"
+	case m.replyTo != "":
+		if i := indexOf(m.timeline, m.replyTo); i >= 0 {
+			return "REPLYING TO " + strings.ToUpper(m.timeline[i].SenderName)
+		}
+		return "REPLYING"
+	}
+	return ""
+}
+
+// titledBox is box with a label in the top border, like SubTUI's QUEUE label.
+func titledBox(style lipgloss.Style, w, h int, title, content string) string {
+	rendered := box(style, w, h, content)
+	if title == "" {
+		return rendered
+	}
+	title = ansi.Truncate(" "+title+" ", max(w-2, 1), "…")
+	top := "╭─" + title + strings.Repeat("─", max(w-1-lipgloss.Width(title), 0)) + "╮"
+	_, rest, _ := strings.Cut(rendered, "\n")
+	return lipgloss.NewStyle().Foreground(style.GetBorderTopForeground()).Render(top) + "\n" + rest
 }
 
 func (m model) openRoomData() *matrix.Room {

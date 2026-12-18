@@ -10,6 +10,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
+		m.composer.SetWidth(m.layout().mainW - 2)
 		m.fixRoomsOffset()
 		return m, m.maybePaginate()
 
@@ -30,6 +31,15 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case logoutResultMsg:
 		return m.handleLogoutResult(msg)
+
+	case actionResultMsg:
+		return m.handleActionResult(msg)
+	}
+
+	if m.viewMode == viewMain && m.focus == focusComposer {
+		var cmd tea.Cmd
+		m.composer, cmd = m.composer.Update(msg) // Cursor blink
+		return m, cmd
 	}
 
 	if m.viewMode == viewLogin {
