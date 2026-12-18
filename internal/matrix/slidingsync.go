@@ -36,11 +36,12 @@ var listRequiredState = [][2]string{
 var openRoomRequiredState = append([][2]string{{"m.room.member", "$LAZY"}}, listRequiredState...)
 
 type slidingState struct {
-	pos    string
-	end    int // Inclusive end of the list window
-	count  int // Rooms the server has in the list
-	open   id.RoomID
-	cancel context.CancelFunc // Aborts the running long poll so new params apply now
+	pos        string
+	end        int // Inclusive end of the list window
+	count      int // Rooms the server has in the list
+	open       id.RoomID
+	verifyRoom id.RoomID          // Room of a running in-room verification
+	cancel     context.CancelFunc // Aborts the running long poll so new params apply now
 
 	crypto        bool   // Olm machine ready: request to-device and e2ee data
 	toDeviceSince string // Kept across connections, unlike pos
@@ -131,10 +132,14 @@ func (s *slidingState) request() ssRequest {
 		req.Extensions.ToDevice = &ssEnabled{Enabled: true, Since: s.toDeviceSince}
 		req.Extensions.E2EE = &ssEnabled{Enabled: true}
 	}
-	if s.open != "" {
-		req.RoomSubscriptions = map[id.RoomID]ssRoomSub{
-			s.open: {RequiredState: openRoomRequiredState, TimelineLimit: openRoomTimeline},
+	for _, roomID := range []id.RoomID{s.open, s.verifyRoom} {
+		if roomID == "" {
+			continue
 		}
+		if req.RoomSubscriptions == nil {
+			req.RoomSubscriptions = map[id.RoomID]ssRoomSub{}
+		}
+		req.RoomSubscriptions[roomID] = ssRoomSub{RequiredState: openRoomRequiredState, TimelineLimit: openRoomTimeline}
 	}
 	return req
 }
@@ -293,14 +298,22 @@ func (c *Client) processCrypto(ctx context.Context, resp *ssResponse, state []*e
 	}
 
 	if e2ee := resp.Extensions.E2EE; e2ee != nil {
+		before := c.snapshotIdentities(ctx, e2ee.DeviceLists.Changed)
 		mach.HandleDeviceLists(ctx, &e2ee.DeviceLists, "")
+		c.checkIdentities(ctx, e2ee.DeviceLists.Changed, before)
 		if e2ee.OTKCount != nil { // Absent means unchanged, not zero
 			mach.HandleOTKCounts(ctx, e2ee.OTKCount)
 		}
 	}
 
+	c.mu.Lock()
+	verify := c.verifyEvents
+	c.verifyEvents = nil
+	c.mu.Unlock()
+
 	td := resp.Extensions.ToDevice
 	if td == nil {
+		c.dispatchVerification(ctx, verify)
 		return
 	}
 	for _, evt := range td.Events {
@@ -310,8 +323,12 @@ func (c *Client) processCrypto(ctx context.Context, resp *ssResponse, state []*e
 			continue
 		}
 		mach.HandleToDeviceEvent(ctx, evt)
+		if isVerification(evt) {
+			verify = append(verify, evt)
+		}
 	}
 	mach.MarkOlmHashSavePoint(ctx)
+	c.dispatchVerification(ctx, verify)
 
 	c.mu.Lock()
 	c.slide.toDeviceSince = td.NextBatch

@@ -33,12 +33,32 @@ func (c *Client) setupSyncer() {
 		Timeline: &mautrix.FilterPart{Limit: 30, LazyLoadMembers: true},
 		State:    &mautrix.FilterPart{LazyLoadMembers: true},
 	}}
-	syncer.OnSync(func(_ context.Context, resp *mautrix.RespSync, _ string) bool {
+	syncer.OnSync(func(ctx context.Context, resp *mautrix.RespSync, _ string) bool {
+		c.v2Identities = c.snapshotIdentities(ctx, resp.DeviceLists.Changed)
 		c.applyV2(resp)
 		return true
 	})
 	c.cli.Syncer = v2Syncer{DefaultSyncer: syncer, c: c}
 	c.cli.Store = c
+}
+
+// afterV2Crypto runs after the crypto helper handled a /sync v2 batch: the
+// device lists and to-device events are processed by then.
+func (c *Client) afterV2Crypto() {
+	c.cli.Syncer.(v2Syncer).OnSync(func(ctx context.Context, resp *mautrix.RespSync, _ string) bool {
+		c.checkIdentities(ctx, resp.DeviceLists.Changed, c.v2Identities)
+		c.mu.Lock()
+		verify := c.verifyEvents
+		c.verifyEvents = nil
+		c.mu.Unlock()
+		for _, evt := range resp.ToDevice.Events {
+			if isVerification(evt) {
+				verify = append(verify, evt)
+			}
+		}
+		c.dispatchVerification(ctx, verify)
+		return true
+	})
 }
 
 func (c *Client) runV2(ctx context.Context) {

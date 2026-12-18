@@ -1,0 +1,158 @@
+package matrix
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
+	"sort"
+	"time"
+
+	"maunium.net/go/mautrix"
+	"maunium.net/go/mautrix/id"
+)
+
+// Device is one session of our account, for the device list popup.
+type Device struct {
+	ID       string
+	Name     string
+	LastIP   string
+	LastSeen time.Time
+	Current  bool
+	Verified bool
+}
+
+// Devices lists our sessions, this one first, then by last activity.
+func (c *Client) Devices(ctx context.Context) ([]Device, error) {
+	resp, err := c.cli.GetDevicesInfo(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var trusted map[id.DeviceID]bool
+	if c.mach != nil {
+		trusted = make(map[id.DeviceID]bool)
+		keys, err := c.mach.FetchKeys(ctx, []id.UserID{c.cli.UserID}, true)
+		if err != nil {
+			log.Printf("[CRYPTO] Fetch own devices: %v", err)
+		}
+		for deviceID, dev := range keys[c.cli.UserID] {
+			trust, _ := c.mach.ResolveTrustContext(ctx, dev)
+			trusted[deviceID] = trust >= id.TrustStateCrossSignedVerified
+		}
+	}
+	devices := make([]Device, 0, len(resp.Devices))
+	for _, d := range resp.Devices {
+		dev := Device{
+			ID:       d.DeviceID.String(),
+			Name:     d.DisplayName,
+			LastIP:   d.LastSeenIP,
+			Current:  d.DeviceID == c.cli.DeviceID,
+			Verified: trusted[d.DeviceID],
+		}
+		if d.LastSeenTS > 0 {
+			dev.LastSeen = time.UnixMilli(d.LastSeenTS)
+		}
+		if dev.Current && c.mach != nil {
+			_, dev.Verified, _ = c.mach.GetOwnVerificationStatus(ctx)
+		}
+		devices = append(devices, dev)
+	}
+	sort.SliceStable(devices, func(i, j int) bool {
+		if devices[i].Current != devices[j].Current {
+			return devices[i].Current
+		}
+		return devices[i].LastSeen.After(devices[j].LastSeen)
+	})
+	return devices, nil
+}
+
+func (c *Client) RenameDevice(ctx context.Context, deviceID, name string) error {
+	return c.cli.SetDeviceInfo(ctx, id.DeviceID(deviceID), &mautrix.ReqDeviceInfo{DisplayName: name})
+}
+
+// SignOutDevice deletes another session. The server asks for the account
+// password first (user interactive auth): without one, ErrNeedPassword.
+func (c *Client) SignOutDevice(ctx context.Context, deviceID, password string) error {
+	err := c.cli.DeleteDevice(ctx, id.DeviceID(deviceID), &mautrix.ReqDeleteDevice[any]{})
+	if !isUIAError(err) {
+		return err
+	}
+	if password == "" {
+		return ErrNeedPassword
+	}
+	var httpErr mautrix.HTTPError
+	errors.As(err, &httpErr)
+	var uia mautrix.RespUserInteractive
+	if json.Unmarshal([]byte(httpErr.ResponseBody), &uia) != nil {
+		return err
+	}
+	if !uia.HasSingleStageFlow(mautrix.AuthTypePassword) {
+		return fmt.Errorf("the server wants a sign-in method other than a password")
+	}
+	return c.cli.DeleteDevice(ctx, id.DeviceID(deviceID), &mautrix.ReqDeleteDevice[any]{Auth: c.uiaPassword(password)(&uia)})
+}
+
+// identity is what we knew about a verified user before a device list
+// change: their master key and devices.
+type identity struct {
+	master  id.Ed25519
+	devices map[id.DeviceID]bool
+}
+
+// snapshotIdentities records the verified users among changed, before the
+// Olm machine fetches their new keys.
+func (c *Client) snapshotIdentities(ctx context.Context, changed []id.UserID) map[id.UserID]identity {
+	if c.mach == nil || len(changed) == 0 {
+		return nil
+	}
+	out := make(map[id.UserID]identity)
+	for _, user := range changed {
+		if user == c.cli.UserID {
+			continue
+		}
+		if trusted, _ := c.mach.IsUserTrusted(ctx, user); !trusted {
+			continue
+		}
+		keys, err := c.mach.GetCrossSigningPublicKeys(ctx, user)
+		if err != nil || keys == nil {
+			continue
+		}
+		devices, _ := c.mach.CryptoStore.GetDevices(ctx, user)
+		known := make(map[id.DeviceID]bool, len(devices))
+		for deviceID := range devices {
+			known[deviceID] = true
+		}
+		out[user] = identity{master: keys.MasterKey, devices: known}
+	}
+	return out
+}
+
+// checkIdentities warns when a verified user changed their identity or
+// added a device they did not sign.
+// Shields refresh too: a sender may have signed their device meanwhile.
+func (c *Client) checkIdentities(ctx context.Context, changed []id.UserID, before map[id.UserID]identity) {
+	if c.mach == nil || len(changed) == 0 {
+		return
+	}
+	for user, old := range before {
+		keys, err := c.mach.CryptoStore.GetCrossSigningKeys(ctx, user)
+		if err != nil {
+			continue
+		}
+		if master, ok := keys[id.XSUsageMaster]; ok && master.Key != old.master {
+			c.send(IdentityWarningMsg{UserID: user.String(), Text: user.String() + " changed their identity keys. Verify them again before trusting their messages."})
+			continue
+		}
+		devices, _ := c.mach.CryptoStore.GetDevices(ctx, user)
+		for deviceID, dev := range devices {
+			if old.devices[deviceID] {
+				continue
+			}
+			if trust, _ := c.mach.ResolveTrustContext(ctx, dev); trust < id.TrustStateCrossSignedVerified {
+				c.send(IdentityWarningMsg{UserID: user.String(), Text: fmt.Sprintf("%s has a new session %s that they did not verify.", user, deviceID)})
+			}
+		}
+	}
+	c.refreshShields(ctx)
+}

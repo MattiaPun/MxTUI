@@ -38,7 +38,19 @@ type Message struct {
 	Kind       MessageKind
 	Body       string
 	Edited     bool
+	Shield     Shield
+	DeviceID   string // Sender device of a decrypted message, to refresh its shield
 }
+
+// Shield is the per-message encryption marker.
+type Shield int
+
+const (
+	ShieldNone        Shield = iota // Plaintext room, or a device its owner signed
+	ShieldVerified                  // Sent by a device of a verified user
+	ShieldUnverified                // Sent by an unknown or unsigned device
+	ShieldUnencrypted               // Plaintext in an encrypted room
+)
 
 // Sync modes shown in the timeline header.
 const (
