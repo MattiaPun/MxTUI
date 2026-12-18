@@ -1,24 +1,31 @@
 package ui
 
-import "strings"
+import (
+	"maps"
+	"slices"
+	"strings"
+
+	"go.mau.fi/util/emojishortcodes"
+	"go.mau.fi/util/variationselector"
+)
 
 // Reactions offered first in the react popup; the ones used move to the front.
 var defaultEmoji = []string{"👍", "❤️", "😂", "🎉", "👀", "🙏", "😮", "😢", "🔥"}
 
-// emojiShortcodes covers common :shortcode: names.
-// ponytail: a small hand-picked table, not the full Unicode set; swap in a
-// generated table if people miss entries.
-var emojiShortcodes = map[string]string{
-	"+1": "👍", "thumbsup": "👍", "-1": "👎", "thumbsdown": "👎",
-	"heart": "❤️", "joy": "😂", "smile": "😄", "grin": "😁", "laughing": "😆",
-	"wink": "😉", "blush": "😊", "slightly_smiling_face": "🙂", "upside_down_face": "🙃",
-	"thinking": "🤔", "eyes": "👀", "pray": "🙏", "clap": "👏", "wave": "👋",
-	"ok_hand": "👌", "muscle": "💪", "raised_hands": "🙌", "tada": "🎉", "fire": "🔥",
-	"rocket": "🚀", "star": "⭐", "sparkles": "✨", "100": "💯", "check": "✅",
-	"white_check_mark": "✅", "x": "❌", "warning": "⚠️", "question": "❓",
-	"open_mouth": "😮", "cry": "😢", "sob": "😭", "rage": "😡", "sweat_smile": "😅",
-	"sunglasses": "😎", "scream": "😱", "skull": "💀", "shrug": "🤷", "facepalm": "🤦",
-	"party": "🥳", "coffee": "☕", "beer": "🍺", "bug": "🐛", "wrench": "🔧",
+// emojiShortcodes maps every :shortcode: name to its emoji, from the
+// emoji-data table in go.mau.fi/util plus a few common aliases it lacks.
+// shortcodes is its keys, sorted, for completion.
+var emojiShortcodes, shortcodes = loadShortcodes()
+
+func loadShortcodes() (map[string]string, []string) {
+	codes := map[string]string{
+		"thumbsup": "👍", "thumbsdown": "👎", "thinking": "🤔",
+		"check": "✅", "facepalm": "🤦", "party": "🥳",
+	}
+	for e, code := range emojishortcodes.GetMap() {
+		codes[code] = variationselector.FullyQualify(e) // The form other clients send
+	}
+	return codes, slices.Sorted(maps.Keys(codes))
 }
 
 // shortcodeToEmoji turns ":name:" into its emoji; anything else stays as is.

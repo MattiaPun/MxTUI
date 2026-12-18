@@ -278,15 +278,10 @@ func completions(word string, first bool, members []matrix.Member, rooms []matri
 		if len(word) < 2 {
 			return nil
 		}
-		var codes []string
-		for code := range emojiShortcodes {
+		for _, code := range shortcodes {
 			if strings.HasPrefix(":"+code+":", lower) {
-				codes = append(codes, code)
+				out = append(out, emojiShortcodes[code])
 			}
-		}
-		sort.Strings(codes)
-		for _, code := range codes {
-			out = append(out, emojiShortcodes[code])
 		}
 		return out
 	}

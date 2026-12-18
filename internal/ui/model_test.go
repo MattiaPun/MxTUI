@@ -275,12 +275,24 @@ func TestCompletions(t *testing.T) {
 		{"@car", false, "@carl:x"},
 		{"#de", false, "#design:x #dev:x"},
 		{":thumbs", false, "👎 👍"},
+		{":pinea", false, "🍍"},
 		{":", false, ""},
 		{"plain", false, ""},
 	}
 	for _, tt := range tests {
 		if got := strings.Join(completions(tt.word, tt.first, members, rooms), " "); got != tt.want {
 			t.Errorf("%q: got %q, want %q", tt.word, got, tt.want)
+		}
+	}
+}
+
+func TestShortcodeToEmoji(t *testing.T) {
+	for in, want := range map[string]string{
+		":+1:": "👍", ":thumbsup:": "👍", " :pineapple: ": "🍍", ":it:": "🇮🇹", ":heart:": "❤️",
+		":nope_not_real:": ":nope_not_real:", "🎉": "🎉",
+	} {
+		if got := shortcodeToEmoji(in); got != want {
+			t.Errorf("%q: got %q, want %q", in, got, want)
 		}
 	}
 }
