@@ -323,3 +323,15 @@ func TestUntrustedSourceNotRefreshed(t *testing.T) {
 		}
 	}
 }
+
+func TestIncomingInRoomRequestFollowsRoom(t *testing.T) {
+	c := testClient(t)
+	c.vsyncer = mautrix.NewDefaultSyncer()
+	req := events(t, `{"type":"m.room.message","event_id":"$req","room_id":"!r:example.org","sender":"@bob:example.org","content":{"msgtype":"m.key.verification.request","to":"@me:example.org","from_device":"X","methods":["m.sas.v1"]}}`)[0]
+	parse(req)
+	req.Timestamp = time.Now().UnixMilli()
+	c.dispatchVerification(context.Background(), []*event.Event{req})
+	if c.slide.verifyRoom != roomID {
+		t.Errorf("verify room %q, want %q: sliding sync may drop the MAC", c.slide.verifyRoom, roomID)
+	}
+}

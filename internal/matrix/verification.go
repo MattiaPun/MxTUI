@@ -146,6 +146,9 @@ func (c *Client) dispatchVerification(ctx context.Context, evts []*event.Event) 
 				continue
 			}
 			evt.Type.Class = event.MessageEventType
+			if content, ok := evt.Content.Parsed.(*event.MessageEventContent); ok && content.MsgType == event.MsgVerificationRequest && content.To == c.cli.UserID {
+				c.setVerifyRoom(evt.RoomID) // They asked us in a room: follow it like our own request
+			}
 			// mautrix v0.34 keys in-room transactions by evt.ID, but only the
 			// request's ID is the transaction ID; later steps point at it.
 			if rel, ok := evt.Content.Parsed.(event.Relatable); ok && evt.Type != event.EventMessage {
