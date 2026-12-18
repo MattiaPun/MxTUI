@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/MattiaPun/MxTUI/internal/config"
 	"github.com/MattiaPun/MxTUI/internal/matrix"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
@@ -189,5 +190,82 @@ func TestResetAsksFirst(t *testing.T) {
 	m, _ = press(t, m, "n", "y")
 	if m.e2ee.popup != popupPassword || m.e2ee.pwFor != pwReset {
 		t.Fatal("y should ask for the password")
+	}
+}
+
+func TestWrongPasswordKeepsResetText(t *testing.T) {
+	m := testModel(t)
+	m, _ = sendMsg(t, m, matrix.SecurityMsg{Ready: true, CrossSigning: true})
+	m, _ = press(t, m, "n", "y", "bad", "enter")
+	m, _ = sendMsg(t, m, e2eeResultMsg{action: "setup", err: matrix.ErrNeedPassword})
+	if m.e2ee.pwFor != pwReset || !strings.Contains(m.View(), "replaces your recovery key") {
+		t.Fatalf("re-prompt lost the reset text, pwFor=%d", m.e2ee.pwFor)
+	}
+}
+
+func TestVerifySelectedDevice(t *testing.T) {
+	m := testModel(t)
+	m, _ = sendMsg(t, m, matrix.SecurityMsg{Ready: true, CrossSigning: true})
+	m, _ = press(t, m, "d")
+	m, _ = sendMsg(t, m, e2eeResultMsg{action: "devices", devices: []matrix.Device{{ID: "ME", Current: true}, {ID: "PHONE"}, {ID: "LAPTOP"}}})
+	if _, cmd := press(t, m, "v"); cmd != nil {
+		t.Fatal("verifying the current session must not start")
+	}
+	m, cmd := press(t, m, "j", "j", "v")
+	if cmd == nil || m.e2ee.verify == nil || m.e2ee.verify.device != "LAPTOP" {
+		t.Fatalf("v should ask LAPTOP: %+v", m.e2ee.verify)
+	}
+	m, _ = sendMsg(t, m, e2eeResultMsg{action: "start", txnID: "t1"})
+	if m.e2ee.verify.TxnID != "t1" || !strings.Contains(m.View(), "Waiting for your other session LAPTOP") {
+		t.Fatalf("waiting popup lost the device: %+v", m.e2ee.verify)
+	}
+}
+
+func TestOAuthResetApproval(t *testing.T) {
+	m := testModel(t)
+	config.AppCredentials.Account.RefreshToken = "refresh"
+	defer func() { config.AppCredentials.Account.RefreshToken = "" }()
+	m, _ = sendMsg(t, m, matrix.SecurityMsg{Ready: true, CrossSigning: true})
+	m, cmd := press(t, m, "n", "y")
+	if cmd == nil || m.e2ee.popup == popupPassword || !m.e2ee.busy {
+		t.Fatal("an OAuth account should try the reset before asking for a password")
+	}
+	approve := &matrix.NeedApprovalError{URL: "https://auth.example.org/account"}
+	m, cmd = sendMsg(t, m, e2eeResultMsg{action: "setup", err: approve})
+	if m.e2ee.popup != popupApprove || cmd == nil || !strings.Contains(m.View(), "https://auth.example.org/account") {
+		t.Fatal("approval popup should show the link and open the browser")
+	}
+	m, cmd = press(t, m, "enter")
+	if cmd == nil || !m.e2ee.busy {
+		t.Fatal("enter should retry the reset")
+	}
+	m, _ = sendMsg(t, m, e2eeResultMsg{action: "setup", err: approve})
+	if m.e2ee.popup != popupApprove || !strings.Contains(m.View(), "Not approved yet") {
+		t.Fatal("a retry before the approval should say so")
+	}
+	m, _ = sendMsg(t, m, e2eeResultMsg{action: "setup"})
+	if m.e2ee.popup != popupNone {
+		t.Errorf("popup %d after the reset", m.e2ee.popup)
+	}
+}
+
+func TestOAuthSignOutOnAccountPage(t *testing.T) {
+	m := testModel(t)
+	config.AppCredentials.Account.RefreshToken = "refresh"
+	defer func() { config.AppCredentials.Account.RefreshToken = "" }()
+	m, _ = sendMsg(t, m, matrix.SecurityMsg{Ready: true, CrossSigning: true})
+	m, _ = press(t, m, "d")
+	m, _ = sendMsg(t, m, e2eeResultMsg{action: "devices", devices: []matrix.Device{{ID: "ME", Current: true}, {ID: "PHONE"}}})
+	m, cmd := press(t, m, "j", "x")
+	if cmd == nil || m.e2ee.popup != popupDevices {
+		t.Fatal("x should go to the server first, not ask for a password")
+	}
+	m, _ = sendMsg(t, m, e2eeResultMsg{action: "signout", err: &matrix.NeedApprovalError{URL: "https://auth.example.org/account?action=org.matrix.session_end&device_id=PHONE"}})
+	if !strings.Contains(m.View(), "Sign out PHONE") {
+		t.Fatal("approval popup for the sign-out")
+	}
+	m, cmd = press(t, m, "enter")
+	if m.e2ee.popup != popupDevices || cmd == nil {
+		t.Error("enter should reload the session list")
 	}
 }

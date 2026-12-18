@@ -6,12 +6,15 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"net/url"
 	"slices"
 	"sort"
 	"time"
 
+	"github.com/MattiaPun/MxTUI/internal/config"
 	"maunium.net/go/mautrix"
 	"maunium.net/go/mautrix/id"
+	"maunium.net/go/mautrix/oauth"
 )
 
 // Device is one session of our account, for the device list popup.
@@ -74,7 +77,17 @@ func (c *Client) RenameDevice(ctx context.Context, deviceID, name string) error 
 
 // SignOutDevice deletes another session. The server asks for the account
 // password first (user interactive auth): without one, ErrNeedPassword.
+// OAuth accounts cannot use the API for it: they sign out on the account
+// page of their server, given in a NeedApprovalError.
 func (c *Client) SignOutDevice(ctx context.Context, deviceID, password string) error {
+	if config.AppCredentials.Account.RefreshToken != "" {
+		page, err := c.accountURL(ctx, deviceID)
+		if err != nil {
+			log.Printf("[CRYPTO] Account page: %v", err)
+		} else if page != "" {
+			return &NeedApprovalError{URL: page}
+		}
+	}
 	// DeleteDevice drops the 401 body, which holds the UIA session
 	req := mautrix.FullRequest{
 		Method:      http.MethodDelete,
@@ -95,7 +108,46 @@ func (c *Client) SignOutDevice(ctx context.Context, deviceID, password string) e
 	if !uia.HasSingleStageFlow(mautrix.AuthTypePassword) {
 		return fmt.Errorf("the server wants a sign-in method other than a password")
 	}
-	return c.cli.DeleteDevice(ctx, id.DeviceID(deviceID), &mautrix.ReqDeleteDevice[any]{Auth: c.uiaPassword(password)(&uia)})
+	return c.cli.DeleteDevice(ctx, id.DeviceID(deviceID), &mautrix.ReqDeleteDevice[any]{Auth: c.uia(password, nil)(&uia)})
+}
+
+// accountURL links to the page that signs out a device on the account
+// management page of the OAuth server (MSC4191), or "" when it has none.
+func (c *Client) accountURL(ctx context.Context, deviceID string) (string, error) {
+	meta, err := c.cli.OAuthGetServerMetadata(ctx)
+	if err != nil {
+		return "", err
+	}
+	page, actions := meta.AccountManagementURI, meta.AccountManagementActionsSupported
+	if page == "" { // Unstable names
+		page, _ = meta.Unrecognized["org.matrix.msc4191.account_management_uri"].(string)
+		list, _ := meta.Unrecognized["org.matrix.msc4191.account_management_actions_supported"].([]any)
+		for _, a := range list {
+			if a, ok := a.(string); ok {
+				actions = append(actions, oauth.AccountManagementAction(a))
+			}
+		}
+	}
+	if page == "" {
+		return "", nil
+	}
+	// MSC4191's name, then older ones; MAS knows session_end if none is listed
+	action := oauth.AccountManagementAction("org.matrix.session_end")
+	for _, a := range []oauth.AccountManagementAction{oauth.AccountManagementActionDeviceDelete, "org.matrix.session_end", "session_end"} {
+		if slices.Contains(actions, a) {
+			action = a
+			break
+		}
+	}
+	u, err := url.Parse(page)
+	if err != nil {
+		return "", err
+	}
+	q := u.Query()
+	q.Set("action", string(action))
+	q.Set("device_id", deviceID)
+	u.RawQuery = q.Encode()
+	return u.String(), nil
 }
 
 // identity is what we knew about a verified user before a device list

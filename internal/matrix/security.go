@@ -109,19 +109,36 @@ func (c *Client) Security() SecurityMsg {
 	return c.security
 }
 
-// uiaPassword answers user interactive auth with the account password.
-// ponytail: password only; OAuth (MAS) accounts must approve cross-signing
-// resets in the browser, which is not wired up.
-func (c *Client) uiaPassword(password string) mautrix.UIACallback {
+// NeedApprovalError means the account's OAuth server (MAS) must approve
+// the action in the browser: a cross-signing reset (MSC4312) or signing out
+// another session (MSC4191). Retry once the user approved it.
+type NeedApprovalError struct{ URL string }
+
+func (e *NeedApprovalError) Error() string { return "approve it in your browser: " + e.URL }
+
+// Unstable name of the m.oauth stage (MSC4312), still used by matrix.org.
+const authTypeXSReset mautrix.AuthType = "org.matrix.cross_signing_reset"
+
+// uia answers user interactive auth with the account password, or for an
+// OAuth account with the session alone (MSC4312): that passes once the user
+// approved the action at the URL it stores in approve.
+func (c *Client) uia(password string, approve *string) mautrix.UIACallback {
 	return func(resp *mautrix.RespUserInteractive) any {
-		if password == "" {
-			return nil
+		if password != "" {
+			return &mautrix.ReqUIAuthLogin{
+				BaseAuthData: mautrix.BaseAuthData{Type: mautrix.AuthTypePassword, Session: resp.Session},
+				Identifier:   mautrix.UserIdentifier{Type: mautrix.IdentifierTypeUser, User: c.cli.UserID.String()},
+				Password:     password,
+			}
 		}
-		return &mautrix.ReqUIAuthLogin{
-			BaseAuthData: mautrix.BaseAuthData{Type: mautrix.AuthTypePassword, Session: resp.Session},
-			Identifier:   mautrix.UserIdentifier{Type: mautrix.IdentifierTypeUser, User: c.cli.UserID.String()},
-			Password:     password,
+		for _, stage := range []mautrix.AuthType{mautrix.AuthTypeOAuth, authTypeXSReset} {
+			params, _ := resp.Params[stage].(map[string]any)
+			if url, _ := params["url"].(string); url != "" && resp.HasSingleStageFlow(stage) {
+				*approve = url
+				return map[string]string{"session": resp.Session}
+			}
 		}
+		return nil
 	}
 }
 
@@ -141,8 +158,11 @@ func (c *Client) bootstrap(ctx context.Context, password string) (string, error)
 	if err != nil {
 		return "", err
 	}
-	err = c.mach.PublishCrossSigningKeys(ctx, keys, c.uiaPassword(password))
-	if isUIAError(err) {
+	var approve string
+	err = c.mach.PublishCrossSigningKeys(ctx, keys, c.uia(password, &approve))
+	if isUIAError(err) && approve != "" {
+		return "", &NeedApprovalError{URL: approve}
+	} else if isUIAError(err) {
 		return "", ErrNeedPassword
 	} else if err != nil {
 		return "", err

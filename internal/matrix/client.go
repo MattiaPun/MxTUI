@@ -16,6 +16,7 @@ import (
 
 	"github.com/MattiaPun/MxTUI/internal/config"
 	"github.com/rs/zerolog"
+	"go.mau.fi/util/dbutil"
 	"maunium.net/go/mautrix"
 	"maunium.net/go/mautrix/crypto"
 	"maunium.net/go/mautrix/crypto/backup"
@@ -51,6 +52,7 @@ type Client struct {
 
 	pickleKey string
 	crypto    *cryptohelper.CryptoHelper // nil until sync starts, or when it failed
+	db        *dbutil.Database           // crypto.db, open from Start to Stop; also the state store
 	stopSync  context.CancelFunc
 	syncDone  chan struct{}
 
@@ -58,6 +60,7 @@ type Client struct {
 	mach         *crypto.OlmMachine
 	verify       *verificationhelper.VerificationHelper
 	vsyncer      *mautrix.DefaultSyncer // Private syncer that feeds verify
+	vstore       *lockedStore           // verify's transactions
 	verifyEvents []*event.Event         // Verification events of the last sync batch, under mu
 	keyRequested map[id.SessionID]bool  // Room keys asked for this run, under mu
 	devFetched   map[string]bool        // Sender devices looked up this run (user|sender key), under mu

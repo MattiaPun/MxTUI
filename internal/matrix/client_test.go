@@ -3,9 +3,11 @@ package matrix
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -185,5 +187,71 @@ func TestPendingEchoNotSaved(t *testing.T) {
 	}
 	if len(r.Timeline) != 2 {
 		t.Error("saving changed the live timeline")
+	}
+}
+
+// Run with -race: crypto starts on the sync goroutine while the UI joins a
+// room, and mautrix reads cli.StateStore unlocked in JoinRoom.
+func TestJoinWhileCryptoStarts(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/versions"):
+			_, _ = w.Write([]byte(`{"versions":["v1.11"]}`))
+		case strings.Contains(r.URL.Path, "/join/"):
+			_, _ = w.Write([]byte(`{"room_id":"!r:b"}`))
+		case strings.HasSuffix(r.URL.Path, "/keys/upload"):
+			_, _ = w.Write([]byte(`{"one_time_key_counts":{}}`))
+		case strings.HasSuffix(r.URL.Path, "/sync"):
+			<-r.Context().Done()
+		default:
+			_, _ = w.Write([]byte(`{}`))
+		}
+	}))
+	defer srv.Close()
+
+	c, err := New(config.Account{Homeserver: srv.URL, UserID: "@a:b", DeviceID: "DEV", AccessToken: "x", PickleKey: "k"}, func(any) {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Start()
+	defer c.Stop()
+	if _, err := c.Join(context.Background(), "!r:b"); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, func() bool {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		return c.crypto != nil
+	})
+}
+
+// OAuth accounts sign out other sessions on the account page (MSC4191).
+func TestSignOutOnAccountPage(t *testing.T) {
+	for _, tc := range []struct{ meta, want string }{
+		{`{"account_management_uri":"https://auth.example.org/account?x=1","account_management_actions_supported":["org.matrix.session_end","org.matrix.device_delete"]}`,
+			"https://auth.example.org/account?action=org.matrix.device_delete&device_id=PHONE&x=1"},
+		{`{"org.matrix.msc4191.account_management_uri":"https://auth.example.org/account","org.matrix.msc4191.account_management_actions_supported":["session_end"]}`,
+			"https://auth.example.org/account?action=session_end&device_id=PHONE"},
+		{`{"account_management_uri":"https://auth.example.org/account"}`,
+			"https://auth.example.org/account?action=org.matrix.session_end&device_id=PHONE"},
+	} {
+		deleted := false
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method == http.MethodDelete {
+				deleted = true
+			}
+			_, _ = w.Write([]byte(tc.meta))
+		}))
+		c := testClient(t)
+		c.cli.HomeserverURL, _ = url.Parse(srv.URL)
+		config.AppCredentials.Account.RefreshToken = "refresh"
+		var approve *NeedApprovalError
+		err := c.SignOutDevice(context.Background(), "PHONE", "")
+		config.AppCredentials.Account.RefreshToken = ""
+		srv.Close()
+		if !errors.As(err, &approve) || approve.URL != tc.want || deleted {
+			t.Errorf("got %v (deleted %v), want %s", err, deleted, tc.want)
+		}
 	}
 }

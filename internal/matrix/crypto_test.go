@@ -3,10 +3,12 @@ package matrix
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -302,8 +304,8 @@ func TestSenderDevicesFetchedOutsideLock(t *testing.T) {
 	withMachine(t, c)
 	sess, _ := olm.NewOutboundGroupSession()
 	evts := []*event.Event{megolm(t, sess, "$1", "a"), megolm(t, sess, "$2", "b")}
-	c.fetchSenderDevices(context.Background(), evts)
-	c.fetchSenderDevices(context.Background(), evts)
+	c.fetchSenderDevices(context.Background(), roomID, evts)
+	c.fetchSenderDevices(context.Background(), roomID, evts)
 	if queries != 1 {
 		t.Errorf("%d key queries, want one per sender device and run", queries)
 	}
@@ -398,5 +400,156 @@ func TestKeyBackupUploadsInBatches(t *testing.T) {
 	}
 	if len(puts) != 2 || puts[0] != keyBackupBatch || puts[1] != 1 {
 		t.Errorf("uploads %v, want %d then 1", puts, keyBackupBatch)
+	}
+}
+
+func TestVerifyDeviceAsksOnlyThatDevice(t *testing.T) {
+	var mu sync.Mutex
+	var sentTo []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.Contains(r.URL.Path, "/sendToDevice/m.key.verification.request/") {
+			var req mautrix.ReqSendToDevice
+			_ = json.NewDecoder(r.Body).Decode(&req)
+			mu.Lock()
+			for device := range req.Messages["@me:example.org"] {
+				sentTo = append(sentTo, device.String())
+			}
+			mu.Unlock()
+		}
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	defer srv.Close()
+	msgs := make(chan any, 10)
+	c := testClient(t)
+	c.send = func(m any) { msgs <- m }
+	c.cli.HomeserverURL, _ = url.Parse(srv.URL)
+	withMachine(t, c)
+	c.cli.Crypto = roomEncrypter{c: c}
+	c.cli.Syncer = mautrix.NewDefaultSyncer()
+	if err := c.initVerification(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+
+	txn, err := c.VerifyDevice(context.Background(), "OTHER")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	if len(sentTo) != 1 || sentTo[0] != "OTHER" {
+		t.Fatalf("request sent to %v, want only OTHER", sentTo)
+	}
+	mu.Unlock()
+
+	// The helper follows the request: their ready event moves it on
+	c.dispatchVerification(context.Background(), []*event.Event{{
+		Type:   event.ToDeviceVerificationReady,
+		Sender: "@me:example.org",
+		Content: event.Content{Parsed: &event.VerificationReadyEventContent{
+			ToDeviceVerificationEvent: event.ToDeviceVerificationEvent{TransactionID: id.VerificationTransactionID(txn)},
+			FromDevice:                "OTHER",
+			Methods:                   []event.VerificationMethod{event.VerificationMethodSAS},
+		}},
+	}})
+	select {
+	case m := <-msgs:
+		if v, ok := m.(VerifyMsg); !ok || v.Step != VerifyReady || v.DeviceID != "OTHER" || !v.SAS {
+			t.Fatalf("got %+v, want ready from OTHER", m)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("the helper did not take the ready event")
+	}
+
+	if _, err := c.VerifyDevice(context.Background(), "DEV"); err == nil {
+		t.Error("asking this session itself must fail")
+	}
+}
+
+func TestSenderDeviceWithoutSenderKey(t *testing.T) {
+	c := testClient(t)
+	var mu sync.Mutex
+	var queried []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req mautrix.ReqQueryKeys
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		mu.Lock()
+		for user := range req.DeviceKeys {
+			queried = append(queried, user.String())
+		}
+		mu.Unlock()
+		_, _ = w.Write([]byte(`{"device_keys":{}}`))
+	}))
+	defer srv.Close()
+	c.cli.HomeserverURL, _ = url.Parse(srv.URL)
+	withMachine(t, c)
+	sess, _ := olm.NewOutboundGroupSession()
+	evt := megolm(t, sess, "$1", "hi")
+	evt.Content.AsEncrypted().SenderKey = "" // As newer clients send it
+
+	c.mu.Lock()
+	c.applyRoom(roomID, roomUpdate{Timeline: []*event.Event{evt}})
+	c.mu.Unlock()
+	c.fetchSenderDevices(context.Background(), roomID, []*event.Event{evt})
+	if len(queried) != 0 {
+		t.Fatalf("queried %v without a room key to learn the sender key from", queried)
+	}
+
+	// The key arrives: its sender key finds the device
+	lateKey(t, c, sess, sess.Key())
+	mu.Lock()
+	defer mu.Unlock()
+	if len(queried) != 1 || queried[0] != "@bob:example.org" {
+		t.Fatalf("queried %v, want @bob:example.org once", queried)
+	}
+}
+
+// A MAS server (MSC4312): the reset passes with the UIA session alone once
+// the user approved it on the account page.
+func TestResetWithOAuthApproval(t *testing.T) {
+	for _, stage := range []string{"m.oauth", "org.matrix.cross_signing_reset"} {
+		t.Run(stage, func(t *testing.T) {
+			var mu sync.Mutex
+			approved, uploaded := false, false
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch {
+				case strings.HasSuffix(r.URL.Path, "/keys/device_signing/upload"):
+					var req struct{ Auth map[string]any }
+					_ = json.NewDecoder(r.Body).Decode(&req)
+					mu.Lock()
+					ok := approved && req.Auth["session"] == "S1" && len(req.Auth) == 1
+					uploaded = uploaded || ok
+					mu.Unlock()
+					if !ok {
+						w.WriteHeader(http.StatusUnauthorized)
+						_, _ = w.Write([]byte(`{"session":"S1","flows":[{"stages":["` + stage + `"]}],"params":{"` + stage + `":{"url":"https://auth.example.org/account?action=org.matrix.cross_signing_reset"}}}`))
+						return
+					}
+				case strings.HasSuffix(r.URL.Path, "/room_keys/version"):
+					_, _ = w.Write([]byte(`{"version":"1"}`))
+					return
+				}
+				_, _ = w.Write([]byte(`{}`))
+			}))
+			defer srv.Close()
+			c := testClient(t)
+			c.send = func(any) {}
+			c.cli.HomeserverURL, _ = url.Parse(srv.URL)
+			withMachine(t, c)
+
+			var approve *NeedApprovalError
+			err := c.ResetRecovery(context.Background(), "")
+			if !errors.As(err, &approve) || approve.URL != "https://auth.example.org/account?action=org.matrix.cross_signing_reset" {
+				t.Fatalf("got %v, want the approval URL", err)
+			}
+			mu.Lock()
+			approved = true
+			mu.Unlock()
+			// The rest of the reset needs more server than this one fakes
+			err = c.ResetRecovery(context.Background(), "")
+			mu.Lock()
+			defer mu.Unlock()
+			if !uploaded || errors.As(err, &approve) {
+				t.Fatalf("keys not uploaded with the approved session: %v", err)
+			}
+		})
 	}
 }

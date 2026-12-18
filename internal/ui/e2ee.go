@@ -30,6 +30,7 @@ const (
 	popupVerifyWho // User ID to verify
 	popupWarnings  // A verified user's keys changed
 	popupReset     // Confirm a new recovery key
+	popupApprove   // An OAuth account approves a reset or sign-out in the browser
 )
 
 // What a password prompt is for.
@@ -52,6 +53,7 @@ type e2eeState struct {
 	asked    bool   // The unverified-session popup opened once already
 	deferred bool   // Opened by itself while the user typed: waits until the composer is left
 	key      string // Recovery key on show
+	url      string // Page to approve on
 	copied   string // Copy result
 	devices  []matrix.Device
 	devIdx   int
@@ -150,11 +152,18 @@ func devicesCmd(client *matrix.Client) tea.Cmd {
 	}
 }
 
-func startVerifyCmd(client *matrix.Client, user, roomID string) tea.Cmd {
+// startVerifyCmd asks a user, or with device set only that device of ours.
+func startVerifyCmd(client *matrix.Client, user, roomID, device string) tea.Cmd {
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), requestTimeout)
 		defer cancel()
-		txn, err := client.StartVerification(ctx, user, roomID)
+		var txn string
+		var err error
+		if device != "" {
+			txn, err = client.VerifyDevice(ctx, device)
+		} else {
+			txn, err = client.StartVerification(ctx, user, roomID)
+		}
 		return e2eeResultMsg{action: "start", txnID: txn, user: user, err: err}
 	}
 }
@@ -211,13 +220,20 @@ func (m *model) handleE2EEResult(msg e2eeResultMsg) tea.Cmd {
 	s := &m.e2ee
 	s.busy = false
 	if errors.Is(msg.err, matrix.ErrNeedPassword) {
-		s.pwFor = pwSetup
-		if msg.action == "signout" {
-			s.pwFor = pwSignOut
-		}
+		// pwFor still says what the prompt was for: setup, reset or sign-out
 		cmd := s.open(popupPassword, "Password: ", "", true)
 		s.err = msg.err.Error()
 		return cmd
+	}
+	var approve *matrix.NeedApprovalError
+	if errors.As(msg.err, &approve) {
+		if s.popup == popupApprove {
+			s.err = "Not approved yet. Approve it in the browser, then press enter."
+			return nil
+		}
+		s.open(popupApprove, "", "", false)
+		s.url, s.copied = approve.URL, ""
+		return openBrowser(approve.URL)
 	}
 	if msg.err != nil {
 		log.Printf("[CRYPTO] %s: %v", msg.action, msg.err)
@@ -234,8 +250,11 @@ func (m *model) handleE2EEResult(msg e2eeResultMsg) tea.Cmd {
 
 	switch msg.action {
 	case "start":
-		if s.verify == nil || s.verify.TxnID == "" {
+		switch {
+		case s.verify == nil:
 			s.verify = &verifyState{VerifyMsg: matrix.VerifyMsg{TxnID: msg.txnID, Step: matrix.VerifyWaiting}, user: msg.user}
+		case s.verify.TxnID == "":
+			s.verify.TxnID = msg.txnID // Keeps the device we asked
 		}
 	case "devices":
 		s.devices = msg.devices
@@ -256,13 +275,17 @@ func (m *model) handleE2EEResult(msg e2eeResultMsg) tea.Cmd {
 func (m *model) handleVerify(msg matrix.VerifyMsg) tea.Cmd {
 	s := &m.e2ee
 	if msg.Step == matrix.VerifyRequested {
+		notify := notifyCmd("Verification request", msg.UserID+" wants to verify a session with you.")
+		if msg.Self(m.client.UserID()) {
+			notify = notifyCmd("Verification request", "Your session "+msg.DeviceID+" wants to verify this one.")
+		}
 		if s.verify != nil && s.verify.Step < matrix.VerifyDone && s.verify.TxnID != msg.TxnID {
 			s.pending = append(s.pending, msg)
-			return nil
+			return notify
 		}
 		s.verify = &verifyState{VerifyMsg: msg, user: msg.UserID, device: msg.DeviceID}
 		m.deferPopup("verification request from " + msg.UserID)
-		return nil
+		return notify
 	}
 	if s.verify == nil || (s.verify.TxnID != "" && s.verify.TxnID != msg.TxnID) {
 		// A late step of a dismissed verification, or a pending request cancelled
@@ -333,6 +356,10 @@ func (m model) e2eeKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		switch {
 		case key == "y":
 			s.pwFor = pwReset
+			if oauthAccount() { // Asks for a password only if the server does
+				s.busy = true
+				return m, e2eeCmd("setup", func(ctx context.Context) error { return m.client.ResetRecovery(ctx, "") })
+			}
 			return m, s.open(popupPassword, "Password: ", "", true)
 		case key == "n" || back:
 			s.open(popupSecurity, "", "", false)
@@ -348,6 +375,23 @@ func (m model) e2eeKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 
 	case popupDevices:
 		return m, m.deviceKeys(key, back)
+
+	case popupApprove:
+		switch {
+		case key == "c":
+			s.copied = copyText(s.url)
+		case key == "o":
+			return m, openBrowser(s.url)
+		case key == "enter" && s.pwFor == pwReset:
+			s.busy, s.err = true, ""
+			return m, e2eeCmd("setup", func(ctx context.Context) error { return m.client.ResetRecovery(ctx, "") })
+		case key == "enter" || (back && s.pwFor == pwSignOut):
+			s.open(popupDevices, "", "", false)
+			return m, devicesCmd(m.client)
+		case back:
+			s.open(popupNone, "", "", false)
+		}
+		return m, nil
 
 	case popupRecovery, popupPassword, popupRename, popupVerifyWho:
 		if back {
@@ -377,7 +421,7 @@ func (m *model) securityKeys(key string, back bool) tea.Cmd {
 	case key == "v":
 		s.open(popupNone, "", "", false)
 		s.verify = &verifyState{VerifyMsg: matrix.VerifyMsg{Step: matrix.VerifyWaiting}, user: client.UserID()}
-		return startVerifyCmd(client, "", "")
+		return startVerifyCmd(client, "", "", "")
 	case key == "r":
 		return s.open(popupRecovery, "Key: ", "", false)
 	case key == "u":
@@ -411,15 +455,24 @@ func (m *model) deviceKeys(key string, back bool) tea.Cmd {
 		s.target = dev.ID
 		return s.open(popupRename, "Name: ", dev.Name, false)
 	case "v":
+		if dev.Current {
+			s.err = "This is the current session: pick another one"
+			return nil
+		}
 		s.open(popupNone, "", "", false)
-		s.verify = &verifyState{VerifyMsg: matrix.VerifyMsg{Step: matrix.VerifyWaiting}, user: m.client.UserID()}
-		return startVerifyCmd(m.client, "", "")
+		s.verify = &verifyState{VerifyMsg: matrix.VerifyMsg{Step: matrix.VerifyWaiting}, user: m.client.UserID(), device: dev.ID}
+		return startVerifyCmd(m.client, "", "", dev.ID)
 	case "x":
 		if dev.Current {
 			s.err = "Use the log out key to sign out this session"
 			return nil
 		}
 		s.target, s.pwFor = dev.ID, pwSignOut
+		if oauthAccount() { // On the server's account page, or with a password
+			s.busy = true
+			target := dev.ID
+			return e2eeCmd("signout", func(ctx context.Context) error { return m.client.SignOutDevice(ctx, target, "") })
+		}
 		return s.open(popupPassword, "Password: ", "", true)
 	}
 	return nil
@@ -462,7 +515,7 @@ func (m *model) submitInput(value string) tea.Cmd {
 		}
 		s.open(popupNone, "", "", false)
 		s.verify = &verifyState{VerifyMsg: matrix.VerifyMsg{Step: matrix.VerifyWaiting}, user: value}
-		return startVerifyCmd(client, value, roomID)
+		return startVerifyCmd(client, value, roomID, "")
 	}
 	return nil
 }
@@ -521,6 +574,10 @@ func (m *model) verifyKeys(key string) tea.Cmd {
 	}
 	return nil
 }
+
+// oauthAccount reports a login through OAuth (MAS): the server may want an
+// approval in the browser instead of the password.
+func oauthAccount() bool { return config.AppCredentials.Account.RefreshToken != "" }
 
 // copyText copies to the system clipboard, or through the terminal (OSC 52)
 // when there is none, for example over SSH.

@@ -2,10 +2,13 @@ package matrix
 
 import (
 	"context"
+	"errors"
 	"log"
 	"strings"
+	"sync"
 	"time"
 
+	"go.mau.fi/util/jsontime"
 	"maunium.net/go/mautrix"
 	"maunium.net/go/mautrix/crypto/verificationhelper"
 	"maunium.net/go/mautrix/event"
@@ -113,7 +116,8 @@ func (c *Client) initVerification(ctx context.Context) error {
 	c.vsyncer = mautrix.NewDefaultSyncer()
 	main := c.cli.Syncer
 	c.cli.Syncer = c.vsyncer // Init registers its handlers on the client's syncer
-	c.verify = verificationhelper.NewVerificationHelper(c.cli, c.mach, nil, verifier{c}, true, false, true)
+	c.vstore = &lockedStore{s: verificationhelper.NewInMemoryVerificationStore()}
+	c.verify = verificationhelper.NewVerificationHelper(c.cli, c.mach, c.vstore, verifier{c}, true, false, true)
 	err := c.verify.Init(ctx)
 	c.cli.Syncer = main
 	return err
@@ -212,6 +216,94 @@ func (c *Client) StartVerification(ctx context.Context, userID, roomID string) (
 		c.setVerifyRoom("")
 	}
 	return txn.String(), err
+}
+
+// What NewVerificationHelper(..., true, false, true) offers: SAS, and
+// showing our QR code.
+var verifyMethods = []event.VerificationMethod{event.VerificationMethodSAS, event.VerificationMethodQRCodeShow, event.VerificationMethodReciprocate}
+
+// VerifyDevice asks one of our other devices to verify this one. mautrix's
+// StartVerification asks all of them, so the request goes out here and the
+// helper learns of it through its store, saved as StartVerification would.
+func (c *Client) VerifyDevice(ctx context.Context, deviceID string) (string, error) {
+	if c.verify == nil {
+		return "", errNoCrypto
+	}
+	device := id.DeviceID(deviceID)
+	if device == c.cli.DeviceID {
+		return "", errors.New("this is the current session")
+	}
+	c.refreshKeys(ctx, c.cli.UserID)
+	txnID := id.NewVerificationTransactionID()
+	now := time.Now()
+	// Saved first: their answer may come back before the send returns
+	err := c.vstore.SaveVerificationTransaction(ctx, verificationhelper.VerificationTransaction{
+		ExpirationTime:    jsontime.UM(now.Add(verifyMaxAge)),
+		VerificationState: verificationhelper.VerificationStateRequested,
+		TransactionID:     txnID,
+		TheirUserID:       c.cli.UserID,
+		SentToDeviceIDs:   []id.DeviceID{device},
+	})
+	if err != nil {
+		return "", err
+	}
+	content := &event.Content{Parsed: &event.VerificationRequestEventContent{
+		ToDeviceVerificationEvent: event.ToDeviceVerificationEvent{TransactionID: txnID},
+		FromDevice:                c.cli.DeviceID,
+		Methods:                   verifyMethods,
+		Timestamp:                 jsontime.UM(now),
+	}}
+	_, err = c.cli.SendToDevice(ctx, event.ToDeviceVerificationRequest, &mautrix.ReqSendToDevice{
+		Messages: map[id.UserID]map[id.DeviceID]*event.Content{c.cli.UserID: {device: content}},
+	})
+	if err != nil {
+		_ = c.vstore.DeleteVerification(ctx, txnID)
+		return "", err
+	}
+	time.AfterFunc(verifyMaxAge, func() {
+		// Fails once the verification ended: then there is nothing to time out
+		if c.verify.CancelVerification(context.Background(), txnID, event.VerificationCancelCodeTimeout, "verification timed out") == nil {
+			c.send(VerifyMsg{TxnID: txnID.String(), Step: VerifyCancelled, Reason: cancelReason(event.VerificationCancelCodeTimeout, "")})
+		}
+	})
+	return txnID.String(), nil
+}
+
+// lockedStore guards the helper's transactions: the helper serializes its
+// own calls, VerifyDevice adds one from outside.
+type lockedStore struct {
+	mu sync.Mutex
+	s  *verificationhelper.InMemoryVerificationStore
+}
+
+func (l *lockedStore) DeleteVerification(ctx context.Context, txnID id.VerificationTransactionID) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.s.DeleteVerification(ctx, txnID)
+}
+
+func (l *lockedStore) GetVerificationTransaction(ctx context.Context, txnID id.VerificationTransactionID) (verificationhelper.VerificationTransaction, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.s.GetVerificationTransaction(ctx, txnID)
+}
+
+func (l *lockedStore) SaveVerificationTransaction(ctx context.Context, txn verificationhelper.VerificationTransaction) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.s.SaveVerificationTransaction(ctx, txn)
+}
+
+func (l *lockedStore) FindVerificationTransactionForUserDevice(ctx context.Context, userID id.UserID, deviceID id.DeviceID) (verificationhelper.VerificationTransaction, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.s.FindVerificationTransactionForUserDevice(ctx, userID, deviceID)
+}
+
+func (l *lockedStore) GetAllVerificationTransactions(ctx context.Context) ([]verificationhelper.VerificationTransaction, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.s.GetAllVerificationTransactions(ctx)
 }
 
 func (c *Client) AcceptVerification(ctx context.Context, txnID string) error {

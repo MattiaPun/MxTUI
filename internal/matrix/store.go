@@ -15,6 +15,7 @@ import (
 	"maunium.net/go/mautrix/crypto/cryptohelper"
 	"maunium.net/go/mautrix/event"
 	"maunium.net/go/mautrix/id"
+	"maunium.net/go/mautrix/sqlstatestore"
 	_ "modernc.org/sqlite" // Pure Go SQLite, keeps the binary static
 )
 
@@ -155,10 +156,13 @@ func (c *Client) saveState() error {
 	return os.Rename(tmp, path)
 }
 
-// initCrypto opens the crypto store and loads or creates the Olm account.
-// It uploads device keys on first use, so it needs the server.
-func (c *Client) initCrypto(ctx context.Context, pickleKey string) (*cryptohelper.CryptoHelper, error) {
-	if pickleKey == "" {
+// openCrypto opens the crypto store and installs its state store on the
+// client. Start calls it before any other goroutine runs: mautrix reads
+// cli.StateStore unlocked in JoinRoom, LeaveRoom, CreateRoom and more, so
+// it must not change once the UI can call them. The Olm account loads
+// later, in startCrypto, because that needs the server.
+func (c *Client) openCrypto(ctx context.Context) (*cryptohelper.CryptoHelper, error) {
+	if c.pickleKey == "" {
 		return nil, errors.New("no pickle key, log in again")
 	}
 	path, err := dataPath(cryptoDBFile)
@@ -181,13 +185,16 @@ func (c *Client) initCrypto(ctx context.Context, pickleKey string) (*cryptohelpe
 		_ = raw.Close()
 		return nil, err
 	}
-	helper, err := cryptohelper.NewCryptoHelper(c.cli, []byte(pickleKey), db)
+	helper, err := cryptohelper.NewCryptoHelper(c.cli, []byte(c.pickleKey), db) // Sets cli.StateStore
 	if err == nil {
-		err = helper.Init(ctx)
+		// helper.Init upgrades it too, but a join may write to it before that
+		err = c.cli.StateStore.(*sqlstatestore.SQLStateStore).Upgrade(ctx)
 	}
 	if err != nil {
+		c.cli.StateStore = nil
 		_ = db.Close()
 		return nil, fmt.Errorf("crypto: %w", err)
 	}
+	c.db = db
 	return helper, nil
 }
