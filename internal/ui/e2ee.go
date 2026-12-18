@@ -106,7 +106,7 @@ func (s *e2eeState) active() bool { return s.verify != nil || s.popup != popupNo
 // opened by itself waits while the composer has the focus, so it cannot
 // eat what the user types.
 func (m model) e2eeShown() bool {
-	return m.e2ee.active() && !(m.e2ee.deferred && m.focus == focusComposer)
+	return m.e2ee.active() && (!m.e2ee.deferred || m.focus != focusComposer)
 }
 
 // deferPopup holds back a popup that just opened by itself if the user is
