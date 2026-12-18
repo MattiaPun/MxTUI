@@ -133,14 +133,29 @@ func isUIAError(err error) bool {
 // new key backup, and verifies this device with them. It returns the
 // recovery key, which the user must write down.
 func (c *Client) bootstrap(ctx context.Context, password string) (string, error) {
-	recoveryKey, keys, err := c.mach.GenerateAndUploadCrossSigningKeys(ctx, c.uiaPassword(password), "")
+	// Publish first: mautrix's GenerateAndUploadCrossSigningKeys replaces
+	// secret storage before the password check, and a wrong password then
+	// leaves the old recovery key without the published keys.
+	keys, err := c.mach.GenerateCrossSigningKeys()
+	if err != nil {
+		return "", err
+	}
+	err = c.mach.PublishCrossSigningKeys(ctx, keys, c.uiaPassword(password))
 	if isUIAError(err) {
 		return "", ErrNeedPassword
 	} else if err != nil {
 		return "", err
 	}
-	if err := c.mach.ImportCrossSigningKeys(keys.Seeds()); err != nil {
-		return "", err
+	ssssKey, err := c.mach.SSSS.GenerateAndUploadKey(ctx, "")
+	if err != nil {
+		return "", fmt.Errorf("secret storage key: %w", err)
+	}
+	// Also stores the public keys in the crypto store
+	if err := c.mach.UploadCrossSigningKeysToSSSS(ctx, ssssKey, keys); err != nil {
+		return "", fmt.Errorf("store cross-signing keys: %w", err)
+	}
+	if err := c.mach.SSSS.SetDefaultKeyID(ctx, ssssKey.ID); err != nil {
+		return "", fmt.Errorf("secret storage key: %w", err)
 	}
 	if err := c.storeCrossSigningSecrets(ctx); err != nil {
 		return "", err
@@ -151,14 +166,10 @@ func (c *Client) bootstrap(ctx context.Context, password string) (string, error)
 	if err := c.mach.SignOwnMasterKey(ctx); err != nil {
 		return "", fmt.Errorf("sign master key: %w", err)
 	}
-	key, err := c.ssssKey(ctx, recoveryKey)
-	if err != nil {
-		return "", err
-	}
-	if err := c.createBackup(ctx, key); err != nil {
+	if err := c.createBackup(ctx, ssssKey); err != nil {
 		return "", fmt.Errorf("key backup: %w", err)
 	}
-	return recoveryKey, nil
+	return ssssKey.RecoveryKey(), nil
 }
 
 // SetupCrossSigning retries the first setup with the account password.

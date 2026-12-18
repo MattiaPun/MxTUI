@@ -2,6 +2,9 @@ package matrix
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -198,5 +201,30 @@ func TestSeedPublicKey(t *testing.T) {
 	}
 	if got := seedPublicKey(keys.Seeds().SelfSigningKey); got != keys.PublicKeys().SelfSigningKey {
 		t.Errorf("seed gives %s, want %s", got, keys.PublicKeys().SelfSigningKey)
+	}
+}
+
+func TestFailedResetKeepsSecretStorage(t *testing.T) {
+	var writes []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPut {
+			writes = append(writes, r.URL.Path)
+		}
+		w.WriteHeader(http.StatusUnauthorized) // Wrong password, every time
+		_, _ = w.Write([]byte(`{"errcode":"M_FORBIDDEN","session":"s","flows":[{"stages":["m.login.password"]}]}`))
+	}))
+	defer srv.Close()
+	c := testClient(t)
+	c.cli.HomeserverURL, _ = url.Parse(srv.URL)
+	withMachine(t, c)
+
+	if err := c.ResetRecovery(context.Background(), "wrong"); err == nil {
+		t.Fatal("reset with a wrong password succeeded")
+	}
+	if len(writes) > 0 {
+		t.Errorf("account data written before the password was accepted: %v", writes)
+	}
+	if c.mach.CrossSigningKeys != nil {
+		t.Error("unpublished cross-signing keys kept")
 	}
 }
