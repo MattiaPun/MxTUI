@@ -3,9 +3,11 @@ package matrix
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -222,4 +224,34 @@ func TestJoinWhileCryptoStarts(t *testing.T) {
 		defer c.mu.Unlock()
 		return c.crypto != nil
 	})
+}
+
+// OAuth accounts sign out other sessions on the account page (MSC4191).
+func TestSignOutOnAccountPage(t *testing.T) {
+	for _, tc := range []struct{ meta, want string }{
+		{`{"account_management_uri":"https://auth.example.org/account?x=1","account_management_actions_supported":["org.matrix.session_end","org.matrix.device_delete"]}`,
+			"https://auth.example.org/account?action=org.matrix.device_delete&device_id=PHONE&x=1"},
+		{`{"org.matrix.msc4191.account_management_uri":"https://auth.example.org/account","org.matrix.msc4191.account_management_actions_supported":["session_end"]}`,
+			"https://auth.example.org/account?action=session_end&device_id=PHONE"},
+		{`{"account_management_uri":"https://auth.example.org/account"}`,
+			"https://auth.example.org/account?action=org.matrix.session_end&device_id=PHONE"},
+	} {
+		deleted := false
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method == http.MethodDelete {
+				deleted = true
+			}
+			_, _ = w.Write([]byte(tc.meta))
+		}))
+		c := testClient(t)
+		c.cli.HomeserverURL, _ = url.Parse(srv.URL)
+		config.AppCredentials.Account.RefreshToken = "refresh"
+		var approve *NeedApprovalError
+		err := c.SignOutDevice(context.Background(), "PHONE", "")
+		config.AppCredentials.Account.RefreshToken = ""
+		srv.Close()
+		if !errors.As(err, &approve) || approve.URL != tc.want || deleted {
+			t.Errorf("got %v (deleted %v), want %s", err, deleted, tc.want)
+		}
+	}
 }

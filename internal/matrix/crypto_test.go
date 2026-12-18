@@ -3,6 +3,7 @@ package matrix
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -498,5 +499,57 @@ func TestSenderDeviceWithoutSenderKey(t *testing.T) {
 	defer mu.Unlock()
 	if len(queried) != 1 || queried[0] != "@bob:example.org" {
 		t.Fatalf("queried %v, want @bob:example.org once", queried)
+	}
+}
+
+// A MAS server (MSC4312): the reset passes with the UIA session alone once
+// the user approved it on the account page.
+func TestResetWithOAuthApproval(t *testing.T) {
+	for _, stage := range []string{"m.oauth", "org.matrix.cross_signing_reset"} {
+		t.Run(stage, func(t *testing.T) {
+			var mu sync.Mutex
+			approved, uploaded := false, false
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch {
+				case strings.HasSuffix(r.URL.Path, "/keys/device_signing/upload"):
+					var req struct{ Auth map[string]any }
+					_ = json.NewDecoder(r.Body).Decode(&req)
+					mu.Lock()
+					ok := approved && req.Auth["session"] == "S1" && len(req.Auth) == 1
+					uploaded = uploaded || ok
+					mu.Unlock()
+					if !ok {
+						w.WriteHeader(http.StatusUnauthorized)
+						_, _ = w.Write([]byte(`{"session":"S1","flows":[{"stages":["` + stage + `"]}],"params":{"` + stage + `":{"url":"https://auth.example.org/account?action=org.matrix.cross_signing_reset"}}}`))
+						return
+					}
+				case strings.HasSuffix(r.URL.Path, "/room_keys/version"):
+					_, _ = w.Write([]byte(`{"version":"1"}`))
+					return
+				}
+				_, _ = w.Write([]byte(`{}`))
+			}))
+			defer srv.Close()
+			c := testClient(t)
+			c.send = func(any) {}
+			c.cli.HomeserverURL, _ = url.Parse(srv.URL)
+			withMachine(t, c)
+
+			var approve *NeedApprovalError
+			err := c.ResetRecovery(context.Background(), "")
+			if !errors.As(err, &approve) || approve.URL != "https://auth.example.org/account?action=org.matrix.cross_signing_reset" {
+				t.Fatalf("got %v, want the approval URL", err)
+			}
+			mu.Lock()
+			approved = true
+			mu.Unlock()
+			// The rest of the reset needs more server than this one fakes
+			err = c.ResetRecovery(context.Background(), "")
+			mu.Lock()
+			defer mu.Unlock()
+			if !uploaded || errors.As(err, &approve) {
+				t.Fatalf("keys not uploaded with the approved session: %v", err)
+			}
+		})
 	}
 }
