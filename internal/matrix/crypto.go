@@ -1,9 +1,11 @@
 package matrix
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"log"
+	"slices"
 	"time"
 
 	"maunium.net/go/mautrix/crypto"
@@ -97,11 +99,21 @@ func (c *Client) onSessionReceived(_ context.Context, roomID id.RoomID, sessionI
 }
 
 func (c *Client) retryUTD(roomID id.RoomID, sessionID id.SessionID) {
+	// A verification step can arrive before the room key it was encrypted
+	// with, so it is only readable here; hand it on like a synced one.
+	if verify := c.retryUTDLocked(roomID, sessionID); len(verify) > 0 {
+		// r.UTD is a map: restore the order the steps were sent in
+		slices.SortFunc(verify, func(a, b *event.Event) int { return cmp.Compare(a.Timestamp, b.Timestamp) })
+		c.dispatchVerification(context.Background(), verify)
+	}
+}
+
+func (c *Client) retryUTDLocked(roomID id.RoomID, sessionID id.SessionID) (verify []*event.Event) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	r, ok := c.rooms[roomID]
 	if !ok {
-		return
+		return nil
 	}
 	for eventID, evt := range r.UTD {
 		parse(evt)
@@ -115,6 +127,9 @@ func (c *Client) retryUTD(roomID id.RoomID, sessionID id.SessionID) {
 			continue
 		}
 		c.changed[roomID.String()] = true
+		if isVerification(decrypted) {
+			verify = append(verify, decrypted)
+		}
 		if isRelation(decrypted) {
 			r.Timeline = removeMessage(r.Timeline, eventID.String())
 			c.applyRelation(r, decrypted)
@@ -134,6 +149,7 @@ func (c *Client) retryUTD(roomID id.RoomID, sessionID id.SessionID) {
 		}
 	}
 	c.emit()
+	return verify
 }
 
 func removeMessage(msgs []Message, eventID string) []Message {
