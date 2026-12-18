@@ -274,7 +274,7 @@ func (c *Client) applyRelation(r *roomData, evt *event.Event) bool {
 func (c *Client) redact(r *roomData, target string) {
 	if msg := r.find(target); msg != nil {
 		msg.Kind, msg.Body = KindRedacted, "message deleted"
-		msg.Reactions, msg.Pills, msg.ReplyTo = nil, nil, ""
+		msg.Reactions, msg.Pills, msg.ReplyTo, msg.Edited = nil, nil, "", false
 		c.changed[r.ID.String()] = true
 		return
 	}
@@ -362,7 +362,7 @@ func (c *Client) convert(r *roomData, evt *event.Event) (Message, bool) {
 		content := evt.Content.AsMessage()
 		content.RemoveReplyFallback()
 		msg.Body = content.Body
-		msg.ReplyTo = content.GetReplyTo().String()
+		msg.ReplyTo = content.RelatesTo.GetReplyTo().String()
 		msg.Pills = pills(content)
 		switch content.MsgType {
 		case event.MsgNotice:
