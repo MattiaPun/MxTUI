@@ -141,6 +141,8 @@ func (c *Client) retryUTDLocked(roomID id.RoomID, sessionID id.SessionID) (verif
 				continue
 			}
 			if ok {
+				// Keep what other events already attached to the placeholder.
+				msg.Reactions, msg.SeenBy = r.Timeline[i].Reactions, r.Timeline[i].SeenBy
 				r.Timeline[i] = msg
 			} else {
 				r.Timeline = removeMessage(r.Timeline, eventID.String())
