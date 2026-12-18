@@ -60,6 +60,7 @@ type Client struct {
 	mach         *crypto.OlmMachine
 	verify       *verificationhelper.VerificationHelper
 	vsyncer      *mautrix.DefaultSyncer // Private syncer that feeds verify
+	vstore       *lockedStore           // verify's transactions
 	verifyEvents []*event.Event         // Verification events of the last sync batch, under mu
 	keyRequested map[id.SessionID]bool  // Room keys asked for this run, under mu
 	devFetched   map[string]bool        // Sender devices looked up this run (user|sender key), under mu

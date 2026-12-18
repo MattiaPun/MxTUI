@@ -91,7 +91,7 @@ Press `ctrl+v` for the encryption popup:
 | `v` | Verify this session with another of your sessions |
 | `r` | Enter the recovery key or passphrase |
 | `u` | Verify another user (in the open direct chat, or by user ID) |
-| `d` | Sessions: `j`/`k` select, `r` rename, `v` verify, `x` sign out |
+| `d` | Sessions: `j`/`k` select, then `r` rename, `v` verify with the selected session only, `x` sign out |
 | `n` | Reset: new cross-signing keys, recovery key and key backup |
 
 Verification requests open a popup from any screen: `y` accept, `s` compare emoji, `c` show a QR code for the other device to scan, `y`/`n` emoji match or not, `esc` cancel. Messages show `✓` from verified sessions and a warning from unverified ones. When a verified user adds an unverified session or changes keys, a warning popup asks you to confirm.

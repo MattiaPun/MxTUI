@@ -150,11 +150,18 @@ func devicesCmd(client *matrix.Client) tea.Cmd {
 	}
 }
 
-func startVerifyCmd(client *matrix.Client, user, roomID string) tea.Cmd {
+// startVerifyCmd asks a user, or with device set only that device of ours.
+func startVerifyCmd(client *matrix.Client, user, roomID, device string) tea.Cmd {
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), requestTimeout)
 		defer cancel()
-		txn, err := client.StartVerification(ctx, user, roomID)
+		var txn string
+		var err error
+		if device != "" {
+			txn, err = client.VerifyDevice(ctx, device)
+		} else {
+			txn, err = client.StartVerification(ctx, user, roomID)
+		}
 		return e2eeResultMsg{action: "start", txnID: txn, user: user, err: err}
 	}
 }
@@ -231,8 +238,11 @@ func (m *model) handleE2EEResult(msg e2eeResultMsg) tea.Cmd {
 
 	switch msg.action {
 	case "start":
-		if s.verify == nil || s.verify.TxnID == "" {
+		switch {
+		case s.verify == nil:
 			s.verify = &verifyState{VerifyMsg: matrix.VerifyMsg{TxnID: msg.txnID, Step: matrix.VerifyWaiting}, user: msg.user}
+		case s.verify.TxnID == "":
+			s.verify.TxnID = msg.txnID // Keeps the device we asked
 		}
 	case "devices":
 		s.devices = msg.devices
@@ -374,7 +384,7 @@ func (m *model) securityKeys(key string, back bool) tea.Cmd {
 	case key == "v":
 		s.open(popupNone, "", "", false)
 		s.verify = &verifyState{VerifyMsg: matrix.VerifyMsg{Step: matrix.VerifyWaiting}, user: client.UserID()}
-		return startVerifyCmd(client, "", "")
+		return startVerifyCmd(client, "", "", "")
 	case key == "r":
 		return s.open(popupRecovery, "Key: ", "", false)
 	case key == "u":
@@ -408,9 +418,13 @@ func (m *model) deviceKeys(key string, back bool) tea.Cmd {
 		s.target = dev.ID
 		return s.open(popupRename, "Name: ", dev.Name, false)
 	case "v":
+		if dev.Current {
+			s.err = "This is the current session: pick another one"
+			return nil
+		}
 		s.open(popupNone, "", "", false)
-		s.verify = &verifyState{VerifyMsg: matrix.VerifyMsg{Step: matrix.VerifyWaiting}, user: m.client.UserID()}
-		return startVerifyCmd(m.client, "", "")
+		s.verify = &verifyState{VerifyMsg: matrix.VerifyMsg{Step: matrix.VerifyWaiting}, user: m.client.UserID(), device: dev.ID}
+		return startVerifyCmd(m.client, "", "", dev.ID)
 	case "x":
 		if dev.Current {
 			s.err = "Use the log out key to sign out this session"
@@ -459,7 +473,7 @@ func (m *model) submitInput(value string) tea.Cmd {
 		}
 		s.open(popupNone, "", "", false)
 		s.verify = &verifyState{VerifyMsg: matrix.VerifyMsg{Step: matrix.VerifyWaiting}, user: value}
-		return startVerifyCmd(client, value, roomID)
+		return startVerifyCmd(client, value, roomID, "")
 	}
 	return nil
 }

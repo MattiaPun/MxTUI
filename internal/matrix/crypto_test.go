@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -398,5 +399,66 @@ func TestKeyBackupUploadsInBatches(t *testing.T) {
 	}
 	if len(puts) != 2 || puts[0] != keyBackupBatch || puts[1] != 1 {
 		t.Errorf("uploads %v, want %d then 1", puts, keyBackupBatch)
+	}
+}
+
+func TestVerifyDeviceAsksOnlyThatDevice(t *testing.T) {
+	var mu sync.Mutex
+	var sentTo []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.Contains(r.URL.Path, "/sendToDevice/m.key.verification.request/") {
+			var req mautrix.ReqSendToDevice
+			_ = json.NewDecoder(r.Body).Decode(&req)
+			mu.Lock()
+			for device := range req.Messages["@me:example.org"] {
+				sentTo = append(sentTo, device.String())
+			}
+			mu.Unlock()
+		}
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	defer srv.Close()
+	msgs := make(chan any, 10)
+	c := testClient(t)
+	c.send = func(m any) { msgs <- m }
+	c.cli.HomeserverURL, _ = url.Parse(srv.URL)
+	withMachine(t, c)
+	c.cli.Crypto = roomEncrypter{c: c}
+	c.cli.Syncer = mautrix.NewDefaultSyncer()
+	if err := c.initVerification(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+
+	txn, err := c.VerifyDevice(context.Background(), "OTHER")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	if len(sentTo) != 1 || sentTo[0] != "OTHER" {
+		t.Fatalf("request sent to %v, want only OTHER", sentTo)
+	}
+	mu.Unlock()
+
+	// The helper follows the request: their ready event moves it on
+	c.dispatchVerification(context.Background(), []*event.Event{{
+		Type:   event.ToDeviceVerificationReady,
+		Sender: "@me:example.org",
+		Content: event.Content{Parsed: &event.VerificationReadyEventContent{
+			ToDeviceVerificationEvent: event.ToDeviceVerificationEvent{TransactionID: id.VerificationTransactionID(txn)},
+			FromDevice:                "OTHER",
+			Methods:                   []event.VerificationMethod{event.VerificationMethodSAS},
+		}},
+	}})
+	select {
+	case m := <-msgs:
+		if v, ok := m.(VerifyMsg); !ok || v.Step != VerifyReady || v.DeviceID != "OTHER" || !v.SAS {
+			t.Fatalf("got %+v, want ready from OTHER", m)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("the helper did not take the ready event")
+	}
+
+	if _, err := c.VerifyDevice(context.Background(), "DEV"); err == nil {
+		t.Error("asking this session itself must fail")
 	}
 }

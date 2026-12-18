@@ -201,3 +201,21 @@ func TestWrongPasswordKeepsResetText(t *testing.T) {
 		t.Fatalf("re-prompt lost the reset text, pwFor=%d", m.e2ee.pwFor)
 	}
 }
+
+func TestVerifySelectedDevice(t *testing.T) {
+	m := testModel(t)
+	m, _ = sendMsg(t, m, matrix.SecurityMsg{Ready: true, CrossSigning: true})
+	m, _ = press(t, m, "d")
+	m, _ = sendMsg(t, m, e2eeResultMsg{action: "devices", devices: []matrix.Device{{ID: "ME", Current: true}, {ID: "PHONE"}, {ID: "LAPTOP"}}})
+	if _, cmd := press(t, m, "v"); cmd != nil {
+		t.Fatal("verifying the current session must not start")
+	}
+	m, cmd := press(t, m, "j", "j", "v")
+	if cmd == nil || m.e2ee.verify == nil || m.e2ee.verify.device != "LAPTOP" {
+		t.Fatalf("v should ask LAPTOP: %+v", m.e2ee.verify)
+	}
+	m, _ = sendMsg(t, m, e2eeResultMsg{action: "start", txnID: "t1"})
+	if m.e2ee.verify.TxnID != "t1" || !strings.Contains(m.View(), "Waiting for your other session LAPTOP") {
+		t.Fatalf("waiting popup lost the device: %+v", m.e2ee.verify)
+	}
+}
