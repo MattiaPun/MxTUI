@@ -39,6 +39,7 @@ type Message struct {
 	Kind       MessageKind
 	Body       string
 	Edited     bool
+	EditedAt   time.Time  // Time of the shown edit: an older one must not replace it
 	ReplyTo    string     // Event ID this message replies to
 	Pills      []string   // Mention texts (display names) from formatted_body
 	Reactions  []Reaction // First seen first

@@ -272,10 +272,12 @@ func (c *Client) applyRelation(r *roomData, evt *event.Event) bool {
 		if msg == nil || msg.Kind == KindEncrypted {
 			return false // Decrypting the target would undo the edit: wait for it
 		}
-		if msg.Sender == evt.Sender.String() && msg.Kind != KindRedacted {
+		// Pagination brings edits newest first
+		at := time.UnixMilli(evt.Timestamp)
+		if msg.Sender == evt.Sender.String() && msg.Kind != KindRedacted && !at.Before(msg.EditedAt) {
 			msg.Body = content.NewContent.Body
 			msg.Pills = pills(content.NewContent)
-			msg.Edited = true
+			msg.Edited, msg.EditedAt = true, at
 			c.changed[r.ID.String()] = true
 		}
 	}

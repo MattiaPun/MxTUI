@@ -159,3 +159,21 @@ func TestTimelineCopiesReactions(t *testing.T) {
 		t.Errorf("sync changed the UI's copy: %d reactions", n)
 	}
 }
+
+func TestOlderEditDoesNotWin(t *testing.T) {
+	c := testClient(t)
+	// The newest edit arrives by sync, before its target is loaded
+	c.applyRoom(roomID, roomUpdate{Timeline: events(t,
+		`{"type":"m.room.message","event_id":"$e2","sender":"@bob:example.org","origin_server_ts":3000,"content":{"msgtype":"m.text","body":"* v2","m.new_content":{"msgtype":"m.text","body":"v2"},"m.relates_to":{"rel_type":"m.replace","event_id":"$1"}}}`)})
+	// Back-pagination brings the older edit, then the target
+	r := c.rooms[roomID]
+	older := events(t,
+		`{"type":"m.room.message","event_id":"$e1","sender":"@bob:example.org","origin_server_ts":2000,"content":{"msgtype":"m.text","body":"* v1","m.new_content":{"msgtype":"m.text","body":"v1"},"m.relates_to":{"rel_type":"m.replace","event_id":"$1"}}}`)
+	parse(older[0])
+	c.applyRelations(r, older)
+	r.Timeline = append([]Message{{ID: "$1", Sender: "@bob:example.org", Kind: KindText, Body: "v0"}}, r.Timeline...)
+	c.retryPending(r)
+	if got := r.find("$1").Body; got != "v2" {
+		t.Errorf("shows %q, want the newest edit v2", got)
+	}
+}
