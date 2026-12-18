@@ -371,7 +371,8 @@ func (c *Client) convert(r *roomData, evt *event.Event) (Message, bool) {
 	}
 	if evt.Mautrix.WasEncrypted {
 		msg.Shield = shieldFor(evt.Mautrix.TrustState)
-		if evt.Mautrix.TrustSource != nil {
+		// Only a device that really sent it may refresh the shield later
+		if evt.Mautrix.TrustSource != nil && evt.Mautrix.TrustState != id.TrustStateDeviceKeyMismatch && !evt.Mautrix.ForwardedKeys {
 			msg.DeviceID = evt.Mautrix.TrustSource.DeviceID.String()
 		}
 	} else if r.Encrypted && (evt.Type == event.EventMessage || evt.Type == event.EventSticker) {

@@ -306,3 +306,20 @@ func TestSenderDevicesFetchedOutsideLock(t *testing.T) {
 		t.Errorf("%d key queries, want one per sender device and run", queries)
 	}
 }
+
+func TestUntrustedSourceNotRefreshed(t *testing.T) {
+	c := testClient(t)
+	r := c.room(roomID)
+	dev := &id.Device{UserID: "@bob:example.org", DeviceID: "BOB"}
+	for _, info := range []event.MautrixInfo{
+		{WasEncrypted: true, TrustState: id.TrustStateDeviceKeyMismatch, TrustSource: dev},
+		{WasEncrypted: true, TrustState: id.TrustStateCrossSignedTOFU, TrustSource: dev, ForwardedKeys: true},
+	} {
+		evt := events(t, `{"type":"m.room.message","event_id":"$1","sender":"@bob:example.org","content":{"msgtype":"m.text","body":"hi"}}`)[0]
+		parse(evt)
+		evt.Mautrix = info
+		if msg, _ := c.convert(r, evt); msg.DeviceID != "" {
+			t.Errorf("trust %v forwarded %v: device %q kept, a refresh would trust it", info.TrustState, info.ForwardedKeys, msg.DeviceID)
+		}
+	}
+}
