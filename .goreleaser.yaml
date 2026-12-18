@@ -1,0 +1,73 @@
+project_name: MxTUI
+
+before:
+  hooks:
+    - go mod tidy
+
+builds:
+  - env:
+      - CGO_ENABLED=0
+    flags:
+      - -tags=goolm # Pure Go Olm/Megolm, keeps the binary static
+    ldflags:
+      - -s -w -X main.version={{.Version}} -X main.commit={{.ShortCommit}}
+    goos:
+      - linux
+      - darwin
+      - freebsd
+    goarch:
+      - amd64
+      - arm64
+
+    binary: mxtui
+
+archives:
+  - format: tar.gz
+    name_template: >-
+      {{ .ProjectName }}_
+      {{- .Os }}_
+      {{- .Arch }}
+
+checksum:
+  name_template: 'checksums.txt'
+
+changelog:
+  sort: asc
+  filters:
+    exclude:
+      - '^docs:'
+      - '^test:'
+
+brews:
+  - name: mxtui
+    repository:
+      owner: MattiaPun
+      name: homebrew-mxtui
+    directory: Formula
+
+    homepage: https://github.com/MattiaPun/MxTUI
+    description: "A keyboard-first Matrix TUI client"
+    license: "MIT"
+
+    commit_author:
+      name: MattiaPun
+      email: mattia@punjwani.pm
+    commit_msg_template: "Brew formula update for {{ .ProjectName }} version {{ .Tag }}"
+
+nfpms:
+  - id: packages
+    package_name: mxtui
+    file_name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+
+    homepage: https://github.com/MattiaPun/MxTUI
+    maintainer: Mattia Pun <mattia@punjwani.pm>
+    vendor: MattiaPun
+    description: "A keyboard-first Matrix TUI client"
+    license: MIT
+
+    formats:
+      - rpm
+      - deb
+      - apk
+
+    bindir: /usr/bin
