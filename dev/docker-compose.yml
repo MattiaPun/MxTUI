@@ -1,0 +1,21 @@
+# Local homeserver for manual testing: docker compose -f dev/docker-compose.yml up -d
+# Tuwunel: sliding sync (MSC4186), password login, its built-in OAuth server
+# (device code login) and SSO through Dex. Register users with token mxtui-dev.
+# Host networking so the browser, Tuwunel and Dex all reach each other on localhost.
+services:
+  tuwunel:
+    image: ghcr.io/matrix-construct/tuwunel:latest
+    network_mode: host
+    environment:
+      TUWUNEL_CONFIG: /etc/tuwunel.toml
+    volumes:
+      - ./tuwunel.toml:/etc/tuwunel.toml:ro
+      - tuwunel-data:/var/lib/tuwunel
+  dex:
+    image: ghcr.io/dexidp/dex:latest
+    network_mode: host
+    command: ["dex", "serve", "/etc/dex.yaml"]
+    volumes:
+      - ./dex.yaml:/etc/dex.yaml:ro
+volumes:
+  tuwunel-data:

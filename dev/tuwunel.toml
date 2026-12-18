@@ -1,0 +1,24 @@
+# Local test homeserver. Not for production: open registration, plain HTTP.
+[global]
+server_name = "localhost"
+address = "127.0.0.1"
+port = 8008
+database_path = "/var/lib/tuwunel"
+allow_registration = true
+registration_token = "mxtui-dev"
+allow_federation = false
+
+[global.well_known]
+client = "http://localhost:8008"
+
+# Built-in OAuth 2.0 server (next-gen auth): device code login with local passwords
+[global.authentication.oidc]
+native_auth = true
+approved_redirect_hosts = ["localhost", "127.0.0.1"]
+
+# Upstream SSO provider (Dex, below) for m.login.sso
+[[global.identity_provider]]
+brand = "dex"
+client_id = "tuwunel"
+client_secret = "dex-dev-secret"
+issuer_url = "http://localhost:5556/dex"
