@@ -136,3 +136,17 @@ func TestSlidingRequestWindow(t *testing.T) {
 		t.Errorf("open room not subscribed: %+v", req.RoomSubscriptions)
 	}
 }
+
+func TestLoadAllRooms(t *testing.T) {
+	c := testClient(t)
+	c.mode, c.slide.end, c.slide.count = ModeSliding, slidingPageSize-1, 250
+	c.LoadAllRooms()
+	if got := c.slide.request().Lists["all"].Ranges[0]; got != [2]int{0, 249} {
+		t.Errorf("window %v, want every room", got)
+	}
+	c.mode, c.slide.end = ModeV2, slidingPageSize-1
+	c.LoadAllRooms()
+	if c.slide.end != slidingPageSize-1 {
+		t.Errorf("/sync v2 has every room already, end=%d", c.slide.end)
+	}
+}

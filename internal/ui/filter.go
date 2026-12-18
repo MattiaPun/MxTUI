@@ -9,8 +9,6 @@ import (
 )
 
 // roomList is the room list after the live filter.
-// ponytail: filters the rooms loaded so far; sliding sync rooms beyond the
-// window only match once scrolled in.
 func (m model) roomList() []matrix.Room {
 	query := strings.ToLower(strings.TrimSpace(m.filter.Value()))
 	if query == "" {
@@ -26,7 +24,7 @@ func (m model) roomList() []matrix.Room {
 }
 
 // filterKeys edits the filter line. Every key filters at once: it is local,
-// so it needs no debounce. enter keeps the filter, esc clears it.
+// so it needs no debounce. The first key loads every room into the client. enter keeps the filter, esc clears it.
 func (m model) filterKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	key := msg.String()
 	kb := config.AppConfig.Keybinds
@@ -46,6 +44,9 @@ func (m model) filterKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	default:
 		var cmd tea.Cmd
 		m.filter, cmd = m.filter.Update(msg)
+		if m.filter.Value() != "" && m.client != nil {
+			m.client.LoadAllRooms() // Rooms outside the sliding window must match too
+		}
 		m.cursorRooms = 0
 		m.fixRoomsOffset()
 		return m, cmd

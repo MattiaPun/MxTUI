@@ -379,3 +379,18 @@ func (c *Client) LoadMoreRooms() {
 	c.slide.end += slidingPageSize
 	c.slide.wake()
 }
+
+// LoadAllRooms widens the sliding window to every room, so the room filter
+// can match rooms that were never scrolled in. The window stays wide.
+// ponytail: one large response on accounts with thousands of rooms; switch to
+// a server-side name filter once servers honour one (Tuwunel ignores
+// room_name_like).
+func (c *Client) LoadAllRooms() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.mode != ModeSliding || c.slide.count <= c.slide.end+1 {
+		return
+	}
+	c.slide.end = c.slide.count - 1
+	c.slide.wake()
+}
