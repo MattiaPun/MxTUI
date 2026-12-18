@@ -120,9 +120,19 @@ func (c *Client) Send(ctx context.Context, roomID string, d Draft) error {
 // did not must not touch it (DontEncrypt).
 func (c *Client) sendRequest(roomID id.RoomID, txn string) (mautrix.ReqSendEvent, error) {
 	c.mu.Lock()
-	defer c.mu.Unlock()
 	req := mautrix.ReqSendEvent{TransactionID: txn, DontEncrypt: c.crypto == nil}
-	if r, ok := c.rooms[roomID]; ok && r.Encrypted && c.crypto == nil {
+	r, ok := c.rooms[roomID]
+	encrypted := ok && r.Encrypted
+	c.mu.Unlock()
+	if !encrypted {
+		return req, nil
+	}
+	if req.DontEncrypt {
+		return req, errNoCrypto
+	}
+	// mautrix encrypts only if its own state store knows the room is
+	// encrypted; never let the two disagree into a plaintext send.
+	if known, err := c.cli.StateStore.IsEncrypted(context.Background(), roomID); err != nil || !known {
 		return req, errNoCrypto
 	}
 	return req, nil

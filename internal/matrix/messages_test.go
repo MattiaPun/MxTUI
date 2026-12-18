@@ -10,6 +10,8 @@ import (
 	"testing"
 
 	"github.com/MattiaPun/MxTUI/internal/config"
+	"maunium.net/go/mautrix"
+	"maunium.net/go/mautrix/crypto/cryptohelper"
 	"maunium.net/go/mautrix/event"
 )
 
@@ -144,6 +146,23 @@ func TestNoPlaintextBeforeCrypto(t *testing.T) {
 	}
 	if sent || len(c.Timeline(roomID.String())) != 0 {
 		t.Error("message went out, or left an echo, without encryption")
+	}
+}
+
+func TestNoPlaintextWhenStateStoreDisagrees(t *testing.T) {
+	sent := false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		sent = true
+		_, _ = w.Write([]byte(`{"event_id":"$x"}`))
+	}))
+	defer srv.Close()
+	c := testClient(t)
+	c.cli.HomeserverURL, _ = url.Parse(srv.URL)
+	c.crypto = &cryptohelper.CryptoHelper{}          // Crypto "running"...
+	c.cli.StateStore = mautrix.NewMemoryStateStore() // ...but mautrix doesn't know the room is encrypted
+	c.applyRoom(roomID, roomUpdate{state: events(t, `{"type":"m.room.encryption","state_key":"","content":{"algorithm":"m.megolm.v1.aes-sha2"}}`)})
+	if err := c.Send(context.Background(), roomID.String(), Draft{Text: "secret", Format: FormatPlain}); !errors.Is(err, errNoCrypto) || sent {
+		t.Errorf("err %v, sent %v: want errNoCrypto and nothing sent", err, sent)
 	}
 }
 
