@@ -117,7 +117,7 @@ Use `http://localhost:8008` as homeserver. Register users with the registration 
 - SSO logs in through Dex as `carol@example.org` / `pw-carol-123`.
 - Set `MXTUI_SYNC_V2=1` to test the `/sync` v2 fallback.
 
-Local state lives in `~/.local/share/mxtui` (`crypto.db`, `state.json`); logout removes it.
+Local state lives in `~/.local/share/mxtui` (`crypto.db`, `state.json`); logout removes it. `state.json` (mode 0600) also caches the newest decrypted messages of each room, so the timeline shows at once after a restart.
 
 ```sh
 go test -tags goolm ./...

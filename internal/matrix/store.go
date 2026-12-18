@@ -145,6 +145,9 @@ func (c *Client) saveState() error {
 		return err
 	}
 
+	// ponytail: decrypted message bodies are saved in clear text, protected
+	// by the file mode only, for an instant timeline after a restart. Encrypt
+	// the file with the pickle key if the data dir is not trusted.
 	tmp := path + ".tmp"
 	if err := os.WriteFile(tmp, data, 0600); err != nil {
 		return err
