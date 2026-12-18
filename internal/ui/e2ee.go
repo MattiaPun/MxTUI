@@ -263,13 +263,17 @@ func (m *model) handleE2EEResult(msg e2eeResultMsg) tea.Cmd {
 func (m *model) handleVerify(msg matrix.VerifyMsg) tea.Cmd {
 	s := &m.e2ee
 	if msg.Step == matrix.VerifyRequested {
+		notify := notifyCmd("Verification request", msg.UserID+" wants to verify a session with you.")
+		if msg.Self(m.client.UserID()) {
+			notify = notifyCmd("Verification request", "Your session "+msg.DeviceID+" wants to verify this one.")
+		}
 		if s.verify != nil && s.verify.Step < matrix.VerifyDone && s.verify.TxnID != msg.TxnID {
 			s.pending = append(s.pending, msg)
-			return nil
+			return notify
 		}
 		s.verify = &verifyState{VerifyMsg: msg, user: msg.UserID, device: msg.DeviceID}
 		m.deferPopup("verification request from " + msg.UserID)
-		return nil
+		return notify
 	}
 	if s.verify == nil || (s.verify.TxnID != "" && s.verify.TxnID != msg.TxnID) {
 		// A late step of a dismissed verification, or a pending request cancelled

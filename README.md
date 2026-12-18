@@ -94,7 +94,7 @@ Press `ctrl+v` for the encryption popup:
 | `d` | Sessions: `j`/`k` select, then `r` rename, `v` verify with the selected session only, `x` sign out |
 | `n` | Reset: new cross-signing keys, recovery key and key backup |
 
-Verification requests open a popup from any screen: `y` accept, `s` compare emoji, `c` show a QR code for the other device to scan, `y`/`n` emoji match or not, `esc` cancel. Messages show `✓` from verified sessions and a warning from unverified ones. When a verified user adds an unverified session or changes keys, a warning popup asks you to confirm.
+Verification requests open a popup from any screen: `y` accept, `s` compare emoji, `c` show a QR code for the other device to scan, `y`/`n` emoji match or not, `esc` cancel. With `desktop_notifications` on, they also show a desktop notification (through `notify-send` on Linux, `osascript` on macOS). Messages show `✓` from verified sessions and a warning from unverified ones. When a verified user adds an unverified session or changes keys, a warning popup asks you to confirm.
 
 ## Configuration
 
