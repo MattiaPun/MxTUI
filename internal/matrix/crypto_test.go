@@ -335,3 +335,31 @@ func TestIncomingInRoomRequestFollowsRoom(t *testing.T) {
 		t.Errorf("verify room %q, want %q: sliding sync may drop the MAC", c.slide.verifyRoom, roomID)
 	}
 }
+
+func TestStaleCrossSigningKeysNotLoaded(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusBadGateway) // Offline: the stored keys decide
+	}))
+	defer srv.Close()
+	c := testClient(t)
+	c.cli.HomeserverURL, _ = url.Parse(srv.URL)
+	withMachine(t, c)
+	ctx := context.Background()
+	old, _ := c.mach.GenerateCrossSigningKeys()
+	c.mach.CrossSigningKeys = old
+	if err := c.storeCrossSigningSecrets(ctx); err != nil {
+		t.Fatal(err)
+	}
+	c.mach.CrossSigningKeys = nil
+	// Another device reset cross-signing: a new master key is published
+	reset, _ := c.mach.GenerateCrossSigningKeys()
+	if err := c.mach.CryptoStore.PutCrossSigningKey(ctx, c.cli.UserID, id.XSUsageMaster, reset.MasterKey.PublicKey()); err != nil {
+		t.Fatal(err)
+	}
+
+	c.loadCrossSigningSecrets(ctx)
+	pub, _ := c.mach.GetOwnCrossSigningPublicKeys(ctx)
+	if c.mach.CrossSigningKeys != nil || pub == nil || pub.MasterKey != reset.MasterKey.PublicKey() {
+		t.Error("stale cross-signing keys loaded: the session would still show verified")
+	}
+}

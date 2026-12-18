@@ -289,15 +289,19 @@ func (c *Client) loadCrossSigningSecrets(ctx context.Context) {
 			return
 		}
 	}
+	// A reset on another device may have replaced them while we were away.
+	// Check before the import: it caches the public keys, and the cache
+	// would keep this session verified.
+	if _, err := c.mach.FetchKeys(ctx, []id.UserID{c.cli.UserID}, true); err != nil {
+		log.Printf("[CRYPTO] Fetch own keys: %v", err) // Offline: compare with the stored keys
+	}
+	keys, _ := c.mach.CryptoStore.GetCrossSigningKeys(ctx, c.cli.UserID)
+	if master, ok := keys[id.XSUsageMaster]; ok && master.Key != seedPublicKey(seeds[0]) {
+		return
+	}
 	err := c.mach.ImportCrossSigningKeys(crypto.CrossSigningSeeds{MasterKey: seeds[0], SelfSigningKey: seeds[1], UserSigningKey: seeds[2]})
 	if err != nil {
 		log.Printf("[CRYPTO] Load cross-signing keys: %v", err)
-		return
-	}
-	// A reset on another device replaced them while we were away
-	keys, _ := c.mach.CryptoStore.GetCrossSigningKeys(ctx, c.cli.UserID)
-	if master, ok := keys[id.XSUsageMaster]; ok && master.Key != c.mach.CrossSigningKeys.PublicKeys().MasterKey {
-		c.mach.CrossSigningKeys = nil
 	}
 }
 
