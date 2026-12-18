@@ -68,6 +68,10 @@ func (m model) handleActionResult(msg actionResultMsg) (tea.Model, tea.Cmd) {
 	if msg.err != nil {
 		log.Printf("[UI] Action failed: %v", msg.err)
 		m.status = msg.err.Error()
+		if msg.unsent != "" && msg.room == m.openRoom && m.composer.Value() == "" {
+			m.composer.SetValue(msg.unsent)
+			m.composer.SetHeight(m.composerRows())
+		}
 	} else if msg.status != "" {
 		m.status = msg.status
 	}

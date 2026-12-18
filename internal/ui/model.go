@@ -126,4 +126,6 @@ type logoutResultMsg struct {
 type actionResultMsg struct {
 	status string
 	err    error
+	room   string // Failed send: its room and composer text
+	unsent string
 }

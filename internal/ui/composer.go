@@ -159,7 +159,7 @@ func (m model) submit() (tea.Model, tea.Cmd) {
 	m.composer.Reset()
 	m.composer.SetHeight(1)
 	m.cursorMsg, m.scroll = "", 0 // Jump to the newest message
-	return m, tea.Batch(stop, sendCmd(m.client, m.openRoom, draft))
+	return m, tea.Batch(stop, sendCmd(m.client, m.openRoom, draft, text))
 }
 
 // parseCommand splits "/name args". "//text" is an escaped slash, not a command.

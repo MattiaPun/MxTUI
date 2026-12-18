@@ -23,8 +23,17 @@ func action(ok string, fn func(ctx context.Context) error) tea.Cmd {
 	}
 }
 
-func sendCmd(client *matrix.Client, roomID string, d matrix.Draft) tea.Cmd {
-	return action("", func(ctx context.Context) error { return client.Send(ctx, roomID, d) })
+// sendCmd sends a draft. On failure the result carries the composer text,
+// so it can be put back.
+func sendCmd(client *matrix.Client, roomID string, d matrix.Draft, text string) tea.Cmd {
+	return func() tea.Msg {
+		ctx, cancel := context.WithTimeout(context.Background(), requestTimeout)
+		defer cancel()
+		if err := client.Send(ctx, roomID, d); err != nil {
+			return actionResultMsg{err: err, room: roomID, unsent: text}
+		}
+		return actionResultMsg{}
+	}
 }
 
 func reactCmd(client *matrix.Client, roomID, eventID, key string) tea.Cmd {
