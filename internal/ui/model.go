@@ -1,0 +1,94 @@
+package ui
+
+import (
+	"context"
+
+	"github.com/MattiaPun/MxTUI/internal/config"
+	"github.com/MattiaPun/MxTUI/internal/matrix"
+	"github.com/charmbracelet/bubbles/textinput"
+	tea "github.com/charmbracelet/bubbletea"
+)
+
+// --- MODEL ---
+type model struct {
+	send   func(tea.Msg)
+	client *matrix.Client
+
+	// Sync state
+	rooms    []matrix.Room
+	timeline []matrix.Message
+	openRoom string
+	syncMode string
+	syncErr  string
+
+	// Navigation state
+	focus       int
+	cursorRooms int
+	roomsOffset int
+	scroll      int // Timeline lines scrolled up from the bottom
+
+	// Back-pagination
+	paginating bool
+	atStart    map[string]bool
+
+	// Window dimensions
+	width  int
+	height int
+
+	viewMode int
+	status   string // Last error shown in the timeline header
+
+	// Login state
+	loginInputs   []textinput.Model
+	loginFocus    int
+	loginType     int
+	loginErr      string
+	loading       bool
+	browser       browserLogin
+	browserCancel context.CancelFunc
+
+	// Input state
+	lastKey string
+
+	// View states
+	showHelp      bool
+	confirmLogout bool
+	helpModel     HelpModel
+}
+
+type HelpModel struct{}
+
+type ContentModel struct {
+	Content string
+}
+
+type BackgroundWrapper struct {
+	RenderedView string
+}
+
+type loginResultMsg struct {
+	acc config.Account
+	err error
+}
+
+// browserLogin is a login finished in a browser: OAuth device code or SSO.
+type browserLogin interface {
+	URL() string
+	Code() string // Empty for SSO
+	Wait(ctx context.Context) (config.Account, error)
+}
+
+type browserStartedMsg struct {
+	login browserLogin
+	err   error
+}
+
+type paginateResultMsg struct {
+	roomID string
+	more   bool
+	err    error
+}
+
+type logoutResultMsg struct {
+	err error
+}

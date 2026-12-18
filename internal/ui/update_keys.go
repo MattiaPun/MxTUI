@@ -1,0 +1,287 @@
+package ui
+
+import (
+	"strings"
+
+	"github.com/MattiaPun/MxTUI/internal/config"
+	"github.com/charmbracelet/bubbles/textinput"
+	tea "github.com/charmbracelet/bubbletea"
+)
+
+func keyMatches(key string, bindings []string) bool {
+	for _, k := range bindings {
+		if k == key {
+			return true
+		}
+	}
+	return false
+}
+
+// isPrefix reports whether key starts a multi-key binding such as "gg".
+func isPrefix(key string, bindings []string) bool {
+	for _, k := range bindings {
+		if len(k) > len(key) && strings.HasPrefix(k, key) {
+			return true
+		}
+	}
+	return false
+}
+
+func clamp(v, lo, hi int) int {
+	if hi < lo {
+		return lo
+	}
+	return max(lo, min(v, hi))
+}
+
+func (m model) handleKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	key := msg.String()
+	kb := config.AppConfig.Keybinds
+
+	if keyMatches(key, kb.Global.HardQuit) {
+		if m.client != nil {
+			m.client.Stop()
+		}
+		return m, tea.Quit
+	}
+
+	if m.viewMode == viewLogin {
+		return m.loginKeys(msg)
+	}
+
+	if m.confirmLogout {
+		switch key {
+		case "y", "enter":
+			m.confirmLogout = false
+			return m, logoutCmd(m.client)
+		case "n", "esc", "q":
+			m.confirmLogout = false
+		}
+		return m, nil
+	}
+
+	if keyMatches(key, kb.Global.Help) {
+		m.showHelp = !m.showHelp
+		return m, nil
+	}
+	if m.showHelp {
+		if keyMatches(key, kb.Global.Back) || keyMatches(key, kb.Global.Quit) {
+			m.showHelp = false
+		}
+		return m, nil
+	}
+
+	if keyMatches(key, kb.Global.Quit) {
+		m.client.Stop()
+		return m, tea.Quit
+	}
+
+	if keyMatches(key, kb.Other.Logout) {
+		m.confirmLogout = true
+		return m, nil
+	}
+
+	if keyMatches(key, kb.Global.CycleFocusNext) {
+		m.focus = (m.focus + 1) % focusCount
+		return m, nil
+	}
+	if keyMatches(key, kb.Global.CycleFocusPrev) {
+		m.focus = (m.focus - 1 + focusCount) % focusCount
+		return m, nil
+	}
+
+	// Multi-key bindings such as "gg"
+	combo := m.lastKey + key
+	m.lastKey = ""
+	if keyMatches(combo, kb.Navigation.Top) {
+		key = combo
+	} else if isPrefix(combo, kb.Navigation.Top) || isPrefix(combo, kb.Navigation.Bottom) {
+		m.lastKey = combo
+		return m, nil
+	}
+
+	switch m.focus {
+	case focusRooms:
+		return m.roomKeys(key)
+	case focusTimeline:
+		return m.timelineKeys(key)
+	}
+	return m, nil
+}
+
+func (m model) roomKeys(key string) (tea.Model, tea.Cmd) {
+	nav := config.AppConfig.Keybinds.Navigation
+	page := m.roomListHeight()
+
+	switch {
+	case keyMatches(key, nav.Up):
+		m.cursorRooms--
+	case keyMatches(key, nav.Down):
+		m.cursorRooms++
+	case keyMatches(key, nav.Top):
+		m.cursorRooms = 0
+	case keyMatches(key, nav.Bottom):
+		m.cursorRooms = len(m.rooms) - 1
+	case keyMatches(key, nav.GoPageUp):
+		m.cursorRooms -= page
+	case keyMatches(key, nav.GoPageDown):
+		m.cursorRooms += page
+	case keyMatches(key, nav.GoHalfPageUp):
+		m.cursorRooms -= page / 2
+	case keyMatches(key, nav.GoHalfPageDown):
+		m.cursorRooms += page / 2
+	case keyMatches(key, nav.Select):
+		return m.openSelectedRoom()
+	default:
+		return m, nil
+	}
+
+	m.fixRoomsOffset()
+	if m.cursorRooms >= len(m.rooms)-page/2 && m.client != nil {
+		m.client.LoadMoreRooms()
+	}
+	return m, nil
+}
+
+// fixRoomsOffset clamps the cursor and scrolls the room list to keep it visible.
+func (m *model) fixRoomsOffset() {
+	m.cursorRooms = clamp(m.cursorRooms, 0, len(m.rooms)-1)
+	height := m.roomListHeight()
+	if m.cursorRooms < m.roomsOffset {
+		m.roomsOffset = m.cursorRooms
+	} else if m.cursorRooms >= m.roomsOffset+height {
+		m.roomsOffset = m.cursorRooms - height + 1
+	}
+	m.roomsOffset = clamp(m.roomsOffset, 0, len(m.rooms)-height)
+}
+
+func (m model) openSelectedRoom() (tea.Model, tea.Cmd) {
+	if m.cursorRooms >= len(m.rooms) {
+		return m, nil
+	}
+	room := m.rooms[m.cursorRooms]
+	m.openRoom = room.ID
+	m.scroll = 0
+	m.status = ""
+	delete(m.atStart, room.ID) // Retry history that failed before
+	m.timeline = m.client.Timeline(room.ID)
+	m.client.OpenRoom(room.ID)
+	m.focus = focusTimeline
+	return m, m.maybePaginate()
+}
+
+func (m model) timelineKeys(key string) (tea.Model, tea.Cmd) {
+	kb := config.AppConfig.Keybinds
+	nav := kb.Navigation
+	page := m.timelineBodyHeight()
+	total := len(timelineLines(m.timeline, m.timelineWidth()))
+
+	switch {
+	case keyMatches(key, kb.Global.Back):
+		m.focus = focusRooms
+		return m, nil
+	case keyMatches(key, nav.Up):
+		m.scroll++
+	case keyMatches(key, nav.Down):
+		m.scroll--
+	case keyMatches(key, nav.Top):
+		m.scroll = total
+	case keyMatches(key, nav.Bottom):
+		m.scroll = 0
+	case keyMatches(key, nav.GoPageUp):
+		m.scroll += page
+	case keyMatches(key, nav.GoPageDown):
+		m.scroll -= page
+	case keyMatches(key, nav.GoHalfPageUp):
+		m.scroll += page / 2
+	case keyMatches(key, nav.GoHalfPageDown):
+		m.scroll -= page / 2
+	default:
+		return m, nil
+	}
+
+	m.scroll = clamp(m.scroll, 0, total-page)
+	return m, m.maybePaginate()
+}
+
+// --- LOGIN ---
+
+func (m *model) updateLoginInputs(msg tea.Msg) tea.Cmd {
+	cmds := make([]tea.Cmd, len(m.loginInputs))
+	for i := range m.loginInputs {
+		m.loginInputs[i], cmds[i] = m.loginInputs[i].Update(msg)
+	}
+	return tea.Batch(cmds...)
+}
+
+func (m model) loginFields() int {
+	if m.loginType != loginPassword {
+		return 2 // No password field
+	}
+	return 3
+}
+
+func (m model) loginKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	key := msg.String()
+
+	// Waiting for the browser approval: only cancel works
+	if m.browser != nil || m.loading {
+		if key == "esc" && m.browser != nil {
+			m.browserCancel()
+			m.browser, m.browserCancel, m.loading = nil, nil, false
+		}
+		return m, nil
+	}
+
+	switch key {
+	case "enter":
+		homeserver := strings.TrimSpace(m.loginInputs[inputHomeserver].Value())
+		user := strings.TrimSpace(m.loginInputs[inputUser].Value())
+		password := m.loginInputs[inputPassword].Value()
+		m.loginErr = ""
+
+		if m.loginType != loginPassword {
+			if homeserver == "" && user == "" {
+				m.loginErr = "Enter a homeserver or a user ID"
+				return m, nil
+			}
+			m.loading = true
+			if m.loginType == loginSSO {
+				return m, startSSOCmd(homeserver, user)
+			}
+			return m, startOAuthCmd(homeserver, user)
+		}
+
+		if user == "" || password == "" {
+			m.loginErr = "User and password are required"
+			return m, nil
+		}
+		m.loading = true
+		return m, loginPasswordCmd(homeserver, user, password)
+
+	case "up", "shift+tab":
+		m.loginFocus = (m.loginFocus - 1 + m.loginFields()) % m.loginFields()
+
+	case "down", "tab":
+		m.loginFocus = (m.loginFocus + 1) % m.loginFields()
+
+	case "ctrl+t":
+		m.loginType = (m.loginType + 1) % loginTypeCount
+		m.loginInputs[inputPassword].SetValue("")
+		m.loginFocus = min(m.loginFocus, m.loginFields()-1)
+
+	default:
+		var cmd tea.Cmd
+		m.loginInputs[m.loginFocus], cmd = m.loginInputs[m.loginFocus].Update(msg)
+		return m, cmd
+	}
+
+	for i := range m.loginInputs {
+		if i == m.loginFocus {
+			m.loginInputs[i].Focus()
+		} else {
+			m.loginInputs[i].Blur()
+		}
+	}
+	return m, textinput.Blink
+}
