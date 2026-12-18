@@ -67,13 +67,18 @@ func (c *Client) renderDraft(roomID id.RoomID, d Draft) event.MessageEventConten
 // local echo that the server's event replaces.
 func (c *Client) Send(ctx context.Context, roomID string, d Draft) error {
 	rid := id.RoomID(roomID)
+	txn := c.cli.TxnID()
+	req, err := c.sendRequest(rid, txn)
+	if err != nil {
+		return err
+	}
 	content := c.renderDraft(rid, d)
 	if d.Emote {
 		content.MsgType = event.MsgEmote
 	}
 	if d.EditOf != "" {
 		content.SetEdit(id.EventID(d.EditOf))
-		_, err := c.cli.SendMessageEvent(ctx, rid, event.EventMessage, &content)
+		_, err := c.cli.SendMessageEvent(ctx, rid, event.EventMessage, &content, req)
 		return err
 	}
 	if d.ReplyTo != "" {
@@ -86,7 +91,6 @@ func (c *Client) Send(ctx context.Context, roomID string, d Draft) error {
 		}
 	}
 
-	txn := c.cli.TxnID()
 	kind := KindText
 	if d.Emote {
 		kind = KindEmote
@@ -101,13 +105,27 @@ func (c *Client) Send(ctx context.Context, roomID string, d Draft) error {
 		Pills:   pills(&content),
 		Pending: true,
 	})
-	resp, err := c.cli.SendMessageEvent(ctx, rid, event.EventMessage, &content, mautrix.ReqSendEvent{TransactionID: txn})
+	resp, err := c.cli.SendMessageEvent(ctx, rid, event.EventMessage, &content, req)
 	var eventID string
 	if err == nil {
 		eventID = resp.EventID.String()
 	}
 	c.confirmEcho(rid, txn, eventID)
 	return err
+}
+
+// sendRequest refuses to send into an encrypted room before crypto runs:
+// SendMessageEvent sends plaintext while cli.Crypto is nil. startCrypto sets
+// cli.Crypto under c.mu, so a send that saw c.crypto may read it; one that
+// did not must not touch it (DontEncrypt).
+func (c *Client) sendRequest(roomID id.RoomID, txn string) (mautrix.ReqSendEvent, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	req := mautrix.ReqSendEvent{TransactionID: txn, DontEncrypt: c.crypto == nil}
+	if r, ok := c.rooms[roomID]; ok && r.Encrypted && c.crypto == nil {
+		return req, errNoCrypto
+	}
+	return req, nil
 }
 
 func (c *Client) senderOf(roomID id.RoomID, eventID string) id.UserID {
@@ -175,7 +193,11 @@ func (c *Client) React(ctx context.Context, roomID, eventID, key string) error {
 	if mine != "" {
 		return c.Redact(ctx, roomID, mine)
 	}
-	_, err := c.cli.SendReaction(ctx, rid, id.EventID(eventID), key)
+	// Reactions are never encrypted; DontEncrypt keeps mautrix off cli.Crypto,
+	// which startCrypto may be setting right now
+	_, err := c.cli.SendMessageEvent(ctx, rid, event.EventReaction, &event.ReactionEventContent{
+		RelatesTo: event.RelatesTo{EventID: id.EventID(eventID), Type: event.RelAnnotation, Key: key},
+	}, mautrix.ReqSendEvent{DontEncrypt: true})
 	return err
 }
 

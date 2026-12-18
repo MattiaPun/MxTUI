@@ -1,6 +1,11 @@
 package matrix
 
 import (
+	"context"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -118,5 +123,26 @@ func TestRenderDraft(t *testing.T) {
 	html := c.renderDraft(roomID, Draft{Text: "<b>x</b>", Format: FormatHTML})
 	if html.Format != event.FormatHTML || html.FormattedBody != "<b>x</b>" {
 		t.Errorf("/html: %+v", html)
+	}
+}
+
+func TestNoPlaintextBeforeCrypto(t *testing.T) {
+	sent := false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		sent = true
+		_, _ = w.Write([]byte(`{"event_id":"$x"}`))
+	}))
+	defer srv.Close()
+	c := testClient(t)
+	c.cli.HomeserverURL, _ = url.Parse(srv.URL)
+	c.applyRoom(roomID, roomUpdate{state: events(t, `{"type":"m.room.encryption","state_key":"","content":{"algorithm":"m.megolm.v1.aes-sha2"}}`)})
+
+	for _, d := range []Draft{{Text: "secret", Format: FormatPlain}, {Text: "edit", Format: FormatPlain, EditOf: "$1"}} {
+		if err := c.Send(context.Background(), roomID.String(), d); !errors.Is(err, errNoCrypto) {
+			t.Errorf("send %q: err %v, want errNoCrypto", d.Text, err)
+		}
+	}
+	if sent || len(c.Timeline(roomID.String())) != 0 {
+		t.Error("message went out, or left an echo, without encryption")
 	}
 }

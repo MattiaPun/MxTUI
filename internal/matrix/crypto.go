@@ -18,7 +18,7 @@ import (
 // our other devices and the sender for it.
 const keyRequestDelay = 10 * time.Second
 
-var errNoCrypto = errors.New("encryption is not available")
+var errNoCrypto = errors.New("encryption is not ready yet")
 
 // roomEncrypter is the client's crypto helper. It loads the full member
 // list before the first message in a room is encrypted: sync only lazy
