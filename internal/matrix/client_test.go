@@ -187,3 +187,39 @@ func TestPendingEchoNotSaved(t *testing.T) {
 		t.Error("saving changed the live timeline")
 	}
 }
+
+// Run with -race: crypto starts on the sync goroutine while the UI joins a
+// room, and mautrix reads cli.StateStore unlocked in JoinRoom.
+func TestJoinWhileCryptoStarts(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/versions"):
+			_, _ = w.Write([]byte(`{"versions":["v1.11"]}`))
+		case strings.Contains(r.URL.Path, "/join/"):
+			_, _ = w.Write([]byte(`{"room_id":"!r:b"}`))
+		case strings.HasSuffix(r.URL.Path, "/keys/upload"):
+			_, _ = w.Write([]byte(`{"one_time_key_counts":{}}`))
+		case strings.HasSuffix(r.URL.Path, "/sync"):
+			<-r.Context().Done()
+		default:
+			_, _ = w.Write([]byte(`{}`))
+		}
+	}))
+	defer srv.Close()
+
+	c, err := New(config.Account{Homeserver: srv.URL, UserID: "@a:b", DeviceID: "DEV", AccessToken: "x", PickleKey: "k"}, func(any) {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Start()
+	defer c.Stop()
+	if _, err := c.Join(context.Background(), "!r:b"); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, func() bool {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		return c.crypto != nil
+	})
+}

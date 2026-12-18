@@ -3,11 +3,13 @@ package matrix
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
 	"os"
 	"time"
 
 	"maunium.net/go/mautrix"
+	"maunium.net/go/mautrix/crypto/cryptohelper"
 )
 
 const slidingFeature = "org.matrix.simplified_msc3575"
@@ -22,6 +24,7 @@ func (c *Client) Start() {
 	c.syncDone = make(chan struct{})
 	c.loadState()
 	c.setupSyncer()
+	helper, cryptoErr := c.openCrypto(ctx)
 	go c.forward(ctx)
 	go c.autosave(ctx)
 	go func() {
@@ -30,7 +33,7 @@ func (c *Client) Start() {
 		if ctx.Err() != nil {
 			return
 		}
-		c.startCrypto(ctx)
+		c.startCrypto(ctx, helper, cryptoErr)
 		if sliding {
 			if err := c.runSliding(ctx); !errors.Is(err, errSlidingUnsupported) {
 				return
@@ -53,8 +56,8 @@ func (c *Client) Stop() {
 	stop()
 	select {
 	case <-c.syncDone:
-		if c.crypto != nil {
-			_ = c.crypto.Close()
+		if c.db != nil {
+			_ = c.db.Close()
 		}
 	case <-time.After(5 * time.Second):
 		// Still running: leave the crypto store open, the process exits soon
@@ -91,8 +94,13 @@ func (c *Client) autosave(ctx context.Context) {
 // ponytail: /sync v2 always delivers them, so without crypto v2 drops room
 // keys; and a failed start (offline) stays off until restart. Retry the
 // init in the sync loop if this shows up in practice.
-func (c *Client) startCrypto(ctx context.Context) {
-	helper, err := c.initCrypto(ctx, c.pickleKey)
+func (c *Client) startCrypto(ctx context.Context, helper *cryptohelper.CryptoHelper, err error) {
+	if err == nil {
+		// Loads or creates the Olm account and uploads its keys
+		if err = helper.Init(ctx); err != nil {
+			err = fmt.Errorf("crypto: %w", err)
+		}
+	}
 	if err != nil {
 		log.Printf("[CRYPTO] %v", err)
 		c.mu.Lock()
