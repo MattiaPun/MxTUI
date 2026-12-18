@@ -30,6 +30,7 @@ const (
 	popupVerifyWho // User ID to verify
 	popupWarnings  // A verified user's keys changed
 	popupReset     // Confirm a new recovery key
+	popupApprove   // An OAuth account approves a reset or sign-out in the browser
 )
 
 // What a password prompt is for.
@@ -52,6 +53,7 @@ type e2eeState struct {
 	asked    bool   // The unverified-session popup opened once already
 	deferred bool   // Opened by itself while the user typed: waits until the composer is left
 	key      string // Recovery key on show
+	url      string // Page to approve on
 	copied   string // Copy result
 	devices  []matrix.Device
 	devIdx   int
@@ -223,6 +225,16 @@ func (m *model) handleE2EEResult(msg e2eeResultMsg) tea.Cmd {
 		s.err = msg.err.Error()
 		return cmd
 	}
+	var approve *matrix.NeedApprovalError
+	if errors.As(msg.err, &approve) {
+		if s.popup == popupApprove {
+			s.err = "Not approved yet. Approve it in the browser, then press enter."
+			return nil
+		}
+		s.open(popupApprove, "", "", false)
+		s.url, s.copied = approve.URL, ""
+		return openBrowser(approve.URL)
+	}
 	if msg.err != nil {
 		log.Printf("[CRYPTO] %s: %v", msg.action, msg.err)
 		if s.verify != nil && msg.action != "devices" {
@@ -344,6 +356,10 @@ func (m model) e2eeKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		switch {
 		case key == "y":
 			s.pwFor = pwReset
+			if oauthAccount() { // Asks for a password only if the server does
+				s.busy = true
+				return m, e2eeCmd("setup", func(ctx context.Context) error { return m.client.ResetRecovery(ctx, "") })
+			}
 			return m, s.open(popupPassword, "Password: ", "", true)
 		case key == "n" || back:
 			s.open(popupSecurity, "", "", false)
@@ -359,6 +375,23 @@ func (m model) e2eeKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 
 	case popupDevices:
 		return m, m.deviceKeys(key, back)
+
+	case popupApprove:
+		switch {
+		case key == "c":
+			s.copied = copyText(s.url)
+		case key == "o":
+			return m, openBrowser(s.url)
+		case key == "enter" && s.pwFor == pwReset:
+			s.busy, s.err = true, ""
+			return m, e2eeCmd("setup", func(ctx context.Context) error { return m.client.ResetRecovery(ctx, "") })
+		case key == "enter" || (back && s.pwFor == pwSignOut):
+			s.open(popupDevices, "", "", false)
+			return m, devicesCmd(m.client)
+		case back:
+			s.open(popupNone, "", "", false)
+		}
+		return m, nil
 
 	case popupRecovery, popupPassword, popupRename, popupVerifyWho:
 		if back {
@@ -435,6 +468,11 @@ func (m *model) deviceKeys(key string, back bool) tea.Cmd {
 			return nil
 		}
 		s.target, s.pwFor = dev.ID, pwSignOut
+		if oauthAccount() { // On the server's account page, or with a password
+			s.busy = true
+			target := dev.ID
+			return e2eeCmd("signout", func(ctx context.Context) error { return m.client.SignOutDevice(ctx, target, "") })
+		}
 		return s.open(popupPassword, "Password: ", "", true)
 	}
 	return nil
@@ -536,6 +574,10 @@ func (m *model) verifyKeys(key string) tea.Cmd {
 	}
 	return nil
 }
+
+// oauthAccount reports a login through OAuth (MAS): the server may want an
+// approval in the browser instead of the password.
+func oauthAccount() bool { return config.AppCredentials.Account.RefreshToken != "" }
 
 // copyText copies to the system clipboard, or through the terminal (OSC 52)
 // when there is none, for example over SSH.

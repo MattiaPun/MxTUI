@@ -63,12 +63,38 @@ func (m model) e2eePopup() string {
 		lines = []string{title.Render("Verify a user"), "",
 			"Compare emoji with them, in person or on a call.", "", s.input.View()}
 
+	case popupApprove:
+		what := "Your server wants you to approve the reset in the browser."
+		if s.pwFor == pwSignOut {
+			what = "Sign out " + s.target + " on your account page in the browser."
+		}
+		lines = []string{title.Render("Approve in the browser"), "", what,
+			"If it did not open, go to:", "", highlightStyle.Render(s.url), ""}
+		if s.copied != "" {
+			lines = append(lines, subtleStyle.Render(s.copied), "")
+		}
+		if s.err != "" {
+			lines = append(lines, errorStyle.Render(s.err), "")
+		}
+		hint := "[enter] Done   [o] Open   [c] Copy link   [esc] Cancel"
+		if s.busy {
+			hint = "Working..."
+		}
+		return popupStyle.Render(strings.Join(append(lines, subtleStyle.Render(hint)), "\n"))
+
 	case popupReset:
 		lines = []string{warningStyle.Bold(true).Render("Reset encryption?"), "",
 			"This makes a new recovery key and key backup. Your old",
 			"recovery key stops working, and other users must verify",
-			"you again.", "",
-			subtleStyle.Render("[y] Reset   [n] Cancel")}
+			"you again.", ""}
+		if s.err != "" {
+			lines = append(lines, errorStyle.Render(s.err), "")
+		}
+		hint := "[y] Reset   [n] Cancel"
+		if s.busy {
+			hint = "Working..."
+		}
+		lines = append(lines, subtleStyle.Render(hint))
 		return popupStyle.Render(strings.Join(lines, "\n"))
 
 	case popupWarnings:

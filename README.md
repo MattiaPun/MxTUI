@@ -94,6 +94,8 @@ Press `ctrl+v` for the encryption popup:
 | `d` | Sessions: `j`/`k` select, then `r` rename, `v` verify with the selected session only, `x` sign out |
 | `n` | Reset: new cross-signing keys, recovery key and key backup |
 
+Accounts that log in with OAuth (Matrix Authentication Service, as on matrix.org) approve a reset in the browser: MxTUI opens the approval page (`c` copies the link), and `enter` continues once you approved. Signing out another session opens its page on the server's account page the same way.
+
 Verification requests open a popup from any screen: `y` accept, `s` compare emoji, `c` show a QR code for the other device to scan, `y`/`n` emoji match or not, `esc` cancel. With `desktop_notifications` on, they also show a desktop notification (through `notify-send` on Linux, `osascript` on macOS). Messages show `✓` from verified sessions and a warning from unverified ones. When a verified user adds an unverified session or changes keys, a warning popup asks you to confirm.
 
 ## Configuration
