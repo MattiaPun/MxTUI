@@ -1,0 +1,287 @@
+package matrix
+
+import (
+	"context"
+	"fmt"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/MattiaPun/MxTUI/internal/config"
+	"maunium.net/go/mautrix"
+	"maunium.net/go/mautrix/event"
+	"maunium.net/go/mautrix/format"
+	"maunium.net/go/mautrix/id"
+)
+
+// Format picks how a draft becomes a message body.
+type Format int
+
+const (
+	FormatMarkdown Format = iota // Markdown when enabled in the config
+	FormatPlain
+	FormatHTML
+)
+
+// Draft is a message to send. Everything goes through SendMessageEvent, so
+// encrypted rooms get encrypted events once crypto is wired up.
+type Draft struct {
+	Text    string
+	Format  Format
+	Emote   bool
+	ReplyTo string // Event ID
+	EditOf  string // Event ID of the own message to replace
+}
+
+// A user ID at the start or after whitespace. The server part stops at
+// characters that cannot be in a server name.
+var mentionRe = regexp.MustCompile(`(^|\s)(@[a-zA-Z0-9._=\-/+]+:[a-zA-Z0-9.\-]+(?::\d+)?)`)
+
+// renderDraft builds the event content. Markdown turns user IDs into pills.
+func (c *Client) renderDraft(roomID id.RoomID, d Draft) event.MessageEventContent {
+	switch d.Format {
+	case FormatPlain:
+		return format.TextToContent(d.Text)
+	case FormatHTML:
+		return format.HTMLToContent(d.Text)
+	}
+	if !config.AppConfig.App.Markdown {
+		return format.TextToContent(d.Text)
+	}
+	c.mu.Lock()
+	r := c.rooms[roomID]
+	text := mentionRe.ReplaceAllStringFunc(d.Text, func(s string) string {
+		trimmed := strings.TrimLeft(s, " \t\n")
+		uid := id.UserID(strings.TrimRight(trimmed, "."))
+		name := uid.String()
+		if r != nil {
+			name = r.displayName(uid)
+		}
+		return s[:len(s)-len(trimmed)] + format.MarkdownMentionWithName(name, uid) + trimmed[len(uid):]
+	})
+	c.mu.Unlock()
+	return format.RenderMarkdown(text, true, false)
+}
+
+// Send sends a message, a reply or an edit. New messages show at once as a
+// local echo that the server's event replaces.
+func (c *Client) Send(ctx context.Context, roomID string, d Draft) error {
+	rid := id.RoomID(roomID)
+	content := c.renderDraft(rid, d)
+	if d.Emote {
+		content.MsgType = event.MsgEmote
+	}
+	if d.EditOf != "" {
+		content.SetEdit(id.EventID(d.EditOf))
+		_, err := c.cli.SendMessageEvent(ctx, rid, event.EventMessage, &content)
+		return err
+	}
+	if d.ReplyTo != "" {
+		content.RelatesTo = (&event.RelatesTo{}).SetReplyTo(id.EventID(d.ReplyTo))
+		if sender := c.senderOf(rid, d.ReplyTo); sender != "" && sender != c.cli.UserID {
+			if content.Mentions == nil {
+				content.Mentions = &event.Mentions{}
+			}
+			content.Mentions.Add(sender)
+		}
+	}
+
+	txn := c.cli.TxnID()
+	kind := KindText
+	if d.Emote {
+		kind = KindEmote
+	}
+	c.echo(rid, Message{
+		ID:      txn,
+		Sender:  c.cli.UserID.String(),
+		Time:    time.Now(),
+		Kind:    kind,
+		Body:    content.Body,
+		ReplyTo: d.ReplyTo,
+		Pills:   pills(&content),
+		Pending: true,
+	})
+	resp, err := c.cli.SendMessageEvent(ctx, rid, event.EventMessage, &content, mautrix.ReqSendEvent{TransactionID: txn})
+	var eventID string
+	if err == nil {
+		eventID = resp.EventID.String()
+	}
+	c.confirmEcho(rid, txn, eventID)
+	return err
+}
+
+func (c *Client) senderOf(roomID id.RoomID, eventID string) id.UserID {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if r, ok := c.rooms[roomID]; ok {
+		if msg := r.find(eventID); msg != nil {
+			return id.UserID(msg.Sender)
+		}
+	}
+	return ""
+}
+
+func (c *Client) echo(roomID id.RoomID, msg Message) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	r := c.room(roomID)
+	r.Timeline = append(r.Timeline, msg)
+	c.changed[roomID.String()] = true
+	c.emit()
+}
+
+// confirmEcho gives the local echo its event ID, or drops it when sending
+// failed or sync already delivered the real event.
+func (c *Client) confirmEcho(roomID id.RoomID, txn, eventID string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	r := c.room(roomID)
+	echo := r.find(txn)
+	if echo == nil {
+		return
+	}
+	if eventID == "" || r.find(eventID) != nil {
+		for i := range r.Timeline {
+			if r.Timeline[i].ID == txn {
+				r.Timeline = append(r.Timeline[:i], r.Timeline[i+1:]...)
+				break
+			}
+		}
+	} else {
+		echo.ID, echo.Pending = eventID, false
+		c.retryPending(r) // A fast reaction may have arrived first
+	}
+	c.changed[roomID.String()] = true
+	c.emit()
+}
+
+// React toggles a reaction: a second press with the same key removes it.
+func (c *Client) React(ctx context.Context, roomID, eventID, key string) error {
+	rid := id.RoomID(roomID)
+	c.mu.Lock()
+	var mine string
+	if r, ok := c.rooms[rid]; ok {
+		if msg := r.find(eventID); msg != nil {
+			for _, re := range msg.Reactions {
+				for evtID, sender := range re.Events {
+					if re.Key == key && sender == c.cli.UserID.String() {
+						mine = evtID
+					}
+				}
+			}
+		}
+	}
+	c.mu.Unlock()
+	if mine != "" {
+		return c.Redact(ctx, roomID, mine)
+	}
+	_, err := c.cli.SendReaction(ctx, rid, id.EventID(eventID), key)
+	return err
+}
+
+func (c *Client) Redact(ctx context.Context, roomID, eventID string) error {
+	_, err := c.cli.RedactEvent(ctx, id.RoomID(roomID), id.EventID(eventID))
+	return err
+}
+
+// MarkRead moves the read receipt and the fully read marker. With read
+// receipts off in the config the receipt is private.
+func (c *Client) MarkRead(ctx context.Context, roomID, eventID string) error {
+	req := mautrix.ReqSetReadMarkers{FullyRead: id.EventID(eventID)}
+	if config.AppConfig.App.SendReadReceipts {
+		req.Read = id.EventID(eventID)
+	} else {
+		req.ReadPrivate = id.EventID(eventID)
+	}
+	return c.cli.SetReadMarkers(ctx, id.RoomID(roomID), &req)
+}
+
+// TypingTimeout is how long the server shows us typing without a refresh.
+const TypingTimeout = 6 * time.Second
+
+func (c *Client) Typing(ctx context.Context, roomID string, typing bool) error {
+	_, err := c.cli.UserTyping(ctx, id.RoomID(roomID), typing, TypingTimeout)
+	return err
+}
+
+// Join joins a room by alias or ID and returns its ID.
+func (c *Client) Join(ctx context.Context, room string) (string, error) {
+	resp, err := c.cli.JoinRoom(ctx, room, nil)
+	if err != nil {
+		return "", err
+	}
+	return resp.RoomID.String(), nil
+}
+
+func (c *Client) Leave(ctx context.Context, roomID string) error {
+	_, err := c.cli.LeaveRoom(ctx, id.RoomID(roomID))
+	return err
+}
+
+func (c *Client) Invite(ctx context.Context, roomID, userID string) error {
+	_, err := c.cli.InviteUser(ctx, id.RoomID(roomID), &mautrix.ReqInviteUser{UserID: id.UserID(userID)})
+	return err
+}
+
+// SetNick sets the global display name.
+func (c *Client) SetNick(ctx context.Context, name string) error {
+	return c.cli.SetDisplayName(ctx, name)
+}
+
+func (c *Client) SetTopic(ctx context.Context, roomID, topic string) error {
+	_, err := c.cli.SendStateEvent(ctx, id.RoomID(roomID), event.StateTopic, "", &event.TopicEventContent{Topic: topic})
+	return err
+}
+
+// CreateDM creates a direct chat with a user and records it in m.direct.
+func (c *Client) CreateDM(ctx context.Context, userID string) (string, error) {
+	uid := id.UserID(userID)
+	if _, _, err := uid.Parse(); err != nil {
+		return "", fmt.Errorf("invalid user ID %q", userID)
+	}
+	resp, err := c.cli.CreateRoom(ctx, &mautrix.ReqCreateRoom{
+		Preset:   "trusted_private_chat",
+		IsDirect: true,
+		Invite:   []id.UserID{uid},
+	})
+	if err != nil {
+		return "", err
+	}
+	direct := event.DirectChatsEventContent{}
+	if err := c.cli.GetAccountData(ctx, event.AccountDataDirectChats.Type, &direct); err != nil && errCode(err) != mautrix.MNotFound.ErrCode {
+		return resp.RoomID.String(), err
+	}
+	direct[uid] = append(direct[uid], resp.RoomID)
+	return resp.RoomID.String(), c.cli.SetAccountData(ctx, event.AccountDataDirectChats.Type, &direct)
+}
+
+// Members lists the known members of a room, for completion.
+func (c *Client) Members(roomID string) []Member {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	r, ok := c.rooms[id.RoomID(roomID)]
+	if !ok {
+		return nil
+	}
+	members := make([]Member, 0, len(r.Members))
+	for uid := range r.Members {
+		members = append(members, Member{ID: uid.String(), Name: r.displayName(uid)})
+	}
+	return members
+}
+
+// MyName is the own display name in a room.
+func (c *Client) MyName(roomID string) string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if r, ok := c.rooms[id.RoomID(roomID)]; ok {
+		return r.displayName(c.cli.UserID)
+	}
+	local, _, _ := c.cli.UserID.Parse()
+	return local
+}
+
+// EventLink is a matrix.to link to an event.
+func EventLink(roomID, eventID string) string {
+	return id.RoomID(roomID).EventURI(id.EventID(eventID)).MatrixToURL()
+}
