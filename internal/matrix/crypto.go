@@ -66,34 +66,46 @@ func (c *Client) decrypt(r *roomData, evt *event.Event) (*event.Event, error) {
 // fetchSenderDevices looks up the unknown sender devices of encrypted
 // events before they are decrypted under c.mu, where the Olm machine must
 // not wait for the server (DisableDecryptKeyFetching). Each device is tried
-// once per run. Caller must not hold c.mu.
-// ponytail: events without the deprecated sender_key are skipped; until the
-// device list arrives otherwise, their shield says unverified.
-func (c *Client) fetchSenderDevices(ctx context.Context, evts []*event.Event) {
+// once per run. Events without the deprecated sender_key take it from their
+// room key, so for those it works once the key is here (see retryUTD).
+// Caller must not hold c.mu.
+func (c *Client) fetchSenderDevices(ctx context.Context, roomID id.RoomID, evts []*event.Event) {
+	type sender struct {
+		user    id.UserID
+		key     id.SenderKey
+		session id.SessionID
+	}
+	todo := make(map[sender]bool)
 	c.mu.Lock()
 	mach := c.mach
-	var todo []*event.Event
 	for _, evt := range evts {
 		parse(evt)
-		content, ok := evt.Content.Parsed.(*event.EncryptedEventContent)
-		if mach == nil || !ok || content.SenderKey == "" {
-			continue
+		if content, ok := evt.Content.Parsed.(*event.EncryptedEventContent); ok && mach != nil {
+			todo[sender{evt.Sender, content.SenderKey, content.SessionID}] = true
 		}
-		key := evt.Sender.String() + "|" + content.SenderKey.String()
-		if c.devFetched[key] {
-			continue
+	}
+	c.mu.Unlock()
+	for s := range todo {
+		if s.key == "" {
+			sess, err := mach.CryptoStore.GetGroupSession(ctx, roomID, s.session)
+			if err != nil || sess == nil {
+				continue // No room key yet
+			}
+			s.key = sess.SenderKey
 		}
+		key := s.user.String() + "|" + s.key.String()
+		c.mu.Lock()
+		done := c.devFetched[key]
 		if c.devFetched == nil {
 			c.devFetched = make(map[string]bool)
 		}
 		c.devFetched[key] = true
-		todo = append(todo, evt)
-	}
-	c.mu.Unlock()
-	for _, evt := range todo {
-		content := evt.Content.AsEncrypted()
-		if _, err := mach.GetOrFetchDeviceByKey(ctx, evt.Sender, content.SenderKey); err != nil {
-			log.Printf("[CRYPTO] Devices of %s: %v", evt.Sender, err)
+		c.mu.Unlock()
+		if done {
+			continue
+		}
+		if _, err := mach.GetOrFetchDeviceByKey(ctx, s.user, s.key); err != nil {
+			log.Printf("[CRYPTO] Devices of %s: %v", s.user, err)
 		}
 	}
 }
@@ -134,13 +146,32 @@ func (c *Client) onSessionReceived(_ context.Context, roomID id.RoomID, sessionI
 }
 
 func (c *Client) retryUTD(roomID id.RoomID, sessionID id.SessionID) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	c.fetchSenderDevices(ctx, roomID, c.utdOf(roomID, sessionID))
 	// A verification step can arrive before the room key it was encrypted
 	// with, so it is only readable here; hand it on like a synced one.
 	if verify := c.retryUTDLocked(roomID, sessionID); len(verify) > 0 {
 		// r.UTD is a map: restore the order the steps were sent in
 		slices.SortFunc(verify, func(a, b *event.Event) int { return cmp.Compare(a.Timestamp, b.Timestamp) })
-		c.dispatchVerification(context.Background(), verify)
+		c.dispatchVerification(ctx, verify)
 	}
+}
+
+// utdOf returns the undecryptable events of one room key.
+func (c *Client) utdOf(roomID id.RoomID, sessionID id.SessionID) []*event.Event {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	var evts []*event.Event
+	if r, ok := c.rooms[roomID]; ok {
+		for _, evt := range r.UTD {
+			parse(evt)
+			if content, ok := evt.Content.Parsed.(*event.EncryptedEventContent); ok && content.SessionID == sessionID {
+				evts = append(evts, evt)
+			}
+		}
+	}
+	return evts
 }
 
 func (c *Client) retryUTDLocked(roomID id.RoomID, sessionID id.SessionID) (verify []*event.Event) {

@@ -303,8 +303,8 @@ func TestSenderDevicesFetchedOutsideLock(t *testing.T) {
 	withMachine(t, c)
 	sess, _ := olm.NewOutboundGroupSession()
 	evts := []*event.Event{megolm(t, sess, "$1", "a"), megolm(t, sess, "$2", "b")}
-	c.fetchSenderDevices(context.Background(), evts)
-	c.fetchSenderDevices(context.Background(), evts)
+	c.fetchSenderDevices(context.Background(), roomID, evts)
+	c.fetchSenderDevices(context.Background(), roomID, evts)
 	if queries != 1 {
 		t.Errorf("%d key queries, want one per sender device and run", queries)
 	}
@@ -460,5 +460,43 @@ func TestVerifyDeviceAsksOnlyThatDevice(t *testing.T) {
 
 	if _, err := c.VerifyDevice(context.Background(), "DEV"); err == nil {
 		t.Error("asking this session itself must fail")
+	}
+}
+
+func TestSenderDeviceWithoutSenderKey(t *testing.T) {
+	c := testClient(t)
+	var mu sync.Mutex
+	var queried []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req mautrix.ReqQueryKeys
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		mu.Lock()
+		for user := range req.DeviceKeys {
+			queried = append(queried, user.String())
+		}
+		mu.Unlock()
+		_, _ = w.Write([]byte(`{"device_keys":{}}`))
+	}))
+	defer srv.Close()
+	c.cli.HomeserverURL, _ = url.Parse(srv.URL)
+	withMachine(t, c)
+	sess, _ := olm.NewOutboundGroupSession()
+	evt := megolm(t, sess, "$1", "hi")
+	evt.Content.AsEncrypted().SenderKey = "" // As newer clients send it
+
+	c.mu.Lock()
+	c.applyRoom(roomID, roomUpdate{Timeline: []*event.Event{evt}})
+	c.mu.Unlock()
+	c.fetchSenderDevices(context.Background(), roomID, []*event.Event{evt})
+	if len(queried) != 0 {
+		t.Fatalf("queried %v without a room key to learn the sender key from", queried)
+	}
+
+	// The key arrives: its sender key finds the device
+	lateKey(t, c, sess, sess.Key())
+	mu.Lock()
+	defer mu.Unlock()
+	if len(queried) != 1 || queried[0] != "@bob:example.org" {
+		t.Fatalf("queried %v, want @bob:example.org once", queried)
 	}
 }

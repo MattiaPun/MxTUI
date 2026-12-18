@@ -35,8 +35,8 @@ func (c *Client) setupSyncer() {
 	}}
 	syncer.OnSync(func(ctx context.Context, resp *mautrix.RespSync, _ string) bool {
 		c.v2Identities = c.snapshotIdentities(ctx, resp.DeviceLists.Changed)
-		for _, room := range resp.Rooms.Join {
-			c.fetchSenderDevices(ctx, room.Timeline.Events)
+		for roomID, room := range resp.Rooms.Join {
+			c.fetchSenderDevices(ctx, roomID, room.Timeline.Events)
 		}
 		c.applyV2(resp)
 		return true
