@@ -132,7 +132,7 @@ func (c *Client) retryUTDLocked(roomID id.RoomID, sessionID id.SessionID) (verif
 		}
 		if isRelation(decrypted) {
 			r.Timeline = removeMessage(r.Timeline, eventID.String())
-			c.applyRelation(r, decrypted)
+			c.applyRelations(r, []*event.Event{decrypted}) // Waits if its target is not loaded
 			continue
 		}
 		msg, ok := c.convert(r, decrypted)
@@ -150,6 +150,7 @@ func (c *Client) retryUTDLocked(roomID id.RoomID, sessionID id.SessionID) (verif
 			break
 		}
 	}
+	c.retryPending(r) // Edits that waited for their target to decrypt
 	c.emit()
 	return verify
 }

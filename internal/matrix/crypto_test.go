@@ -32,7 +32,12 @@ func withMachine(t *testing.T, c *Client) {
 // megolm encrypts one message as a sender outside the test client would.
 func megolm(t *testing.T, sess olm.OutboundGroupSession, eventID, body string) *event.Event {
 	t.Helper()
-	plain := `{"type":"m.room.message","room_id":"` + roomID.String() + `","content":{"msgtype":"m.text","body":"` + body + `"}}`
+	return megolmContent(t, sess, eventID, `{"msgtype":"m.text","body":"`+body+`"}`)
+}
+
+func megolmContent(t *testing.T, sess olm.OutboundGroupSession, eventID, content string) *event.Event {
+	t.Helper()
+	plain := `{"type":"m.room.message","room_id":"` + roomID.String() + `","content":` + content + `}`
 	ciphertext, err := sess.Encrypt([]byte(plain))
 	if err != nil {
 		t.Fatal(err)
@@ -226,5 +231,54 @@ func TestFailedResetKeepsSecretStorage(t *testing.T) {
 	}
 	if c.mach.CrossSigningKeys != nil {
 		t.Error("unpublished cross-signing keys kept")
+	}
+}
+
+// lateKey stores the room key of sess, as if it arrived after its messages,
+// and retries the messages it unlocks.
+func lateKey(t *testing.T, c *Client, sess olm.OutboundGroupSession, key string) {
+	t.Helper()
+	igs, err := crypto.NewInboundGroupSession("sender", "signing", roomID, key, 0, 0, nil, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.mach.SessionReceived = nil
+	if err := c.mach.StoreGroupSession(context.Background(), igs); err != nil {
+		t.Fatal(err)
+	}
+	c.retryUTD(roomID, sess.ID())
+}
+
+func TestLateKeyAndRelations(t *testing.T) {
+	c := testClient(t)
+	withMachine(t, c)
+	sess, _ := olm.NewOutboundGroupSession()
+	key := sess.Key()
+	const edit = `{"msgtype":"m.text","body":"* fixed","m.new_content":{"msgtype":"m.text","body":"fixed"},"m.relates_to":{"rel_type":"m.replace","event_id":"$3"}}`
+	c.applyRoom(roomID, roomUpdate{Timeline: []*event.Event{
+		megolm(t, sess, "$1", "deleted later"),
+		megolm(t, sess, "$2", "typo"),
+		megolmContent(t, sess, "$e", edit), // Edits $3, which is not loaded yet
+	}})
+	c.applyRoom(roomID, roomUpdate{Timeline: events(t,
+		`{"type":"m.room.redaction","event_id":"$x","sender":"@bob:example.org","origin_server_ts":2000,"redacts":"$1","content":{}}`,
+		`{"type":"m.room.message","event_id":"$f","sender":"@bob:example.org","origin_server_ts":2000,"content":{"msgtype":"m.text","body":"* fixed","m.new_content":{"msgtype":"m.text","body":"fixed"},"m.relates_to":{"rel_type":"m.replace","event_id":"$2"}}}`)})
+
+	lateKey(t, c, sess, key)
+	c.applyRoom(roomID, roomUpdate{Timeline: events(t,
+		`{"type":"m.room.message","event_id":"$3","sender":"@bob:example.org","origin_server_ts":3000,"content":{"msgtype":"m.text","body":"typo"}}`)})
+
+	got := c.Timeline(roomID.String())
+	if len(got) != 3 {
+		t.Fatalf("timeline: %+v", got)
+	}
+	if got[0].Kind != KindRedacted {
+		t.Errorf("redacted message came back: %q", got[0].Body)
+	}
+	if got[1].Body != "fixed" {
+		t.Errorf("edit of a message that decrypted late lost: %q", got[1].Body)
+	}
+	if got[2].Body != "fixed" {
+		t.Errorf("late-decrypted edit of a message loaded later lost: %q", got[2].Body)
 	}
 }

@@ -269,8 +269,8 @@ func (c *Client) applyRelation(r *roomData, evt *event.Event) bool {
 			return true
 		}
 		msg := r.find(content.RelatesTo.EventID.String())
-		if msg == nil {
-			return false
+		if msg == nil || msg.Kind == KindEncrypted {
+			return false // Decrypting the target would undo the edit: wait for it
 		}
 		if msg.Sender == evt.Sender.String() && msg.Kind != KindRedacted {
 			msg.Body = content.NewContent.Body
@@ -284,6 +284,7 @@ func (c *Client) applyRelation(r *roomData, evt *event.Event) bool {
 
 // redact applies a redaction to a message, a reaction or a pending relation.
 func (c *Client) redact(r *roomData, target string) {
+	delete(r.UTD, id.EventID(target)) // Its key arriving later must not bring it back
 	if msg := r.find(target); msg != nil {
 		msg.Kind, msg.Body = KindRedacted, "message deleted"
 		msg.Reactions, msg.Pills, msg.ReplyTo, msg.Edited = nil, nil, "", false
