@@ -2,14 +2,15 @@
 
 A lightweight, keyboard-first [Matrix](https://matrix.org) client for the terminal, built with Go and Bubble Tea. It shares its look and keybinding style with [SubTUI](https://github.com/MattiaPun/SubTUI).
 
-> Early development. Reading works today: login, room list and timeline. Sending, end-to-end encryption and verification come next (see [PLAN.md](PLAN.md)).
+> Early development. Login, room list, timeline and sending work today. End-to-end encryption and verification come next (see [PLAN.md](PLAN.md)).
 
 ## Features
 
 - Password login, OAuth 2.0 login with a device code for servers that use Matrix Authentication Service (such as matrix.org), and SSO login through the browser.
 - Sliding sync (MSC4186) for fast startup on large accounts, with `/sync` v2 as a fallback.
 - Room list sorted by activity, with unread and mention counts.
-- Timeline grouped by sender, with edits, redactions and membership changes. Scroll up to load older history.
+- Timeline grouped by sender, with replies, edits, reactions, redactions, membership changes and read receipts. Scroll up to load older history.
+- Composer with Markdown, slash commands, tab completion and typing notifications. Reply, edit, react and delete from the keyboard.
 - Vim-style keys, all remappable. Themeable colors.
 - One static binary, no system libraries needed.
 
@@ -42,15 +43,40 @@ Only one instance can run at a time, because two processes sharing one encryptio
 
 | Key | Action |
 |---|---|
-| `j` / `k` | Move down / up (scroll in the timeline) |
+| `j` / `k` | Move down / up (select a message in the timeline) |
 | `gg` / `G` | Top / bottom |
 | `ctrl+u` / `ctrl+d` | Half page up / down |
 | `enter` | Open room |
+| `/` | Filter the room list (`enter` keeps the filter, `esc` clears it) |
+| `i` | Write a message |
+| `R` / `e` | Reply to / edit the selected message |
+| `r` | React (pick `1`-`9` or type an emoji or `:shortcode:`; again removes it) |
+| `d` | Delete the selected message |
+| `v` | Select a range of messages |
+| `y` / `Y` | Copy the message text / a matrix.to link |
 | `tab` / `shift+tab` | Switch pane |
-| `esc` | Back to the room list |
+| `esc` | Leave the composer, end the selection, back to the room list |
 | `ctrl+l` | Log out |
 | `?` | Help |
 | `q` / `ctrl+c` | Quit |
+
+In the composer `enter` sends, `alt+enter` adds a line, `tab` completes `/commands`, `@users`, `#rooms` and `:emoji:`, and `esc` goes back (and cancels a reply or edit). Messages are Markdown; `@user:server` becomes a mention.
+
+| Command | Action |
+|---|---|
+| `/me <action>` | Send an emote |
+| `/shrug [text]` | Send ¯\\\_(ツ)\_/¯ |
+| `/plain <text>` | Send without Markdown |
+| `/html <html>` | Send raw HTML |
+| `/react <emoji>` | React to the selected message |
+| `/join <#alias or !id>` | Join a room |
+| `/leave` | Leave the room |
+| `/invite <@user>` | Invite a user |
+| `/dm <@user>` | Start a direct chat |
+| `/nick <name>` | Set your display name |
+| `/topic <text>` | Set the room topic |
+
+Start a message with `//` to send a leading slash. Copying uses `xclip`, `xsel` or `wl-copy` when present, otherwise the terminal's clipboard (OSC 52).
 
 ## Configuration
 
