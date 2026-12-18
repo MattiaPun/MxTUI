@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -545,27 +546,36 @@ func (c *Client) uploadKeys(ctx context.Context) error {
 		return err
 	}
 
-	req := &mautrix.ReqKeyBackup{Rooms: map[id.RoomID]mautrix.ReqRoomKeyBackup{}}
-	done := map[id.RoomID][]id.SessionID{}
-	for _, sess := range sessions {
-		data, err := backupSessionData(key, sess)
-		if err != nil {
-			log.Printf("[CRYPTO] Back up session %s: %v", sess.ID(), err)
-			continue
+	// In batches: one request with every key of a big account is too large
+	for batch := range slices.Chunk(sessions, keyBackupBatch) {
+		req := &mautrix.ReqKeyBackup{Rooms: map[id.RoomID]mautrix.ReqRoomKeyBackup{}}
+		done := map[id.RoomID][]id.SessionID{}
+		for _, sess := range batch {
+			data, err := backupSessionData(key, sess)
+			if err != nil {
+				log.Printf("[CRYPTO] Back up session %s: %v", sess.ID(), err)
+				continue
+			}
+			room, ok := req.Rooms[sess.RoomID]
+			if !ok {
+				room = mautrix.ReqRoomKeyBackup{Sessions: map[id.SessionID]mautrix.ReqKeyBackupData{}}
+				req.Rooms[sess.RoomID] = room
+			}
+			room.Sessions[sess.ID()] = data
+			done[sess.RoomID] = append(done[sess.RoomID], sess.ID())
 		}
-		room, ok := req.Rooms[sess.RoomID]
-		if !ok {
-			room = mautrix.ReqRoomKeyBackup{Sessions: map[id.SessionID]mautrix.ReqKeyBackupData{}}
-			req.Rooms[sess.RoomID] = room
+		if _, err := c.cli.PutKeysInBackup(ctx, version, req); err != nil {
+			return err
 		}
-		room.Sessions[sess.ID()] = data
-		done[sess.RoomID] = append(done[sess.RoomID], sess.ID())
+		if err := c.mach.CryptoStore.MarkGroupSessionsBackedUp(ctx, version, done); err != nil {
+			return err
+		}
 	}
-	if _, err := c.cli.PutKeysInBackup(ctx, version, req); err != nil {
-		return err
-	}
-	return c.mach.CryptoStore.MarkGroupSessionsBackedUp(ctx, version, done)
+	return nil
 }
+
+// Room keys per key backup upload request.
+const keyBackupBatch = 200
 
 func backupSessionData(key *backup.MegolmBackupKey, sess *crypto.InboundGroupSession) (mautrix.ReqKeyBackupData, error) {
 	first := sess.Internal.FirstKnownIndex()

@@ -2,6 +2,7 @@ package matrix
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -11,6 +12,7 @@ import (
 
 	"maunium.net/go/mautrix"
 	"maunium.net/go/mautrix/crypto"
+	"maunium.net/go/mautrix/crypto/backup"
 	"maunium.net/go/mautrix/crypto/olm"
 	"maunium.net/go/mautrix/event"
 	"maunium.net/go/mautrix/id"
@@ -361,5 +363,40 @@ func TestStaleCrossSigningKeysNotLoaded(t *testing.T) {
 	pub, _ := c.mach.GetOwnCrossSigningPublicKeys(ctx)
 	if c.mach.CrossSigningKeys != nil || pub == nil || pub.MasterKey != reset.MasterKey.PublicKey() {
 		t.Error("stale cross-signing keys loaded: the session would still show verified")
+	}
+}
+
+func TestKeyBackupUploadsInBatches(t *testing.T) {
+	var puts []int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req mautrix.ReqKeyBackup
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		puts = append(puts, len(req.Rooms[roomID].Sessions))
+		_, _ = w.Write([]byte(`{"etag":"1","count":1}`))
+	}))
+	defer srv.Close()
+	c := testClient(t)
+	c.cli.HomeserverURL, _ = url.Parse(srv.URL)
+	withMachine(t, c)
+	ctx := context.Background()
+	for range keyBackupBatch + 1 {
+		sess, _ := olm.NewOutboundGroupSession()
+		igs, err := crypto.NewInboundGroupSession("sender", "signing", roomID, sess.Key(), 0, 0, nil, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := c.mach.CryptoStore.PutGroupSession(ctx, igs); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c.backupKey, _ = backup.NewMegolmBackupKey()
+	if err := c.mach.SetKeyBackupVersion(ctx, "1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.uploadKeys(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if len(puts) != 2 || puts[0] != keyBackupBatch || puts[1] != 1 {
+		t.Errorf("uploads %v, want %d then 1", puts, keyBackupBatch)
 	}
 }
