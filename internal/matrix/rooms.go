@@ -274,6 +274,8 @@ func (c *Client) convert(r *roomData, evt *event.Event) (Message, bool) {
 			msg.Kind = KindNotice
 		case event.MsgEmote:
 			msg.Kind = KindEmote
+		case event.MsgVerificationRequest:
+			msg.Kind, msg.Body = KindState, msg.SenderName+" sent a verification request"
 		case event.MsgImage, event.MsgFile, event.MsgVideo, event.MsgAudio:
 			msg.Kind = KindMedia
 			msg.Body = fmt.Sprintf("[%s] %s", strings.TrimPrefix(string(content.MsgType), "m."), content.Body)
