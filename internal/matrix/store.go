@@ -1,0 +1,177 @@
+package matrix
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+
+	"github.com/MattiaPun/MxTUI/internal/config"
+	"go.mau.fi/util/dbutil"
+	"maunium.net/go/mautrix/crypto/cryptohelper"
+	"maunium.net/go/mautrix/id"
+	_ "modernc.org/sqlite" // Pure Go SQLite, keeps the binary static
+)
+
+// Local files in the data dir. Both belong to one login (one device) and
+// are removed on logout and before a new login.
+const (
+	cryptoDBFile = "crypto.db"  // Olm account, sessions, device keys (encrypted with the pickle key)
+	stateFile    = "state.json" // Room list, timelines and sync tokens
+)
+
+// Timeline messages kept per room in the state file.
+const savedTimeline = 100
+
+// savedState is the state file. Sync tokens are saved together with the room
+// state they belong to, so a restart continues exactly where it stopped.
+type savedState struct {
+	UserID   id.UserID   `json:"user_id"`
+	DeviceID id.DeviceID `json:"device_id"`
+
+	Pos           string `json:"pos,omitempty"`             // Sliding sync connection position
+	ToDeviceSince string `json:"to_device_since,omitempty"` // Sliding sync to_device extension
+	NextBatch     string `json:"next_batch,omitempty"`      // /sync v2
+
+	Direct map[id.RoomID]bool      `json:"direct"`
+	Rooms  map[id.RoomID]*roomData `json:"rooms"`
+}
+
+func dataPath(name string) (string, error) {
+	dir, err := config.DataDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, name), nil
+}
+
+// WipeLocalState deletes the crypto store and the saved sync state.
+func WipeLocalState() error {
+	var errs []error
+	for _, name := range []string{stateFile, cryptoDBFile, cryptoDBFile + "-wal", cryptoDBFile + "-shm"} {
+		path, err := dataPath(name)
+		if err == nil {
+			err = os.Remove(path)
+		}
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// loadState restores rooms and sync tokens from the state file. A missing,
+// unreadable or foreign file means a fresh initial sync.
+func (c *Client) loadState() {
+	path, err := dataPath(stateFile)
+	if err != nil {
+		return
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return
+	}
+	var st savedState
+	if json.Unmarshal(data, &st) != nil || st.UserID != c.cli.UserID || st.DeviceID != c.cli.DeviceID {
+		return
+	}
+
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.slide.pos, c.slide.toDeviceSince, c.nextBatch = st.Pos, st.ToDeviceSince, st.NextBatch
+	if st.Direct != nil {
+		c.direct = st.Direct
+	}
+	for roomID, r := range st.Rooms {
+		r.ID = roomID
+		if r.Members == nil {
+			r.Members = make(map[id.UserID]string)
+		}
+		c.rooms[roomID] = r
+		c.changed[roomID.String()] = true
+	}
+	c.emit()
+}
+
+// saveState writes the state file atomically. Only the newest messages of
+// each room are kept; their prev_batch is dropped, so back-pagination
+// starts from the newest event and skips what is already buffered.
+func (c *Client) saveState() error {
+	c.saveMu.Lock() // Autosave and Stop share the temp file
+	defer c.saveMu.Unlock()
+	path, err := dataPath(stateFile)
+	if err != nil {
+		return err
+	}
+
+	c.mu.Lock()
+	st := savedState{
+		UserID:        c.cli.UserID,
+		DeviceID:      c.cli.DeviceID,
+		Pos:           c.slide.pos,
+		ToDeviceSince: c.slide.toDeviceSince,
+		NextBatch:     c.nextBatch,
+		Direct:        c.direct,
+		Rooms:         make(map[id.RoomID]*roomData, len(c.rooms)),
+	}
+	for roomID, r := range c.rooms {
+		saved := *r
+		if len(saved.Timeline) > savedTimeline {
+			saved.Timeline = saved.Timeline[len(saved.Timeline)-savedTimeline:]
+			saved.PrevBatch = ""
+		}
+		st.Rooms[roomID] = &saved
+	}
+	data, err := json.Marshal(st)
+	c.dirty = false
+	c.mu.Unlock()
+	if err != nil {
+		return err
+	}
+
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, data, 0600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
+}
+
+// initCrypto opens the crypto store and loads or creates the Olm account.
+// It uploads device keys on first use, so it needs the server.
+func (c *Client) initCrypto(ctx context.Context, pickleKey string) (*cryptohelper.CryptoHelper, error) {
+	if pickleKey == "" {
+		return nil, errors.New("no pickle key, log in again")
+	}
+	path, err := dataPath(cryptoDBFile)
+	if err != nil {
+		return nil, err
+	}
+	// Create it private; SQLite gives the -wal and -shm files the same mode
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0600)
+	if err != nil {
+		return nil, err
+	}
+	_ = f.Close()
+	_ = os.Chmod(path, 0600) // Older files from before this check
+	raw, err := sql.Open("sqlite", "file:"+path+"?_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_txlock=immediate")
+	if err != nil {
+		return nil, err
+	}
+	db, err := dbutil.NewWithDB(raw, "sqlite")
+	if err != nil {
+		_ = raw.Close()
+		return nil, err
+	}
+	helper, err := cryptohelper.NewCryptoHelper(c.cli, []byte(pickleKey), db)
+	if err == nil {
+		err = helper.Init(ctx)
+	}
+	if err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("crypto: %w", err)
+	}
+	return helper, nil
+}
