@@ -1,11 +1,13 @@
 package ui
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/MattiaPun/MxTUI/internal/config"
 	"github.com/MattiaPun/MxTUI/internal/matrix"
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/x/ansi"
 )
 
 func testModel(t *testing.T) model {
@@ -102,3 +104,190 @@ type testErr string
 func (e testErr) Error() string { return string(e) }
 
 const errTest = testErr("boom")
+
+func key(k string) tea.KeyMsg {
+	switch k {
+	case "enter":
+		return tea.KeyMsg{Type: tea.KeyEnter}
+	case "esc":
+		return tea.KeyMsg{Type: tea.KeyEsc}
+	case "tab":
+		return tea.KeyMsg{Type: tea.KeyTab}
+	}
+	return tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(k)}
+}
+
+// roomWithTimeline opens a room whose timeline holds msgs.
+func roomWithTimeline(t *testing.T, msgs ...matrix.Message) model {
+	t.Helper()
+	m := testModel(t)
+	next, _ := m.Update(matrix.UpdateMsg{Rooms: []matrix.Room{{ID: "!a", Name: "a", Alias: "#a:example.org"}, {ID: "!b", Name: "bees"}}})
+	m, _ = press(t, next.(model), "enter")
+	m.timeline = msgs
+	m.paginating = false
+	return m
+}
+
+func update(t *testing.T, m model, keys ...string) (model, tea.Cmd) {
+	t.Helper()
+	var cmd tea.Cmd
+	for _, k := range keys {
+		var next tea.Model
+		next, cmd = m.Update(key(k))
+		m = next.(model)
+	}
+	return m, cmd
+}
+
+var (
+	bobMsg = matrix.Message{ID: "$1", Sender: "@bob:example.org", SenderName: "Bob", Body: "hi"}
+	myMsg  = matrix.Message{ID: "$2", Sender: "@me:example.org", SenderName: "Me", Body: "hello"}
+)
+
+func TestComposerSend(t *testing.T) {
+	m := roomWithTimeline(t, bobMsg)
+	m, _ = update(t, m, "i", "hey there")
+	if m.focus != focusComposer || m.composer.Value() != "hey there" {
+		t.Fatalf("focus=%d value=%q", m.focus, m.composer.Value())
+	}
+	// q types into the composer instead of quitting
+	m, _ = update(t, m, "q")
+	m, cmd := update(t, m, "enter")
+	if cmd == nil || m.composer.Value() != "" {
+		t.Errorf("enter should send and clear: value=%q", m.composer.Value())
+	}
+
+	// A bad command keeps the text so it can be fixed
+	m, _ = update(t, m, "/join")
+	m, _ = update(t, m, "enter")
+	if m.composer.Value() != "/join" || m.status == "" {
+		t.Errorf("usage error: value=%q status=%q", m.composer.Value(), m.status)
+	}
+	m, _ = update(t, m, "esc")
+	if m.focus != focusTimeline {
+		t.Errorf("esc should leave the composer, focus=%d", m.focus)
+	}
+}
+
+func TestReplyEditDelete(t *testing.T) {
+	m := roomWithTimeline(t, bobMsg, myMsg)
+
+	// Cursor starts on the newest message (mine): edit fills the composer
+	m, _ = update(t, m, "e")
+	if m.editing != "$2" || m.composer.Value() != "hello" || m.composerTitle() != "EDITING" {
+		t.Fatalf("edit: editing=%q value=%q", m.editing, m.composer.Value())
+	}
+	m, _ = update(t, m, "esc")
+	if m.editing != "" || m.composer.Value() != "" {
+		t.Errorf("esc should drop the edit: %q %q", m.editing, m.composer.Value())
+	}
+
+	// k moves to Bob's message: not editable, but repliable
+	m, _ = update(t, m, "k", "e")
+	if m.editing != "" || m.status == "" {
+		t.Errorf("edited someone else's message")
+	}
+	m, _ = update(t, m, "R")
+	if m.replyTo != "$1" || m.focus != focusComposer || m.composerTitle() != "REPLYING TO BOB" {
+		t.Errorf("reply: replyTo=%q focus=%d title=%q", m.replyTo, m.focus, m.composerTitle())
+	}
+	m, _ = update(t, m, "esc", "d")
+	if m.confirmDelete != "$1" {
+		t.Fatalf("delete should ask first")
+	}
+	m, _ = update(t, m, "n")
+	if m.confirmDelete != "" {
+		t.Errorf("n should cancel")
+	}
+}
+
+func TestCursorFollowsBottom(t *testing.T) {
+	m := roomWithTimeline(t, bobMsg, myMsg)
+	m, _ = update(t, m, "k")
+	if m.cursorMsg != "$1" {
+		t.Fatalf("k: cursor=%q", m.cursorMsg)
+	}
+	m, _ = update(t, m, "j")
+	if m.cursorMsg != "" {
+		t.Errorf("j back at the bottom should follow new messages, cursor=%q", m.cursorMsg)
+	}
+
+	m, _ = update(t, m, "v", "k")
+	if lo, hi := m.selectedRange(); lo != 0 || hi != 1 {
+		t.Errorf("visual range %d-%d", lo, hi)
+	}
+	m, _ = update(t, m, "esc")
+	if m.anchor != "" || m.focus != focusTimeline {
+		t.Errorf("esc should end the selection first")
+	}
+}
+
+func TestRoomFilter(t *testing.T) {
+	m := roomWithTimeline(t)
+	m, _ = update(t, m, "esc", "/", "bee")
+	if got := m.roomList(); len(got) != 1 || got[0].ID != "!b" {
+		t.Fatalf("filter: %+v", got)
+	}
+	m, _ = update(t, m, "enter")
+	if m.filtering || len(m.roomList()) != 1 {
+		t.Errorf("enter keeps the filter")
+	}
+	m, _ = update(t, m, "esc")
+	if len(m.roomList()) != 2 || m.rooms[m.cursorRooms].ID != "!b" {
+		t.Errorf("esc clears the filter and stays on the room: %d rooms, cursor=%d", len(m.roomList()), m.cursorRooms)
+	}
+}
+
+func TestParseCommand(t *testing.T) {
+	tests := []struct{ in, name, args string }{
+		{"/me waves", "me", "waves"},
+		{"/JOIN  #a:b ", "join", "#a:b"},
+		{"/leave", "leave", ""},
+		{"/me line one\nline two", "me", "line one\nline two"},
+	}
+	for _, tt := range tests {
+		name, args, ok := parseCommand(tt.in)
+		if !ok || name != tt.name || args != tt.args {
+			t.Errorf("%q: got %q %q %v", tt.in, name, args, ok)
+		}
+	}
+	for _, in := range []string{"hello", "//not a command"} {
+		if _, _, ok := parseCommand(in); ok {
+			t.Errorf("%q parsed as a command", in)
+		}
+	}
+}
+
+func TestCompletions(t *testing.T) {
+	members := []matrix.Member{{ID: "@bob:x", Name: "Bob"}, {ID: "@bea:x", Name: "Bea"}, {ID: "@carl:x", Name: "Carl"}}
+	rooms := []matrix.Room{{Alias: "#dev:x"}, {Alias: "#design:x"}, {}}
+	tests := []struct {
+		word  string
+		first bool
+		want  string
+	}{
+		{"/sh", true, "/shrug"},
+		{"/sh", false, ""},
+		{"@b", false, "@bea:x @bob:x"},
+		{"@car", false, "@carl:x"},
+		{"#de", false, "#design:x #dev:x"},
+		{":thumbs", false, "👎 👍"},
+		{":", false, ""},
+		{"plain", false, ""},
+	}
+	for _, tt := range tests {
+		if got := strings.Join(completions(tt.word, tt.first, members, rooms), " "); got != tt.want {
+			t.Errorf("%q: got %q, want %q", tt.word, got, tt.want)
+		}
+	}
+}
+
+func TestStyleMentions(t *testing.T) {
+	got := ansi.Strip(styleMentions("hi Me and @bob:example.org, Bob", []string{"Bob"}, []string{"@me:example.org", "Me"}))
+	if got != "hi Me and @bob:example.org, Bob" {
+		t.Errorf("styling changed the text: %q", got)
+	}
+	if styleMentions("nothing here", nil, nil) != "nothing here" {
+		t.Error("plain text got styled")
+	}
+}
