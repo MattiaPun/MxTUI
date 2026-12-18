@@ -219,7 +219,9 @@ func (m *model) handleE2EEResult(msg e2eeResultMsg) tea.Cmd {
 		s.devices = msg.devices
 		s.devIdx = clamp(s.devIdx, 0, len(s.devices)-1)
 	case "unlock", "setup":
-		s.open(popupNone, "", "", false)
+		if s.popup != popupKey { // The new recovery key may arrive first
+			s.open(popupNone, "", "", false)
+		}
 		return roomTrustCmd(m.client, m.openRoom)
 	case "rename", "signout":
 		s.open(popupDevices, "", "", false)

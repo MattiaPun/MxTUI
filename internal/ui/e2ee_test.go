@@ -146,3 +146,12 @@ func TestQRBlock(t *testing.T) {
 		t.Errorf("QR block %d wide, %d rows", width, len(lines))
 	}
 }
+
+func TestResetKeepsNewRecoveryKey(t *testing.T) {
+	m := testModel(t)
+	m, _ = update(t, m, matrix.SecurityMsg{Ready: true, CrossSigning: true, Verified: true, RecoveryKey: "new key"})
+	m, _ = update(t, m, e2eeResultMsg{action: "setup"})
+	if m.e2ee.popup != popupKey {
+		t.Error("the reset result closed the recovery key popup")
+	}
+}
