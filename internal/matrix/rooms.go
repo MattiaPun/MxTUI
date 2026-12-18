@@ -9,6 +9,7 @@ import (
 
 	"maunium.net/go/mautrix"
 	"maunium.net/go/mautrix/event"
+	"maunium.net/go/mautrix/format"
 	"maunium.net/go/mautrix/id"
 )
 
@@ -30,6 +31,10 @@ type roomData struct {
 	Order      int64
 	Timeline   []Message
 	PrevBatch  string
+	Receipts   map[id.UserID]string // m.read receipts: user -> event ID
+
+	typing  []id.UserID
+	pending []*event.Event // Edits and reactions whose target is not loaded yet
 }
 
 // roomUpdate is one room's slice of a sync response, from either sync API.
@@ -114,9 +119,10 @@ func (c *Client) applyRoom(roomID id.RoomID, u roomUpdate) {
 			r.PrevBatch = u.PrevBatch
 		}
 	}
-	for _, evt := range relations {
-		c.applyRelation(r, evt)
+	if len(msgs) > 0 {
+		c.retryPending(r)
 	}
+	c.applyRelations(r, relations)
 }
 
 // mergeTimeline appends new messages. A gap (limited) replaces the buffer,
@@ -167,8 +173,8 @@ func (c *Client) applyState(r *roomData, evt *event.Event) {
 	case event.StateMember:
 		mem := evt.Content.AsMember()
 		uid := id.UserID(evt.GetStateKey())
-		if mem.Displayname != "" {
-			r.Members[uid] = mem.Displayname
+		if _, known := r.Members[uid]; mem.Displayname != "" || !known {
+			r.Members[uid] = mem.Displayname // Empty: known member without a name
 		}
 		if uid == c.cli.UserID {
 			r.Invite = mem.Membership == event.MembershipInvite
@@ -178,7 +184,7 @@ func (c *Client) applyState(r *roomData, evt *event.Event) {
 }
 
 // isRelation reports events that change another event instead of showing as
-// their own line. Reactions are dropped until phase 2 aggregates them.
+// their own line: reactions, edits and redactions.
 func isRelation(evt *event.Event) bool {
 	switch evt.Type {
 	case event.EventReaction, event.EventRedaction:
@@ -190,34 +196,140 @@ func isRelation(evt *event.Event) bool {
 	return false
 }
 
-// applyRelation applies an edit or redaction to the buffered timeline.
-func (c *Client) applyRelation(r *roomData, evt *event.Event) {
+// applyRelations applies edits, reactions and redactions in order. Edits
+// and reactions whose target is not buffered yet wait in r.pending until
+// sync or back-pagination brings it. Caller holds c.mu.
+// ponytail: pending is never trimmed; relations to messages beyond the
+// start of history stay until restart.
+func (c *Client) applyRelations(r *roomData, evts []*event.Event) {
+	for _, evt := range evts {
+		if !c.applyRelation(r, evt) {
+			r.pending = append(r.pending, evt)
+		}
+	}
+}
+
+func (c *Client) retryPending(r *roomData) {
+	pending := r.pending
+	r.pending = nil
+	c.applyRelations(r, pending)
+}
+
+func (r *roomData) find(eventID string) *Message {
+	for i := range r.Timeline {
+		if r.Timeline[i].ID == eventID {
+			return &r.Timeline[i]
+		}
+	}
+	return nil
+}
+
+// applyRelation applies one relation. It reports false when an edit or
+// reaction targets a message that is not buffered. All of it is idempotent:
+// sync may deliver an event twice.
+func (c *Client) applyRelation(r *roomData, evt *event.Event) bool {
+	if evt.Unsigned.RedactedBecause != nil {
+		return true // A redacted edit or reaction has no effect
+	}
 	switch evt.Type {
 	case event.EventRedaction:
 		target := evt.Redacts
 		if target == "" {
 			target = evt.Content.AsRedaction().Redacts
 		}
-		for i := range r.Timeline {
-			if r.Timeline[i].ID == target.String() {
-				r.Timeline[i].Kind = KindRedacted
-				r.Timeline[i].Body = "message deleted"
-				c.changed[r.ID.String()] = true
-			}
+		c.redact(r, target.String())
+	case event.EventReaction:
+		rel := evt.Content.AsReaction().RelatesTo
+		if rel.Type != event.RelAnnotation || rel.Key == "" {
+			return true
+		}
+		msg := r.find(rel.EventID.String())
+		if msg == nil {
+			return false
+		}
+		if msg.Kind != KindRedacted {
+			addReaction(msg, rel.Key, evt.ID.String(), evt.Sender.String())
+			c.changed[r.ID.String()] = true
 		}
 	case event.EventMessage:
 		content := evt.Content.AsMessage()
 		if content.NewContent == nil {
-			return
+			return true
 		}
-		for i := range r.Timeline {
-			if r.Timeline[i].ID == content.RelatesTo.EventID.String() && r.Timeline[i].Sender == evt.Sender.String() && r.Timeline[i].Kind != KindRedacted {
-				r.Timeline[i].Body = content.NewContent.Body
-				r.Timeline[i].Edited = true
-				c.changed[r.ID.String()] = true
-			}
+		msg := r.find(content.RelatesTo.EventID.String())
+		if msg == nil {
+			return false
+		}
+		if msg.Sender == evt.Sender.String() && msg.Kind != KindRedacted {
+			msg.Body = content.NewContent.Body
+			msg.Pills = pills(content.NewContent)
+			msg.Edited = true
+			c.changed[r.ID.String()] = true
 		}
 	}
+	return true
+}
+
+// redact applies a redaction to a message, a reaction or a pending relation.
+func (c *Client) redact(r *roomData, target string) {
+	if msg := r.find(target); msg != nil {
+		msg.Kind, msg.Body = KindRedacted, "message deleted"
+		msg.Reactions, msg.Pills, msg.ReplyTo = nil, nil, ""
+		c.changed[r.ID.String()] = true
+		return
+	}
+	for i := range r.Timeline {
+		if removeReaction(&r.Timeline[i], target) {
+			c.changed[r.ID.String()] = true
+			return
+		}
+	}
+	for i, evt := range r.pending {
+		if evt.ID.String() == target {
+			r.pending = append(r.pending[:i], r.pending[i+1:]...)
+			return
+		}
+	}
+}
+
+func addReaction(msg *Message, key, eventID, sender string) {
+	for i := range msg.Reactions {
+		if msg.Reactions[i].Key == key {
+			msg.Reactions[i].Events[eventID] = sender
+			return
+		}
+	}
+	msg.Reactions = append(msg.Reactions, Reaction{Key: key, Events: map[string]string{eventID: sender}})
+}
+
+func removeReaction(msg *Message, eventID string) bool {
+	for i, re := range msg.Reactions {
+		if _, ok := re.Events[eventID]; !ok {
+			continue
+		}
+		delete(re.Events, eventID)
+		if len(re.Events) == 0 {
+			msg.Reactions = append(msg.Reactions[:i], msg.Reactions[i+1:]...)
+		}
+		return true
+	}
+	return false
+}
+
+// pills returns the display names of user mentions in formatted_body.
+func pills(content *event.MessageEventContent) []string {
+	if content.Format != event.FormatHTML || content.FormattedBody == "" {
+		return nil
+	}
+	var names []string
+	parser := &format.HTMLParser{PillConverter: func(name, mxid, _ string, _ format.Context) string {
+		if strings.HasPrefix(mxid, "@") && name != "" {
+			names = append(names, name)
+		}
+		return name
+	}}
+	parser.Parse(content.FormattedBody, format.NewContext(context.Background()))
+	return names
 }
 
 func (r *roomData) displayName(uid id.UserID) string {
@@ -250,6 +362,8 @@ func (c *Client) convert(r *roomData, evt *event.Event) (Message, bool) {
 		content := evt.Content.AsMessage()
 		content.RemoveReplyFallback()
 		msg.Body = content.Body
+		msg.ReplyTo = content.GetReplyTo().String()
+		msg.Pills = pills(content)
 		switch content.MsgType {
 		case event.MsgNotice:
 			msg.Kind = KindNotice
@@ -365,6 +479,7 @@ func (c *Client) snapshot() []Room {
 			Invite:     r.Invite,
 			Order:      r.Order,
 			MemberSize: r.MemberSize,
+			Typing:     r.typingNames(c.cli.UserID),
 		})
 	}
 	sort.SliceStable(rooms, func(i, j int) bool {
@@ -428,6 +543,9 @@ func (c *Client) Timeline(roomID string) []Message {
 	for i := range msgs {
 		msgs[i].SenderName = r.displayName(id.UserID(msgs[i].Sender))
 	}
+	if n := len(msgs); n > 0 {
+		msgs[n-1].SeenBy = r.seenBy(msgs[n-1], c.cli.UserID)
+	}
 	return msgs
 }
 
@@ -452,12 +570,14 @@ func (c *Client) Paginate(ctx context.Context, roomID string) (bool, error) {
 	}
 
 	var older []Message
+	var relations []*event.Event
 	for i := len(resp.Chunk) - 1; i >= 0; i-- { // Chunk is newest first
 		evt := resp.Chunk[i]
 		evt.RoomID = r.ID
 		parse(evt)
 		if isRelation(evt) {
-			continue // ponytail: edits older than the buffer are not applied, phase 2 aggregates them
+			relations = append(relations, evt)
+			continue
 		}
 		if msg, ok := c.convert(r, evt); ok {
 			older = append(older, msg)
@@ -481,6 +601,9 @@ func (c *Client) Paginate(ctx context.Context, roomID string) (bool, error) {
 		}
 	}
 	r.Timeline = append(merged, r.Timeline...)
+	// This page's relations are older than the pending ones from newer pages
+	c.applyRelations(r, relations)
+	c.retryPending(r)
 	r.PrevBatch = resp.End
 	c.changed[roomID] = true
 	c.emit()

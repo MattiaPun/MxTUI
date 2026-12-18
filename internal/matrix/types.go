@@ -16,6 +16,7 @@ type Room struct {
 	Invite     bool
 	Order      int64 // Higher is more recent
 	MemberSize int
+	Typing     []string // Names of others typing now
 }
 
 type MessageKind int
@@ -38,6 +39,22 @@ type Message struct {
 	Kind       MessageKind
 	Body       string
 	Edited     bool
+	ReplyTo    string     // Event ID this message replies to
+	Pills      []string   // Mention texts (display names) from formatted_body
+	Reactions  []Reaction // First seen first
+	Pending    bool       // Local echo, not confirmed by the server yet
+	SeenBy     []string   // Names whose read receipt is on this message (last message only)
+}
+
+// Reaction aggregates the m.annotation events with one key.
+type Reaction struct {
+	Key    string
+	Events map[string]string // Reaction event ID -> sender
+}
+
+type Member struct {
+	ID   string
+	Name string
 }
 
 // Sync modes shown in the timeline header.

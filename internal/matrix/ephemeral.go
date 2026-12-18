@@ -1,0 +1,64 @@
+package matrix
+
+import (
+	"sort"
+
+	"maunium.net/go/mautrix/event"
+	"maunium.net/go/mautrix/id"
+)
+
+// applyEphemeral handles m.receipt and m.typing for a known room, from
+// either sync API. Caller holds c.mu.
+func (c *Client) applyEphemeral(roomID id.RoomID, evt *event.Event) {
+	r, ok := c.rooms[roomID]
+	if !ok || evt == nil {
+		return
+	}
+	evt.Type.Class = event.EphemeralEventType
+	if evt.Content.Parsed == nil && evt.Content.ParseRaw(evt.Type) != nil {
+		return
+	}
+	switch content := evt.Content.Parsed.(type) {
+	case *event.ReceiptEventContent:
+		if r.Receipts == nil {
+			r.Receipts = make(map[id.UserID]string)
+		}
+		for eventID, receipts := range *content {
+			for uid, rec := range receipts[event.ReceiptTypeRead] {
+				if rec.ThreadID == "" || rec.ThreadID == event.ReadReceiptThreadMain {
+					r.Receipts[uid] = eventID.String()
+				}
+			}
+		}
+	case *event.TypingEventContent:
+		r.typing = content.UserIDs
+	default:
+		return
+	}
+	c.changed[roomID.String()] = true
+}
+
+// typingNames lists the others typing in the room.
+func (r *roomData) typingNames(me id.UserID) []string {
+	var names []string
+	for _, uid := range r.typing {
+		if uid != me {
+			names = append(names, r.displayName(uid))
+		}
+	}
+	return names
+}
+
+// seenBy lists the others whose read receipt is on msg.
+// ponytail: exact match only; a receipt on a later reaction or edit does
+// not count, because those events are not in the buffer.
+func (r *roomData) seenBy(msg Message, me id.UserID) []string {
+	var names []string
+	for uid, eventID := range r.Receipts {
+		if eventID == msg.ID && uid != me && uid.String() != msg.Sender {
+			names = append(names, r.displayName(uid))
+		}
+	}
+	sort.Strings(names)
+	return names
+}

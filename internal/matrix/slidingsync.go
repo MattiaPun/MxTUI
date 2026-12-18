@@ -68,11 +68,17 @@ type ssEnabled struct {
 	Since   string `json:"since,omitempty"` // to_device only
 }
 
-// Receipts and typing come with phase 2, which shows them.
 type ssExtensions struct {
 	ToDevice    *ssEnabled `json:"to_device,omitempty"`
 	E2EE        *ssEnabled `json:"e2ee,omitempty"`
 	AccountData *ssEnabled `json:"account_data,omitempty"`
+	Receipts    *ssEnabled `json:"receipts,omitempty"`
+	Typing      *ssEnabled `json:"typing,omitempty"`
+}
+
+// ssEphemeral is the receipts or typing extension: one event per room.
+type ssEphemeral struct {
+	Rooms map[id.RoomID]*event.Event `json:"rooms"`
 }
 
 type ssExtensionsResponse struct {
@@ -87,6 +93,8 @@ type ssExtensionsResponse struct {
 	AccountData *struct {
 		Global []*event.Event `json:"global"`
 	} `json:"account_data"`
+	Receipts *ssEphemeral `json:"receipts"`
+	Typing   *ssEphemeral `json:"typing"`
 }
 
 type ssHero struct {
@@ -127,6 +135,8 @@ func (s *slidingState) request() ssRequest {
 		"all": {Ranges: [][2]int{{0, s.end}}, RequiredState: listRequiredState, TimelineLimit: 1},
 	}}
 	req.Extensions.AccountData = &ssEnabled{Enabled: true}
+	req.Extensions.Receipts = &ssEnabled{Enabled: true}
+	req.Extensions.Typing = &ssEnabled{Enabled: true}
 	if s.crypto {
 		req.Extensions.ToDevice = &ssEnabled{Enabled: true, Since: s.toDeviceSince}
 		req.Extensions.E2EE = &ssEnabled{Enabled: true}
@@ -263,6 +273,14 @@ func (c *Client) applySliding(resp *ssResponse) []*event.Event {
 		for _, evt := range room.Timeline {
 			if evt.StateKey != nil {
 				stateEvents = append(stateEvents, evt)
+			}
+		}
+	}
+
+	for _, ext := range []*ssEphemeral{resp.Extensions.Receipts, resp.Extensions.Typing} {
+		if ext != nil {
+			for roomID, evt := range ext.Rooms {
+				c.applyEphemeral(roomID, evt)
 			}
 		}
 	}

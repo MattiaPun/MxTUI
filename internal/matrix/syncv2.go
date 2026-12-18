@@ -106,6 +106,9 @@ func (c *Client) applyV2(resp *mautrix.RespSync) {
 			u.Highlight = &room.UnreadNotifications.HighlightCount
 		}
 		c.applyRoom(roomID, u)
+		for _, evt := range room.Ephemeral.Events {
+			c.applyEphemeral(roomID, evt)
+		}
 	}
 	for roomID, room := range resp.Rooms.Invite {
 		c.applyRoom(roomID, roomUpdate{state: room.State.Events})
