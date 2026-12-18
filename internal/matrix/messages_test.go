@@ -146,3 +146,16 @@ func TestNoPlaintextBeforeCrypto(t *testing.T) {
 		t.Error("message went out, or left an echo, without encryption")
 	}
 }
+
+func TestTimelineCopiesReactions(t *testing.T) {
+	c := testClient(t)
+	c.applyRoom(roomID, roomUpdate{Timeline: events(t,
+		`{"type":"m.room.message","event_id":"$1","sender":"@bob:example.org","origin_server_ts":1000,"content":{"msgtype":"m.text","body":"hello"}}`,
+		`{"type":"m.reaction","event_id":"$r1","sender":"@bob:example.org","origin_server_ts":2000,"content":{"m.relates_to":{"rel_type":"m.annotation","event_id":"$1","key":"+1"}}}`)})
+	snap := c.Timeline(roomID.String()) // What the UI renders, without c.mu
+	c.applyRoom(roomID, roomUpdate{Timeline: events(t,
+		`{"type":"m.reaction","event_id":"$r2","sender":"@carol:example.org","origin_server_ts":3000,"content":{"m.relates_to":{"rel_type":"m.annotation","event_id":"$1","key":"+1"}}}`)})
+	if n := len(snap[0].Reactions[0].Events); n != 1 {
+		t.Errorf("sync changed the UI's copy: %d reactions", n)
+	}
+}

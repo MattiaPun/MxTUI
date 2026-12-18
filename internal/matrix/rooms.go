@@ -3,6 +3,7 @@ package matrix
 import (
 	"context"
 	"fmt"
+	"maps"
 	"sort"
 	"strings"
 	"time"
@@ -572,6 +573,13 @@ func (c *Client) Timeline(roomID string) []Message {
 	// Names resolve late: member state can arrive after the message
 	for i := range msgs {
 		msgs[i].SenderName = r.displayName(id.UserID(msgs[i].Sender))
+		// Sync changes reactions in place while the UI renders the copy
+		if rs := msgs[i].Reactions; rs != nil {
+			msgs[i].Reactions = make([]Reaction, len(rs))
+			for j, re := range rs {
+				msgs[i].Reactions[j] = Reaction{Key: re.Key, Events: maps.Clone(re.Events)}
+			}
+		}
 	}
 	if n := len(msgs); n > 0 {
 		msgs[n-1].SeenBy = r.seenBy(msgs[n-1], c.cli.UserID)
