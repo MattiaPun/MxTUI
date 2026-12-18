@@ -202,6 +202,9 @@ func (c *Client) runSliding(ctx context.Context) error {
 		}
 
 		backoff, poll = time.Second, true
+		for _, room := range resp.Rooms {
+			c.fetchSenderDevices(ctx, room.Timeline)
+		}
 		state := c.applySliding(resp)
 		c.processCrypto(ctx, resp, state)
 	}

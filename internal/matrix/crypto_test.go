@@ -282,3 +282,27 @@ func TestLateKeyAndRelations(t *testing.T) {
 		t.Errorf("late-decrypted edit of a message loaded later lost: %q", got[2].Body)
 	}
 }
+
+func TestSenderDevicesFetchedOutsideLock(t *testing.T) {
+	c := testClient(t)
+	queries := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		queries++
+		if c.mu.TryLock() {
+			c.mu.Unlock()
+		} else {
+			t.Error("c.mu held during /keys/query")
+		}
+		_, _ = w.Write([]byte(`{"device_keys":{}}`))
+	}))
+	defer srv.Close()
+	c.cli.HomeserverURL, _ = url.Parse(srv.URL)
+	withMachine(t, c)
+	sess, _ := olm.NewOutboundGroupSession()
+	evts := []*event.Event{megolm(t, sess, "$1", "a"), megolm(t, sess, "$2", "b")}
+	c.fetchSenderDevices(context.Background(), evts)
+	c.fetchSenderDevices(context.Background(), evts)
+	if queries != 1 {
+		t.Errorf("%d key queries, want one per sender device and run", queries)
+	}
+}

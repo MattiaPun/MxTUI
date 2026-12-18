@@ -103,7 +103,9 @@ func (c *Client) startCrypto(ctx context.Context) {
 	}
 	mach := helper.Machine()
 	mach.SessionReceived = c.onSessionReceived
-	c.mu.Lock() // Send reads cli.Crypto only after it saw c.crypto
+	mach.DisableDecryptKeyFetching = true // Decrypting runs under c.mu: see fetchSenderDevices
+	// Send reads cli.Crypto only after it saw c.crypto
+	c.mu.Lock()
 	c.cli.Crypto = roomEncrypter{CryptoHelper: helper, c: c}
 	c.crypto, c.mach = helper, mach
 	c.slide.crypto = true

@@ -60,6 +60,7 @@ type Client struct {
 	vsyncer      *mautrix.DefaultSyncer // Private syncer that feeds verify
 	verifyEvents []*event.Event         // Verification events of the last sync batch, under mu
 	keyRequested map[id.SessionID]bool  // Room keys asked for this run, under mu
+	devFetched   map[string]bool        // Sender devices looked up this run (user|sender key), under mu
 	security     SecurityMsg            // Last state sent to the UI, under mu
 	recoveryKey  string                 // New recovery key not shown yet, under mu
 	backupKey    *backup.MegolmBackupKey

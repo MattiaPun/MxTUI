@@ -63,6 +63,41 @@ func (c *Client) decrypt(r *roomData, evt *event.Event) (*event.Event, error) {
 	return decrypted, nil
 }
 
+// fetchSenderDevices looks up the unknown sender devices of encrypted
+// events before they are decrypted under c.mu, where the Olm machine must
+// not wait for the server (DisableDecryptKeyFetching). Each device is tried
+// once per run. Caller must not hold c.mu.
+// ponytail: events without the deprecated sender_key are skipped; until the
+// device list arrives otherwise, their shield says unverified.
+func (c *Client) fetchSenderDevices(ctx context.Context, evts []*event.Event) {
+	c.mu.Lock()
+	mach := c.mach
+	var todo []*event.Event
+	for _, evt := range evts {
+		parse(evt)
+		content, ok := evt.Content.Parsed.(*event.EncryptedEventContent)
+		if mach == nil || !ok || content.SenderKey == "" {
+			continue
+		}
+		key := evt.Sender.String() + "|" + content.SenderKey.String()
+		if c.devFetched[key] {
+			continue
+		}
+		if c.devFetched == nil {
+			c.devFetched = make(map[string]bool)
+		}
+		c.devFetched[key] = true
+		todo = append(todo, evt)
+	}
+	c.mu.Unlock()
+	for _, evt := range todo {
+		content := evt.Content.AsEncrypted()
+		if _, err := mach.GetOrFetchDeviceByKey(ctx, evt.Sender, content.SenderKey); err != nil {
+			log.Printf("[CRYPTO] Devices of %s: %v", evt.Sender, err)
+		}
+	}
+}
+
 func (r *roomData) keepUTD(evt *event.Event) {
 	if r.UTD == nil {
 		r.UTD = make(map[id.EventID]*event.Event)

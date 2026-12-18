@@ -600,6 +600,7 @@ func (c *Client) Paginate(ctx context.Context, roomID string) (bool, error) {
 	if err != nil {
 		return true, err
 	}
+	c.fetchSenderDevices(ctx, resp.Chunk)
 
 	c.mu.Lock()
 	defer c.mu.Unlock()
