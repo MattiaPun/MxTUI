@@ -44,6 +44,8 @@ type Message struct {
 	Reactions  []Reaction // First seen first
 	Pending    bool       // Local echo, not confirmed by the server yet
 	SeenBy     []string   // Names whose read receipt is on this message (last message only)
+	Shield     Shield
+	DeviceID   string // Sender device of a decrypted message, to refresh its shield
 }
 
 // Reaction aggregates the m.annotation events with one key.
@@ -56,6 +58,16 @@ type Member struct {
 	ID   string
 	Name string
 }
+
+// Shield is the per-message encryption marker.
+type Shield int
+
+const (
+	ShieldNone        Shield = iota // Plaintext room, or a device its owner signed
+	ShieldVerified                  // Sent by a device of a verified user
+	ShieldUnverified                // Sent by an unknown or unsigned device
+	ShieldUnencrypted               // Plaintext in an encrypted room
+)
 
 // Sync modes shown in the timeline header.
 const (

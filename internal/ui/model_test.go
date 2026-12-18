@@ -34,6 +34,9 @@ func press(t *testing.T, m model, keys ...string) (model, tea.Cmd) {
 		if k == "enter" {
 			msg = tea.KeyMsg{Type: tea.KeyEnter}
 		}
+		if k == "esc" {
+			msg = tea.KeyMsg{Type: tea.KeyEsc}
+		}
 		next, cmd = m.Update(msg)
 		m = next.(model)
 	}

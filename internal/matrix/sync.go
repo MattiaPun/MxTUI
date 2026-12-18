@@ -93,16 +93,28 @@ func (c *Client) autosave(ctx context.Context) {
 // init in the sync loop if this shows up in practice.
 func (c *Client) startCrypto(ctx context.Context) {
 	helper, err := c.initCrypto(ctx, c.pickleKey)
-	c.mu.Lock()
-	defer c.mu.Unlock()
 	if err != nil {
 		log.Printf("[CRYPTO] %v", err)
+		c.mu.Lock()
 		c.cryptoErr = "encryption unavailable: " + err.Error()
 		c.emit()
+		c.mu.Unlock()
 		return
 	}
-	c.crypto = helper
+	mach := helper.Machine()
+	mach.SessionReceived = c.onSessionReceived
+	c.cli.Crypto = roomEncrypter{CryptoHelper: helper, c: c}
+	c.mu.Lock()
+	c.crypto, c.mach = helper, mach
 	c.slide.crypto = true
+	c.mu.Unlock()
+
+	if err := c.initVerification(ctx); err != nil {
+		log.Printf("[CRYPTO] Verification: %v", err)
+	}
+	c.afterV2Crypto()
+	c.retryAllUTD()
+	go c.setupSecurity(ctx)
 }
 
 // supportsSliding asks /versions, retrying while offline.

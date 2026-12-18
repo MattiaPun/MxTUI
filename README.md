@@ -11,6 +11,7 @@ A lightweight, keyboard-first [Matrix](https://matrix.org) client for the termin
 - Room list sorted by activity, with unread and mention counts.
 - Timeline grouped by sender, with replies, edits, reactions, redactions, membership changes and read receipts. Scroll up to load older history.
 - Composer with Markdown, slash commands, tab completion and typing notifications. Reply, edit, react and delete from the keyboard.
+- End-to-end encryption: cross-signing set up on first login, emoji (SAS) verification of your sessions and other users, a recovery key, server-side key backup, and trust shields on messages.
 - Vim-style keys, all remappable. Themeable colors.
 - One static binary, no system libraries needed.
 
@@ -56,6 +57,7 @@ Only one instance can run at a time, because two processes sharing one encryptio
 | `y` / `Y` | Copy the message text / a matrix.to link |
 | `tab` / `shift+tab` | Switch pane |
 | `esc` | Leave the composer, end the selection, back to the room list |
+| `ctrl+v` | Encryption: verify this session, recovery key, sessions |
 | `ctrl+l` | Log out |
 | `?` | Help |
 | `q` / `ctrl+c` | Quit |
@@ -77,6 +79,22 @@ In the composer `enter` sends, `alt+enter` adds a line, `tab` completes `/comman
 | `/topic <text>` | Set the room topic |
 
 Start a message with `//` to send a leading slash. Copying uses `xclip`, `xsel` or `wl-copy` when present, otherwise the terminal's clipboard (OSC 52).
+
+## Encryption
+
+On first login MxTUI sets up cross-signing and shows a recovery key once. Press `c` to copy it and keep it safe. On a new session, a popup offers to verify it with another session or to unlock it with the recovery key or passphrase; both restore old messages from the key backup.
+
+Press `ctrl+v` for the encryption popup:
+
+| Key | Action |
+|---|---|
+| `v` | Verify this session with another of your sessions |
+| `r` | Enter the recovery key or passphrase |
+| `u` | Verify another user (in the open direct chat, or by user ID) |
+| `d` | Sessions: `j`/`k` select, `r` rename, `v` verify, `x` sign out |
+| `n` | Reset: new cross-signing keys, recovery key and key backup |
+
+Verification requests open a popup from any screen: `y` accept, `s` compare emoji, `c` show a QR code for the other device to scan, `y`/`n` emoji match or not, `esc` cancel. Messages show `✓` from verified sessions and a warning from unverified ones. When a verified user adds an unverified session or changes keys, a warning popup asks you to confirm.
 
 ## Configuration
 

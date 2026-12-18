@@ -49,6 +49,14 @@ func (m model) handleKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m.loginKeys(msg)
 	}
 
+	if m.e2ee.active() {
+		return m.e2eeKeys(msg)
+	}
+	if keyMatches(key, kb.Other.VerifySession) {
+		m.e2ee.open(popupSecurity, "", "", false)
+		return m, nil
+	}
+
 	if m.confirmLogout {
 		switch key {
 		case "y", "enter":
@@ -219,7 +227,7 @@ func (m model) openSelectedRoom() (tea.Model, tea.Cmd) {
 	m.timeline = m.client.Timeline(room.ID)
 	m.client.OpenRoom(room.ID)
 	m.focus = focusTimeline
-	return m, tea.Batch(stop, m.maybePaginate(), m.markRead())
+	return m, tea.Batch(stop, m.maybePaginate(), m.markRead(), roomTrustCmd(m.client, room.ID))
 }
 
 func (m model) timelineKeys(key string) (tea.Model, tea.Cmd) {

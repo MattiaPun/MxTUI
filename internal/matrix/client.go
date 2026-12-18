@@ -17,7 +17,11 @@ import (
 	"github.com/MattiaPun/MxTUI/internal/config"
 	"github.com/rs/zerolog"
 	"maunium.net/go/mautrix"
+	"maunium.net/go/mautrix/crypto"
+	"maunium.net/go/mautrix/crypto/backup"
 	"maunium.net/go/mautrix/crypto/cryptohelper"
+	"maunium.net/go/mautrix/crypto/verificationhelper"
+	"maunium.net/go/mautrix/event"
 	"maunium.net/go/mautrix/id"
 	"maunium.net/go/mautrix/oauth"
 )
@@ -49,6 +53,22 @@ type Client struct {
 	crypto    *cryptohelper.CryptoHelper // nil until sync starts, or when it failed
 	stopSync  context.CancelFunc
 	syncDone  chan struct{}
+
+	// E2EE, set once by startCrypto. See crypto.go, verification.go, security.go.
+	mach         *crypto.OlmMachine
+	verify       *verificationhelper.VerificationHelper
+	vsyncer      *mautrix.DefaultSyncer // Private syncer that feeds verify
+	verifyEvents []*event.Event         // Verification events of the last sync batch, under mu
+	keyRequested map[id.SessionID]bool  // Room keys asked for this run, under mu
+	security     SecurityMsg            // Last state sent to the UI, under mu
+	recoveryKey  string                 // New recovery key not shown yet, under mu
+	backupKey    *backup.MegolmBackupKey
+	backupWake   chan struct{}
+	v2Identities map[id.UserID]identity // Verified users before a /sync v2 batch, sync goroutine only
+
+	vmu          sync.Mutex // Serializes events into the verification helper
+	heldVerify   map[id.VerificationTransactionID][]*event.Event
+	confirmedSAS map[id.VerificationTransactionID]bool
 }
 
 func newMautrix(homeserver string, userID id.UserID, token string) (*mautrix.Client, error) {

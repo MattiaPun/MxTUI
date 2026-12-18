@@ -195,6 +195,7 @@ func (m model) handleLogoutResult(msg logoutResultMsg) (tea.Model, tea.Cmd) {
 	m.atStart = make(map[string]bool)
 	m.cursorRooms, m.roomsOffset, m.scroll = 0, 0, 0
 	m.confirmLogout = false
+	m.e2ee = e2eeState{}
 	m.viewMode = viewLogin
 	return m, nil
 }

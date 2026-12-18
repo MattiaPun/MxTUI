@@ -81,6 +81,8 @@ type model struct {
 	showHelp      bool
 	confirmLogout bool
 	helpModel     HelpModel
+
+	e2ee e2eeState // Encryption status and popups, see e2ee.go
 }
 
 type HelpModel struct{}

@@ -1,0 +1,202 @@
+package matrix
+
+import (
+	"context"
+	"strings"
+	"testing"
+	"time"
+
+	"maunium.net/go/mautrix"
+	"maunium.net/go/mautrix/crypto"
+	"maunium.net/go/mautrix/crypto/olm"
+	"maunium.net/go/mautrix/event"
+	"maunium.net/go/mautrix/id"
+)
+
+// withMachine gives the test client an in-memory Olm machine.
+func withMachine(t *testing.T, c *Client) {
+	t.Helper()
+	c.cli.DeviceID = "DEV"
+	mach := crypto.NewOlmMachine(c.cli, nil, crypto.NewMemoryStore(nil), mautrix.NewMemoryStateStore().(crypto.StateStore))
+	if err := mach.Load(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	mach.DisableDecryptKeyFetching = true // No server in tests
+	mach.SessionReceived = c.onSessionReceived
+	c.mach = mach
+}
+
+// megolm encrypts one message as a sender outside the test client would.
+func megolm(t *testing.T, sess olm.OutboundGroupSession, eventID, body string) *event.Event {
+	t.Helper()
+	plain := `{"type":"m.room.message","room_id":"` + roomID.String() + `","content":{"msgtype":"m.text","body":"` + body + `"}}`
+	ciphertext, err := sess.Encrypt([]byte(plain))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &event.Event{
+		ID:        id.EventID(eventID),
+		Type:      event.EventEncrypted,
+		Sender:    "@bob:example.org",
+		Timestamp: 1000,
+		Content: event.Content{Parsed: &event.EncryptedEventContent{
+			Algorithm:        id.AlgorithmMegolmV1,
+			SenderKey:        "sender",
+			SessionID:        sess.ID(),
+			MegolmCiphertext: ciphertext,
+		}},
+	}
+}
+
+func waitFor(t *testing.T, cond func() bool) {
+	t.Helper()
+	for deadline := time.Now().Add(3 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		if cond() {
+			return
+		}
+	}
+	t.Fatal("condition not met in time")
+}
+
+func TestUTDResolvesWhenKeyArrives(t *testing.T) {
+	c := testClient(t)
+	withMachine(t, c)
+	sess, err := olm.NewOutboundGroupSession()
+	if err != nil {
+		t.Fatal(err)
+	}
+	sessionKey := sess.Key() // Index 0, before any message
+
+	c.mu.Lock()
+	c.applyRoom(roomID, roomUpdate{Timeline: []*event.Event{megolm(t, sess, "$1", "secret")}})
+	c.mu.Unlock()
+
+	got := c.Timeline(roomID.String())
+	if len(got) != 1 || got[0].Kind != KindEncrypted || !strings.HasPrefix(got[0].Body, "Unable to decrypt") {
+		t.Fatalf("want a UTD placeholder, got %+v", got)
+	}
+
+	igs, err := crypto.NewInboundGroupSession("sender", "signing", roomID, sessionKey, 0, 0, nil, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.mach.StoreGroupSession(context.Background(), igs); err != nil {
+		t.Fatal(err)
+	}
+
+	waitFor(t, func() bool {
+		got := c.Timeline(roomID.String())
+		return len(got) == 1 && got[0].Kind == KindText && got[0].Body == "secret"
+	})
+	got = c.Timeline(roomID.String())
+	if got[0].Shield != ShieldUnverified {
+		t.Errorf("unknown sender device: shield %v, want unverified", got[0].Shield)
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if len(c.rooms[roomID].UTD) != 0 {
+		t.Errorf("UTD not cleared: %v", c.rooms[roomID].UTD)
+	}
+}
+
+func TestDecryptWithKnownKey(t *testing.T) {
+	c := testClient(t)
+	withMachine(t, c)
+	sess, _ := olm.NewOutboundGroupSession()
+	igs, err := crypto.NewInboundGroupSession("sender", "signing", roomID, sess.Key(), 0, 0, nil, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.mach.StoreGroupSession(context.Background(), igs); err != nil {
+		t.Fatal(err)
+	}
+
+	c.mu.Lock()
+	c.applyRoom(roomID, roomUpdate{
+		state:    events(t, `{"type":"m.room.encryption","state_key":"","content":{"algorithm":"m.megolm.v1.aes-sha2"}}`),
+		Timeline: append([]*event.Event{megolm(t, sess, "$1", "hi")}, events(t, `{"type":"m.room.message","event_id":"$2","sender":"@bob:example.org","origin_server_ts":2000,"content":{"msgtype":"m.text","body":"plain"}}`)...),
+	})
+	c.mu.Unlock()
+
+	got := c.Timeline(roomID.String())
+	if len(got) != 2 || got[0].Body != "hi" || got[1].Body != "plain" {
+		t.Fatalf("timeline: %+v", got)
+	}
+	if got[1].Shield != ShieldUnencrypted {
+		t.Errorf("plaintext in an encrypted room: shield %v, want unencrypted", got[1].Shield)
+	}
+}
+
+func TestShieldFor(t *testing.T) {
+	for trust, want := range map[id.TrustState]Shield{
+		id.TrustStateVerified:             ShieldVerified,
+		id.TrustStateCrossSignedVerified:  ShieldVerified,
+		id.TrustStateCrossSignedTOFU:      ShieldNone,
+		id.TrustStateBackup:               ShieldNone,
+		id.TrustStateCrossSignedUntrusted: ShieldUnverified,
+		id.TrustStateUnknownDevice:        ShieldUnverified,
+		id.TrustStateUnset:                ShieldUnverified,
+	} {
+		if got := shieldFor(trust); got != want {
+			t.Errorf("shieldFor(%s) = %v, want %v", trust, got, want)
+		}
+	}
+}
+
+func TestHoldMACUntilConfirmed(t *testing.T) {
+	c := testClient(t)
+	mac := &event.Event{Type: event.ToDeviceVerificationMAC, Content: event.Content{Parsed: &event.VerificationMACEventContent{
+		ToDeviceVerificationEvent: event.ToDeviceVerificationEvent{TransactionID: "txn"},
+	}}}
+	done := &event.Event{Type: event.ToDeviceVerificationDone, Content: event.Content{Parsed: &event.VerificationDoneEventContent{
+		ToDeviceVerificationEvent: event.ToDeviceVerificationEvent{TransactionID: "txn"},
+	}}}
+	other := &event.Event{Type: event.ToDeviceVerificationKey, Content: event.Content{Parsed: &event.VerificationKeyEventContent{
+		ToDeviceVerificationEvent: event.ToDeviceVerificationEvent{TransactionID: "other"},
+	}}}
+
+	if !c.holdVerification(mac) {
+		t.Fatal("MAC before our confirmation must wait")
+	}
+	if !c.holdVerification(done) {
+		t.Fatal("done after a held MAC must wait behind it")
+	}
+	if c.holdVerification(other) {
+		t.Fatal("other transactions pass")
+	}
+	if held := c.heldVerify["txn"]; len(held) != 2 || held[0] != mac || held[1] != done {
+		t.Fatalf("held out of order: %v", held)
+	}
+
+	c.heldVerify = nil
+	c.confirmedSAS = map[id.VerificationTransactionID]bool{"txn": true}
+	if c.holdVerification(mac) {
+		t.Error("MAC after our confirmation passes")
+	}
+}
+
+func TestInRoomVerificationRequestIsVerification(t *testing.T) {
+	evts := events(t,
+		`{"type":"m.room.message","content":{"msgtype":"m.key.verification.request","to":"@me:example.org","from_device":"X","methods":["m.sas.v1"]}}`,
+		`{"type":"m.room.message","content":{"msgtype":"m.text","body":"hi"}}`,
+		`{"type":"m.key.verification.ready","content":{"from_device":"X","methods":["m.sas.v1"],"m.relates_to":{"rel_type":"m.reference","event_id":"$req"}}}`,
+	)
+	for _, evt := range evts {
+		parse(evt)
+	}
+	if !isVerification(evts[0]) || isVerification(evts[1]) || !isVerification(evts[2]) {
+		t.Error("wrong verification event detection")
+	}
+}
+
+// Secrets from other devices are checked against the published keys
+func TestSeedPublicKey(t *testing.T) {
+	mach := crypto.NewOlmMachine(&mautrix.Client{UserID: "@me:example.org"}, nil, crypto.NewMemoryStore(nil), mautrix.NewMemoryStateStore().(crypto.StateStore))
+	keys, err := mach.GenerateCrossSigningKeys()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := seedPublicKey(keys.Seeds().SelfSigningKey); got != keys.PublicKeys().SelfSigningKey {
+		t.Errorf("seed gives %s, want %s", got, keys.PublicKeys().SelfSigningKey)
+	}
+}

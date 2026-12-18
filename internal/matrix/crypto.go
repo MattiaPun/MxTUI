@@ -1,0 +1,342 @@
+package matrix
+
+import (
+	"context"
+	"errors"
+	"log"
+	"time"
+
+	"maunium.net/go/mautrix/crypto"
+	"maunium.net/go/mautrix/crypto/cryptohelper"
+	"maunium.net/go/mautrix/event"
+	"maunium.net/go/mautrix/id"
+)
+
+// How long a missing room key may take to arrive by itself before we ask
+// our other devices and the sender for it.
+const keyRequestDelay = 10 * time.Second
+
+var errNoCrypto = errors.New("encryption is not available")
+
+// roomEncrypter is the client's crypto helper. It loads the full member
+// list before the first message in a room is encrypted: sync only lazy
+// loads members, and a room key shared with half the room is a UTD for
+// the other half.
+type roomEncrypter struct {
+	*cryptohelper.CryptoHelper
+	c *Client
+}
+
+// It also passes already encrypted content through: the verification helper
+// of mautrix v0.34 encrypts in-room events itself, then sends them with
+// SendMessageEvent as m.room.message, which would encrypt them twice.
+func (e roomEncrypter) Encrypt(ctx context.Context, roomID id.RoomID, evtType event.Type, content any) (*event.EncryptedEventContent, error) {
+	if enc, ok := content.(*event.EncryptedEventContent); ok {
+		return enc, nil
+	}
+	if fetched, err := e.c.cli.StateStore.HasFetchedMembers(ctx, roomID); err == nil && !fetched {
+		if _, err := e.c.cli.Members(ctx, roomID); err != nil {
+			return nil, err
+		}
+	}
+	return e.CryptoHelper.Encrypt(ctx, roomID, evtType, content)
+}
+
+// decrypt replaces an m.room.encrypted event with its cleartext. On failure
+// the event is kept for a retry when its key arrives. Caller holds c.mu.
+func (c *Client) decrypt(r *roomData, evt *event.Event) (*event.Event, error) {
+	if c.mach == nil {
+		r.keepUTD(evt)
+		return evt, errNoCrypto
+	}
+	decrypted, err := c.mach.DecryptMegolmEvent(context.Background(), evt)
+	if err != nil {
+		r.keepUTD(evt)
+		if errors.Is(err, crypto.ErrNoSessionFound) {
+			c.requestKeyLater(evt)
+		}
+		return evt, err
+	}
+	delete(r.UTD, evt.ID)
+	return decrypted, nil
+}
+
+func (r *roomData) keepUTD(evt *event.Event) {
+	if r.UTD == nil {
+		r.UTD = make(map[id.EventID]*event.Event)
+	}
+	r.UTD[evt.ID] = evt
+}
+
+// requestKeyLater asks for a missing room key if it does not arrive on its
+// own. Each session is asked for once per run. Caller holds c.mu.
+func (c *Client) requestKeyLater(evt *event.Event) {
+	content, ok := evt.Content.Parsed.(*event.EncryptedEventContent)
+	if !ok || c.keyRequested[content.SessionID] || c.crypto == nil {
+		return
+	}
+	if c.keyRequested == nil {
+		c.keyRequested = make(map[id.SessionID]bool)
+	}
+	c.keyRequested[content.SessionID] = true
+	helper, mach := c.crypto, c.mach
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		defer cancel()
+		if !mach.WaitForSession(ctx, evt.RoomID, content.SenderKey, content.SessionID, keyRequestDelay) {
+			helper.RequestSession(ctx, evt.RoomID, content.SenderKey, content.SessionID, evt.Sender, "") // Any device: device_id is deprecated in events
+		}
+	}()
+}
+
+// onSessionReceived retries the messages a new room key unlocks. It runs on
+// its own goroutine: the Olm machine may call it with its locks held.
+func (c *Client) onSessionReceived(_ context.Context, roomID id.RoomID, sessionID id.SessionID, _ uint32) {
+	go c.retryUTD(roomID, sessionID)
+	c.backupSoon()
+}
+
+func (c *Client) retryUTD(roomID id.RoomID, sessionID id.SessionID) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	r, ok := c.rooms[roomID]
+	if !ok {
+		return
+	}
+	for eventID, evt := range r.UTD {
+		parse(evt)
+		evt.RoomID = roomID
+		content, ok := evt.Content.Parsed.(*event.EncryptedEventContent)
+		if !ok || content.SessionID != sessionID {
+			continue
+		}
+		decrypted, err := c.decrypt(r, evt)
+		if err != nil {
+			continue
+		}
+		c.changed[roomID.String()] = true
+		if isRelation(decrypted) {
+			r.Timeline = removeMessage(r.Timeline, eventID.String())
+			c.applyRelation(r, decrypted)
+			continue
+		}
+		msg, ok := c.convert(r, decrypted)
+		for i := range r.Timeline {
+			if r.Timeline[i].ID != eventID.String() {
+				continue
+			}
+			if ok {
+				r.Timeline[i] = msg
+			} else {
+				r.Timeline = removeMessage(r.Timeline, eventID.String())
+			}
+			break
+		}
+	}
+	c.emit()
+}
+
+func removeMessage(msgs []Message, eventID string) []Message {
+	for i := range msgs {
+		if msgs[i].ID == eventID {
+			return append(msgs[:i], msgs[i+1:]...)
+		}
+	}
+	return msgs
+}
+
+// utdBody explains why a message could not be decrypted.
+func utdBody(err error) string {
+	switch {
+	case errors.Is(err, errNoCrypto):
+		return "Unable to decrypt: encryption is not available"
+	case errors.Is(err, crypto.ErrNoSessionFound):
+		return "Unable to decrypt: waiting for the key from the sender"
+	case errors.Is(err, crypto.ErrDuplicateMessageIndex):
+		return "Unable to decrypt: possible replay attack"
+	}
+	return "Unable to decrypt: " + err.Error()
+}
+
+// shieldFor maps the trust of a decrypted event's sender device to a shield.
+func shieldFor(trust id.TrustState) Shield {
+	switch {
+	case trust >= id.TrustStateCrossSignedVerified:
+		return ShieldVerified
+	case trust == id.TrustStateCrossSignedTOFU, trust == id.TrustStateBackup:
+		return ShieldNone // Encrypted by a device its owner signed: Element shows no warning either
+	}
+	return ShieldUnverified
+}
+
+// refreshShields re-resolves the sender trust of decrypted messages, after a
+// verification or a device list change made it stale.
+func (c *Client) refreshShields(ctx context.Context) {
+	type sender struct {
+		user   id.UserID
+		device id.DeviceID
+	}
+	c.mu.Lock()
+	mach := c.mach
+	seen := make(map[sender]Shield)
+	for _, r := range c.rooms {
+		for _, m := range r.Timeline {
+			if m.DeviceID != "" {
+				seen[sender{id.UserID(m.Sender), id.DeviceID(m.DeviceID)}] = ShieldNone
+			}
+		}
+	}
+	c.mu.Unlock()
+	if mach == nil || len(seen) == 0 {
+		return
+	}
+
+	for s := range seen {
+		device, err := mach.CryptoStore.GetDevice(ctx, s.user, s.device)
+		if err != nil || device == nil {
+			seen[s] = ShieldUnverified
+			continue
+		}
+		trust, err := mach.ResolveTrustContext(ctx, device)
+		if err != nil {
+			log.Printf("[CRYPTO] Resolve trust of %s %s: %v", s.user, s.device, err)
+		}
+		seen[s] = shieldFor(trust)
+	}
+
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for roomID, r := range c.rooms {
+		for i := range r.Timeline {
+			m := &r.Timeline[i]
+			if m.DeviceID == "" {
+				continue
+			}
+			if shield := seen[sender{id.UserID(m.Sender), id.DeviceID(m.DeviceID)}]; shield != m.Shield {
+				m.Shield = shield
+				c.changed[roomID.String()] = true
+			}
+		}
+	}
+	c.emit()
+}
+
+// retryAllUTD tries the saved undecryptable messages once at startup: their
+// keys may have arrived after the last save.
+func (c *Client) retryAllUTD() {
+	type key struct {
+		room id.RoomID
+		sess id.SessionID
+	}
+	todo := map[key]bool{}
+	c.mu.Lock()
+	for roomID, r := range c.rooms {
+		for _, evt := range r.UTD {
+			parse(evt)
+			if content, ok := evt.Content.Parsed.(*event.EncryptedEventContent); ok {
+				todo[key{roomID, content.SessionID}] = true
+			}
+		}
+	}
+	c.mu.Unlock()
+	for k := range todo {
+		c.retryUTD(k.room, k.sess)
+	}
+}
+
+// RoomTrust is the encryption state shown in the room header.
+type RoomTrust int
+
+const (
+	TrustPlain      RoomTrust = iota // Not encrypted
+	TrustEncrypted                   // Encrypted, not everyone verified
+	TrustVerified                    // Every session of every member is verified
+	TrustUnverified                  // A verified user has a session they did not verify
+)
+
+// RoomTrust checks the sessions of every member of an encrypted room.
+func (c *Client) RoomTrust(ctx context.Context, roomID string) (RoomTrust, error) {
+	c.mu.Lock()
+	r, ok := c.rooms[id.RoomID(roomID)]
+	encrypted := ok && r.Encrypted
+	mach := c.mach
+	c.mu.Unlock()
+	if !encrypted {
+		return TrustPlain, nil
+	}
+	if mach == nil {
+		return TrustEncrypted, nil
+	}
+	if fetched, err := c.cli.StateStore.HasFetchedMembers(ctx, id.RoomID(roomID)); err == nil && !fetched {
+		if _, err := c.cli.Members(ctx, id.RoomID(roomID)); err != nil {
+			return TrustEncrypted, err
+		}
+	}
+	members, err := c.cli.StateStore.GetRoomJoinedOrInvitedMembers(ctx, id.RoomID(roomID))
+	if err != nil {
+		return TrustEncrypted, err
+	}
+	var missing []id.UserID
+	for _, user := range members {
+		if devices, err := mach.CryptoStore.GetDevices(ctx, user); err == nil && len(devices) == 0 {
+			missing = append(missing, user)
+		}
+	}
+	if len(missing) > 0 {
+		if _, err := mach.FetchKeys(ctx, missing, true); err != nil {
+			return TrustEncrypted, err
+		}
+	}
+
+	result := TrustVerified
+	for _, user := range members {
+		userTrusted, _ := mach.IsUserTrusted(ctx, user)
+		devices, err := mach.CryptoStore.GetDevices(ctx, user)
+		if err != nil {
+			return TrustEncrypted, err
+		}
+		for _, dev := range devices {
+			trust, _ := mach.ResolveTrustContext(ctx, dev)
+			if trust >= id.TrustStateCrossSignedVerified {
+				continue
+			}
+			if userTrusted {
+				return TrustUnverified, nil
+			}
+			result = TrustEncrypted
+		}
+		if !userTrusted {
+			result = TrustEncrypted
+		}
+	}
+	return result, nil
+}
+
+// DMPartner returns the other member of a direct chat or a two-person room,
+// or "" for other rooms.
+func (c *Client) DMPartner(roomID string) string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	r, ok := c.rooms[id.RoomID(roomID)]
+	if !ok {
+		return ""
+	}
+	isDirect := c.direct[r.ID]
+	if r.IsDirect != nil {
+		isDirect = *r.IsDirect
+	}
+	if !isDirect && r.MemberSize != 2 {
+		return ""
+	}
+	for _, h := range r.Heroes {
+		if h != c.cli.UserID {
+			return h.String()
+		}
+	}
+	for uid := range r.Members {
+		if uid != c.cli.UserID {
+			return uid.String()
+		}
+	}
+	return ""
+}

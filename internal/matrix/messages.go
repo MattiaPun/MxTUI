@@ -233,7 +233,8 @@ func (c *Client) SetTopic(ctx context.Context, roomID, topic string) error {
 	return err
 }
 
-// CreateDM creates a direct chat with a user and records it in m.direct.
+// CreateDM creates an encrypted direct chat with a user and records it in
+// m.direct. DMs are encrypted by default.
 func (c *Client) CreateDM(ctx context.Context, userID string) (string, error) {
 	uid := id.UserID(userID)
 	if _, _, err := uid.Parse(); err != nil {
@@ -243,6 +244,11 @@ func (c *Client) CreateDM(ctx context.Context, userID string) (string, error) {
 		Preset:   "trusted_private_chat",
 		IsDirect: true,
 		Invite:   []id.UserID{uid},
+		InitialState: []*event.Event{{
+			Type:     event.StateEncryption,
+			StateKey: new(string),
+			Content:  event.Content{Parsed: &event.EncryptionEventContent{Algorithm: id.AlgorithmMegolmV1}},
+		}},
 	})
 	if err != nil {
 		return "", err

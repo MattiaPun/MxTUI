@@ -31,7 +31,8 @@ type roomData struct {
 	Order      int64
 	Timeline   []Message
 	PrevBatch  string
-	Receipts   map[id.UserID]string // m.read receipts: user -> event ID
+	Receipts   map[id.UserID]string        // m.read receipts: user -> event ID
+	UTD        map[id.EventID]*event.Event `json:",omitempty"` // Undecryptable events, retried when their key arrives
 
 	typing  []id.UserID
 	pending []*event.Event // Edits and reactions whose target is not loaded yet
@@ -104,9 +105,19 @@ func (c *Client) applyRoom(roomID id.RoomID, u roomUpdate) {
 		if evt.Timestamp > r.Order {
 			r.Order = evt.Timestamp
 		}
+		var utdErr error
+		if evt.Type == event.EventEncrypted {
+			evt, utdErr = c.decrypt(r, evt)
+		}
+		if utdErr == nil && c.mach != nil && isVerification(evt) {
+			c.verifyEvents = append(c.verifyEvents, evt)
+		}
 		if isRelation(evt) {
 			relations = append(relations, evt)
 		} else if msg, ok := c.convert(r, evt); ok {
+			if utdErr != nil {
+				msg.Body = utdBody(utdErr)
+			}
 			msgs = append(msgs, msg)
 		}
 	}
@@ -356,6 +367,14 @@ func (c *Client) convert(r *roomData, evt *event.Event) (Message, bool) {
 		msg.Kind, msg.Body = KindRedacted, "message deleted"
 		return msg, true
 	}
+	if evt.Mautrix.WasEncrypted {
+		msg.Shield = shieldFor(evt.Mautrix.TrustState)
+		if evt.Mautrix.TrustSource != nil {
+			msg.DeviceID = evt.Mautrix.TrustSource.DeviceID.String()
+		}
+	} else if r.Encrypted && (evt.Type == event.EventMessage || evt.Type == event.EventSticker) {
+		msg.Shield = ShieldUnencrypted
+	}
 
 	switch evt.Type {
 	case event.EventMessage:
@@ -369,6 +388,8 @@ func (c *Client) convert(r *roomData, evt *event.Event) (Message, bool) {
 			msg.Kind = KindNotice
 		case event.MsgEmote:
 			msg.Kind = KindEmote
+		case event.MsgVerificationRequest:
+			msg.Kind, msg.Body = KindState, msg.SenderName+" sent a verification request"
 		case event.MsgImage, event.MsgFile, event.MsgVideo, event.MsgAudio:
 			msg.Kind = KindMedia
 			msg.Body = fmt.Sprintf("[%s] %s", strings.TrimPrefix(string(content.MsgType), "m."), content.Body)
@@ -381,7 +402,7 @@ func (c *Client) convert(r *roomData, evt *event.Event) (Message, bool) {
 	case event.EventSticker:
 		msg.Kind, msg.Body = KindMedia, "[sticker] "+evt.Content.AsMessage().Body
 	case event.EventEncrypted:
-		msg.Kind, msg.Body = KindEncrypted, "encrypted message (E2EE arrives in phase 3)"
+		msg.Kind, msg.Body = KindEncrypted, "Unable to decrypt"
 	case event.StateMember:
 		msg.Kind = KindState
 		msg.Body = memberChange(r, evt)
@@ -584,11 +605,18 @@ func (c *Client) Paginate(ctx context.Context, roomID string) (bool, error) {
 		evt := resp.Chunk[i]
 		evt.RoomID = r.ID
 		parse(evt)
+		var utdErr error
+		if evt.Type == event.EventEncrypted {
+			evt, utdErr = c.decrypt(r, evt)
+		}
 		if isRelation(evt) {
 			relations = append(relations, evt)
 			continue
 		}
 		if msg, ok := c.convert(r, evt); ok {
+			if utdErr != nil {
+				msg.Body = utdBody(utdErr)
+			}
 			older = append(older, msg)
 		}
 	}

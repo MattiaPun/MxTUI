@@ -72,7 +72,10 @@ func (m model) timelineHeader(width int) string {
 
 	var right []string
 	if room := m.openRoomData(); room != nil && room.Encrypted {
-		right = append(right, specialStyle.Render("E2E"))
+		right = append(right, m.trustLabel(room.ID))
+	}
+	if st := m.e2ee.status; st.CrossSigning && !st.Verified {
+		right = append(right, warningStyle.Render("unverified session ("+join(config.AppConfig.Keybinds.Other.VerifySession)+")"))
 	}
 	if m.status != "" {
 		right = append(right, warningStyle.Render(ansi.Truncate(m.status, width/2, "…")))
@@ -222,7 +225,7 @@ func styledBody(msg *matrix.Message, me []string) string {
 	if msg.Edited {
 		body += subtleStyle.Render(" (edited)")
 	}
-	return body
+	return body + shieldMark(msg.Shield)
 }
 
 var userIDRe = regexp.MustCompile(`@[a-zA-Z0-9._=\-/+]+:[a-zA-Z0-9.\-]+[a-zA-Z0-9]`)

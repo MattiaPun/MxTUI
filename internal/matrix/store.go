@@ -12,6 +12,7 @@ import (
 	"github.com/MattiaPun/MxTUI/internal/config"
 	"go.mau.fi/util/dbutil"
 	"maunium.net/go/mautrix/crypto/cryptohelper"
+	"maunium.net/go/mautrix/event"
 	"maunium.net/go/mautrix/id"
 	_ "modernc.org/sqlite" // Pure Go SQLite, keeps the binary static
 )
@@ -122,6 +123,15 @@ func (c *Client) saveState() error {
 		if len(saved.Timeline) > savedTimeline {
 			saved.Timeline = saved.Timeline[len(saved.Timeline)-savedTimeline:]
 			saved.PrevBatch = ""
+		}
+		saved.UTD = nil
+		for _, m := range saved.Timeline {
+			if evt, ok := r.UTD[id.EventID(m.ID)]; ok {
+				if saved.UTD == nil {
+					saved.UTD = make(map[id.EventID]*event.Event)
+				}
+				saved.UTD[evt.ID] = evt
+			}
 		}
 		st.Rooms[roomID] = &saved
 	}
