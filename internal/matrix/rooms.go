@@ -450,6 +450,15 @@ func (r *roomData) computeName(me id.UserID) string {
 			names = append(names, r.displayName(h))
 		}
 	}
+	if len(names) == 0 { // No heroes yet, as in a new DM with only an invite
+		for uid := range r.Members {
+			if uid != me {
+				names = append(names, r.displayName(uid))
+			}
+		}
+		sort.Strings(names)
+		names = names[:min(len(names), 3)]
+	}
 	if len(names) > 0 {
 		return strings.Join(names, ", ")
 	}
