@@ -5,6 +5,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/MattiaPun/MxTUI/internal/config"
 	"github.com/MattiaPun/MxTUI/internal/matrix"
@@ -217,32 +218,54 @@ func (m model) runCommand(name, args string) (*matrix.Draft, tea.Cmd, string) {
 	return nil, nil, "unknown command /" + name
 }
 
-// completion cycles through the candidates for the word at the end of the
-// composer while tab is pressed again and again.
+// completion cycles through the candidates for the word before the cursor
+// while tab is pressed again and again.
 type completion struct {
-	prefix  string
-	options []string
-	idx     int
+	prefix, suffix string // The text around the word
+	options        []string
+	idx            int
 }
 
-// complete replaces the last word with the next candidate.
-// ponytail: completes the word at the end of the text only, not at the cursor.
+// complete replaces the word before the cursor with the next candidate and
+// leaves the cursor after it.
 func (m *model) complete() {
 	if m.completion.options == nil {
 		value := m.composer.Value()
-		start := strings.LastIndexAny(value, " \n") + 1
+		cur := cursorIndex(m.composer)
+		start := strings.LastIndexAny(value[:cur], " \n") + 1
 		var members []matrix.Member
 		if m.client != nil {
 			members = m.client.Members(m.openRoom)
 		}
-		options := completions(value[start:], start == 0, members, m.rooms)
+		options := completions(value[start:cur], start == 0, members, m.rooms)
 		if len(options) == 0 {
 			return
 		}
-		m.completion = completion{prefix: value[:start], options: options, idx: -1}
+		m.completion = completion{prefix: value[:start], suffix: value[cur:], options: options, idx: -1}
 	}
 	m.completion.idx = (m.completion.idx + 1) % len(m.completion.options)
-	m.composer.SetValue(m.completion.prefix + m.completion.options[m.completion.idx] + " ")
+	head := m.completion.prefix + m.completion.options[m.completion.idx]
+	if !strings.HasPrefix(m.completion.suffix, " ") && !strings.HasPrefix(m.completion.suffix, "\n") {
+		head += " "
+	}
+	m.composer.SetValue(head)
+	row, col := m.composer.Line(), utf8.RuneCountInString(head[strings.LastIndex(head, "\n")+1:])
+	m.composer.InsertString(m.completion.suffix)
+	for m.composer.Line() > row {
+		m.composer.CursorUp()
+	}
+	m.composer.SetCursor(col)
+}
+
+// cursorIndex is the byte offset of the cursor in the textarea's value.
+func cursorIndex(ta textarea.Model) int {
+	lines := strings.Split(ta.Value(), "\n")
+	i := 0
+	for _, l := range lines[:ta.Line()] {
+		i += len(l) + 1
+	}
+	li := ta.LineInfo()
+	return i + len(string([]rune(lines[ta.Line()])[:li.StartColumn+li.ColumnOffset]))
 }
 
 // completions lists what a word can complete to: slash commands at the

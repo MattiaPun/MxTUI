@@ -286,6 +286,31 @@ func TestCompletions(t *testing.T) {
 	}
 }
 
+func TestCompleteAtCursor(t *testing.T) {
+	m := roomWithTimeline(t)
+	m, _ = update(t, m, "i")
+	m.composer.SetValue("hi :thumbs\nsee you")
+	m.composer.CursorUp()
+	m.composer.CursorEnd()
+	m, _ = update(t, m, "tab", "tab", "!")
+	if got := m.composer.Value(); got != "hi 👍!\nsee you" {
+		t.Errorf("multiline: %q", got)
+	}
+
+	m.composer.SetValue("säy :thum later")
+	m.composer.SetCursor(9)
+	m, _ = update(t, m, "tab", "!")
+	if got := m.composer.Value(); got != "säy 👎! later" {
+		t.Errorf("mid line: %q", got)
+	}
+
+	m.composer.SetValue("/sh")
+	m, _ = update(t, m, "tab", "x")
+	if got := m.composer.Value(); got != "/shrug x" {
+		t.Errorf("end: %q", got)
+	}
+}
+
 func TestShortcodeToEmoji(t *testing.T) {
 	for in, want := range map[string]string{
 		":+1:": "👍", ":thumbsup:": "👍", " :pineapple: ": "🍍", ":it:": "🇮🇹", ":heart:": "❤️",
