@@ -52,6 +52,10 @@ func TestRoomPopupsFit(t *testing.T) {
 				*m = feed(*m, directoryMsg{rooms: results})
 				m.rs.idx = 20
 			}, []string{"> long", "[up/down] Select", "[esc] Close"}},
+			{"directory of another server", func(m *model) {
+				*m, _ = press(t, *m, "J")
+				m.rs.searched, m.rs.loading = "server:matrix.org rust", false
+			}, []string{"Public rooms on matrix.org", "[esc] Close"}},
 			{"kick", func(m *model) { m.rs.ask(promptKick, "!r", "@"+long) }, []string{"[enter] Confirm", "[esc] Cancel"}},
 			{"report", func(m *model) { m.rs.ask(promptReport, "!r", "$1") }, []string{"Report message", "[enter] Confirm", "[esc] Cancel"}},
 			{"delete reason", func(m *model) { m.rs.ask(promptDelete, "!r", "$1") }, []string{"Delete message", "[enter] Confirm", "[esc] Cancel"}},

@@ -468,7 +468,7 @@ func (m model) roomActionKeys(key string) (tea.Model, tea.Cmd, bool) {
 	case keyMatches(key, kb.JoinRoom):
 		s.open(ropDirectory, s.space)
 		s.input = newInput("> ")
-		s.input.Placeholder = "#room:server, or words to search for"
+		s.input.Placeholder = "words, server:name words, or #room:server"
 		s.results, s.idx, s.searched, s.loading = nil, 0, "", true
 		return m, tea.Batch(s.input.Focus(), directoryCmd(m.client, s.space, "")), true
 	case keyMatches(key, kb.CreateRoom):

@@ -185,6 +185,9 @@ func (m model) searchContent(width int) string {
 	case s.query == "":
 		kb := config.AppConfig.Keybinds.Search
 		note("enter searches, " + join(kb.FilterPrev) + " and " + join(kb.FilterNext) + " change what for")
+		if s.mode == searchDirectory {
+			note("server:matrix.org before the words asks another server")
+		}
 	case s.count() == 0 && s.err == "":
 		note("Nothing found")
 	}

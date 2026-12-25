@@ -123,6 +123,8 @@ With `image_protocol = 'kitty'` pictures show in full quality. The terminal need
 
 Press `/` in the room list, then `ctrl+n` until the title says `< Messages >`, type words and press `enter`. `up` and `down` select a result, `enter` opens it. Servers cannot search encrypted rooms: for those, MxTUI looks through the messages it has loaded.
 
+The directory, here and with `J`, lists the public rooms of your own server. Start with `server:matrix.org` to ask another one, as in `server:matrix.org rust`.
+
 ## Encryption
 
 On first login MxTUI sets up cross-signing and makes a recovery key, which it shows once. Press `c` to copy it and keep it safe. On a new session, the popup offers to verify it with another session or to unlock it with the recovery key or passphrase; both restore old messages from the key backup.

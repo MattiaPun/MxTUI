@@ -1,6 +1,7 @@
 package matrix
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"math"
@@ -10,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/MattiaPun/MxTUI/internal/config"
 	"maunium.net/go/mautrix"
 	"maunium.net/go/mautrix/id"
 )
@@ -172,6 +174,36 @@ func TestRemoteTextIsClean(t *testing.T) {
 	for _, s := range []string{r.Name, r.Topic, msgs[0].SenderName, msgs[0].Body, msgs[0].Reactions[0].Key} {
 		if strings.ContainsAny(s, "\x1b\x07\r\u009b") {
 			t.Errorf("control characters left in %q", s)
+		}
+	}
+}
+
+func TestDirectoryOfOtherServer(t *testing.T) {
+	var asked string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req mautrix.ReqPublicRooms
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		asked = r.URL.Query().Get("server") + "|" + req.Filter.GenericSearchTerm
+		_, _ = w.Write([]byte(`{"chunk":[{"room_id":"!v12","name":"Rust","canonical_alias":"#rust:matrix.org"}]}`))
+	}))
+	defer srv.Close()
+	c, err := New(config.Account{Homeserver: srv.URL, UserID: "@me:example.org", AccessToken: "x"}, func(any) {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct{ query, asked, via string }{
+		{"rust  lang", "|rust lang", ""},
+		{"server:matrix.org rust", "matrix.org|rust", "matrix.org"},
+		{"rust server:matrix.org", "matrix.org|rust", "matrix.org"},
+		{"server:matrix.org", "matrix.org|", "matrix.org"},
+		{"server: rust", "|rust", ""},
+	} {
+		rooms, err := c.Directory(context.Background(), tt.query)
+		if err != nil || len(rooms) != 1 {
+			t.Fatalf("%q: %+v %v", tt.query, rooms, err)
+		}
+		if via := strings.Join(rooms[0].Via, " "); asked != tt.asked || via != tt.via {
+			t.Errorf("%q asked %q, joins via %q", tt.query, asked, via)
 		}
 	}
 }

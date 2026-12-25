@@ -279,10 +279,26 @@ type PublicRoom struct {
 	Via     []string // Servers to join through
 }
 
-// Directory searches the public rooms of our homeserver.
+// ParseDirectoryQuery splits "server:matrix.org words" into the server to ask,
+// empty for our own, and the words to search for.
+func ParseDirectoryQuery(query string) (server, words string) {
+	var rest []string
+	for _, word := range strings.Fields(query) {
+		if name, ok := strings.CutPrefix(word, "server:"); ok {
+			server = name
+		} else {
+			rest = append(rest, word)
+		}
+	}
+	return server, strings.Join(rest, " ")
+}
+
+// Directory searches the public rooms of our homeserver, or of the one that
+// the query names.
 // ponytail: first 50 results only, a narrower search finds the rest.
 func (c *Client) Directory(ctx context.Context, query string) ([]PublicRoom, error) {
-	resp, err := c.cli.PublicRooms(ctx, &mautrix.ReqPublicRooms{Limit: 50, Filter: &mautrix.PublicRoomsFilter{GenericSearchTerm: query}})
+	server, words := ParseDirectoryQuery(query)
+	resp, err := c.cli.PublicRooms(ctx, &mautrix.ReqPublicRooms{Limit: 50, Server: server, Filter: &mautrix.PublicRoomsFilter{GenericSearchTerm: words}})
 	if err != nil {
 		return nil, err
 	}
@@ -290,7 +306,11 @@ func (c *Client) Directory(ctx context.Context, query string) ([]PublicRoom, err
 	defer c.mu.Unlock()
 	var out []PublicRoom
 	for _, info := range resp.Chunk {
-		out = append(out, c.publicRoom(info))
+		room := c.publicRoom(info)
+		if server != "" {
+			room.Via = []string{server}
+		}
+		out = append(out, room)
 	}
 	return out, nil
 }

@@ -163,6 +163,9 @@ func clip(lines []string, n int) []string {
 func (m model) directoryLines(width, rows int) []string {
 	s := m.rs
 	where := "Public rooms on your server"
+	if server, _ := matrix.ParseDirectoryQuery(s.searched); server != "" {
+		where = ansi.Truncate("Public rooms on "+matrix.OneLine(server), width, "…")
+	}
 	if s.room != "" && s.searched == "" {
 		where = "Rooms in this space"
 	}
