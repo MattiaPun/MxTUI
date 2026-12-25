@@ -111,6 +111,7 @@ type Member struct {
 	Membership string // join, invite, knock or ban
 	Power      int    // math.MaxInt for a creator of a version 12 room
 	Verified   bool
+	Ignored    bool
 }
 
 // Shield is the per-message encryption marker.
@@ -135,7 +136,7 @@ const (
 type UpdateMsg struct {
 	Rooms   []Room
 	Changed map[string]bool // Rooms whose timeline changed
-	Gaps    map[string]bool // Rooms that lost their buffer to a sync gap: an open thread must load again
+	Gaps    map[string]bool // Rooms that lost their buffer to a sync gap: history and an open thread must load again
 	Mode    string
 	Err     string
 	Notices []Notice

@@ -16,7 +16,7 @@ import (
 	"github.com/MattiaPun/MxTUI/internal/matrix"
 )
 
-var commands = []string{"/dm", "/html", "/invite", "/join", "/leave", "/me", "/nick", "/plain", "/react", "/shrug", "/topic", "/upload"}
+var commands = []string{"/dm", "/html", "/ignore", "/invite", "/join", "/leave", "/me", "/nick", "/plain", "/react", "/shrug", "/topic", "/unignore", "/upload"}
 
 const shrug = `¯\_(ツ)_/¯`
 
@@ -222,6 +222,16 @@ func (m *model) runCommand(name, args string) (*matrix.Draft, tea.Cmd, string) {
 		return nil, leaveCmd(m.client, room), ""
 	case "invite":
 		return nil, inviteCmd(m.client, room, args), ""
+	case "ignore", "unignore":
+		if args == "" {
+			who := "nobody"
+			if users := m.client.Ignored(); len(users) > 0 {
+				who = strings.Join(users, ", ")
+			}
+			m.status = "you ignore " + who
+			return nil, nil, ""
+		}
+		return nil, ignoreCmd(m.client, args, name == "ignore"), ""
 	case "nick":
 		return nil, nickCmd(m.client, args), ""
 	case "topic":

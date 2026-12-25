@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -375,7 +376,7 @@ func (c *Client) RoomInfo(ctx context.Context, roomID string) (RoomInfo, error) 
 		c.mu.Unlock()
 		return RoomInfo{}, errors.New("not in this room anymore")
 	}
-	pl, encrypted := r.levels(), r.Encrypted
+	pl, encrypted, ignored := r.levels(), r.Encrypted, maps.Clone(c.ignored)
 	c.mu.Unlock()
 
 	me := pl.GetUserLevel(c.cli.UserID)
@@ -387,7 +388,7 @@ func (c *Client) RoomInfo(ctx context.Context, roomID string) (RoomInfo, error) 
 			continue
 		}
 		uid := id.UserID(evt.GetStateKey())
-		m := Member{ID: uid.String(), Name: content.Displayname, Membership: string(content.Membership), Power: pl.GetUserLevel(uid), Avatar: string(content.AvatarURL)}
+		m := Member{ID: uid.String(), Name: content.Displayname, Membership: string(content.Membership), Power: pl.GetUserLevel(uid), Avatar: string(content.AvatarURL), Ignored: ignored[uid]}
 		if m.Name == "" {
 			m.Name = (&roomData{}).displayName(uid)
 		}

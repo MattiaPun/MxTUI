@@ -151,9 +151,13 @@ func (c *Client) show(r *roomData, m Message) Message {
 	}
 	// Sync changes reactions in place while the UI renders the copy
 	if rs := m.Reactions; rs != nil {
-		m.Reactions = make([]Reaction, len(rs))
-		for j, re := range rs {
-			m.Reactions[j] = Reaction{Key: OneLine(re.Key), Events: maps.Clone(re.Events)}
+		m.Reactions = make([]Reaction, 0, len(rs))
+		for _, re := range rs {
+			evts := maps.Clone(re.Events)
+			maps.DeleteFunc(evts, func(_, sender string) bool { return c.ignored[id.UserID(sender)] })
+			if len(evts) > 0 {
+				m.Reactions = append(m.Reactions, Reaction{Key: OneLine(re.Key), Events: evts})
+			}
 		}
 	}
 	return m
@@ -169,10 +173,14 @@ func (c *Client) Timeline(roomID string) []Message {
 	if !ok {
 		return nil
 	}
-	count := make(map[string]int)
+	count, hidden := make(map[string]int), make(map[string]int)
 	newest := make(map[string]*Message)
 	for m := range r.messages() {
 		if m.ThreadRoot == "" || m.Kind == KindRedacted {
+			continue
+		}
+		if c.hides(m) {
+			hidden[m.ThreadRoot]++
 			continue
 		}
 		count[m.ThreadRoot]++
@@ -183,22 +191,28 @@ func (c *Client) Timeline(roomID string) []Message {
 
 	msgs := make([]Message, 0, len(r.Timeline))
 	for _, m := range r.Timeline {
+		if c.hides(&m) {
+			continue
+		}
 		if m.ThreadRoot != "" {
 			last := newest[m.ThreadRoot]
 			if last == nil || last.ID != m.ID || len(msgs) > 0 && msgs[len(msgs)-1].ID == m.ThreadRoot {
 				continue
 			}
 			m.ThreadNote = true
-		} else if last := newest[m.ID]; last != nil {
-			m.ThreadCount = max(m.ThreadCount, count[m.ID])
-			if m.ThreadLast == nil || !last.Time.Before(m.ThreadLast.Time) {
+		} else {
+			m.ThreadCount = max(m.ThreadCount-hidden[m.ID], count[m.ID])
+			if m.ThreadLast != nil && c.hides(m.ThreadLast) {
+				m.ThreadLast = nil
+			}
+			if last := newest[m.ID]; last != nil && (m.ThreadLast == nil || !last.Time.Before(m.ThreadLast.Time)) {
 				m.ThreadLast = last
 			}
 		}
 		msgs = append(msgs, c.show(r, m))
 	}
 	if n := len(msgs); n > 0 {
-		msgs[n-1].SeenBy = r.seenBy(msgs[n-1], c.cli.UserID)
+		msgs[n-1].SeenBy = c.seenBy(r, msgs[n-1])
 	}
 	return msgs
 }
@@ -211,7 +225,7 @@ func (c *Client) Thread(roomID, root string) []Message {
 	if !ok {
 		return nil
 	}
-	msgs := r.thread(root)
+	msgs := slices.DeleteFunc(r.thread(root), func(m Message) bool { return c.hides(&m) })
 	for i := range msgs {
 		msgs[i] = c.show(r, msgs[i])
 		msgs[i].ThreadCount = 0 // No summary inside the thread itself
@@ -270,6 +284,9 @@ func (c *Client) FetchMessage(ctx context.Context, roomID, eventID string) (Mess
 	}
 	if msg := r.find(eventID); msg != nil {
 		defer c.mu.Unlock()
+		if c.hides(msg) {
+			return Message{}, errIgnored
+		}
 		return c.show(r, *msg), nil
 	}
 	c.mu.Unlock()
@@ -290,6 +307,9 @@ func (c *Client) FetchMessage(ctx context.Context, roomID, eventID string) (Mess
 	_, msg, ok := c.receive(r, evt)
 	if !ok {
 		return Message{}, errors.New("this event is not a message")
+	}
+	if c.hides(&msg) {
+		return Message{}, errIgnored
 	}
 	if edit != nil && edit.Sender == evt.Sender && msg.Kind != KindRedacted && msg.Kind != KindEncrypted {
 		edit, _, _ = c.receive(r, edit)

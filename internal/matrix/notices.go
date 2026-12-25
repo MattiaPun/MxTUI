@@ -38,6 +38,9 @@ func (c *Client) judge(r *roomData, evt *event.Event, msg Message) {
 		r.read(evt.Timestamp) // Who writes has read the room
 		return
 	}
+	if c.ignored[evt.Sender] {
+		return
+	}
 	// A verification request has a popup of its own
 	if msg.Kind == KindState || evt.Type != event.EventMessage && evt.Type != event.EventSticker {
 		return
@@ -240,6 +243,9 @@ func (c *Client) SearchMessages(ctx context.Context, query string) ([]Hit, error
 	defer c.mu.Unlock()
 	var hits []Hit
 	add := func(r *roomData, m Message) {
+		if c.hides(&m) {
+			return
+		}
 		hits = append(hits, Hit{RoomID: r.ID.String(), RoomName: OneLine(r.computeName(c.cli.UserID)), Msg: c.show(r, m)})
 	}
 	for _, r := range c.rooms {

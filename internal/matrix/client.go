@@ -44,6 +44,7 @@ type Client struct {
 	encMu       sync.Mutex // Serializes encryption of messages
 	rooms       map[id.RoomID]*roomData
 	direct      map[id.RoomID]bool
+	ignored     map[id.UserID]bool // See ignore.go
 	mode        string
 	notifyLevel map[id.RoomID]string // From m.push_rules, only rooms that differ from the default
 	lastErr     string

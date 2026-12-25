@@ -816,6 +816,9 @@ func (m model) infoKeys(key string) (tea.Model, tea.Cmd) {
 			return m, dmCmd(client, mem.ID)
 		case key == "v" && other:
 			return m, m.verifyUser(mem.ID, room)
+		case key == "g" && other:
+			on := !mem.Ignored
+			return m, memberCmd(ignoreStatus(mem.ID, on), func(ctx context.Context) error { return client.SetIgnored(ctx, mem.ID, on) })
 		case key == "x" && canKick(info.info, mem) && other:
 			return m, m.rs.ask(promptKick, room, mem.ID)
 		case key == "b" && canBan(info.info, mem) && other:

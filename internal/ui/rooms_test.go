@@ -302,3 +302,33 @@ func TestNewRoomWaitsForQuestion(t *testing.T) {
 		t.Error("the question outlives its room")
 	}
 }
+
+func TestIgnoreFromUI(t *testing.T) {
+	m := spaceModel(t)
+	m.rs.info = &infoState{room: "!dev"}
+	m = feed(m, roomInfoMsg{room: "!dev", info: matrix.RoomInfo{Members: []matrix.Member{
+		{ID: "@me:example.org", Name: "me", Membership: "join"},
+		{ID: "@bob:x", Name: "bob", Membership: "join", Ignored: true},
+		{ID: "@eve:x", Name: "eve", Membership: "join"},
+	}}})
+	if _, cmd := press(t, m, "g"); cmd != nil || strings.Contains(ansi.Strip(m.render()), "[g]") {
+		t.Error("offers to ignore ourselves")
+	}
+	m, _ = press(t, m, "j")
+	if view := ansi.Strip(m.render()); !strings.Contains(view, "[g] Unignore") || !strings.Contains(view, "ignored") {
+		t.Errorf("ignored member:\n%s", view)
+	}
+	m, _ = press(t, m, "j")
+	if _, cmd := press(t, m, "g"); cmd == nil || !strings.Contains(ansi.Strip(m.render()), "[g] Ignore") {
+		t.Error("cannot ignore a member")
+	}
+
+	m = roomWithTimeline(t, bobMsg)
+	m, _ = update(t, m, "i", "/ignore", "enter")
+	if m.status != "you ignore nobody" || m.composer.Value() != "" {
+		t.Errorf("status %q, composer %q", m.status, m.composer.Value())
+	}
+	if _, cmd := update(t, m, "/ignore @bob:example.org", "enter"); cmd == nil {
+		t.Error("/ignore does nothing")
+	}
+}

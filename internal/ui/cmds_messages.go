@@ -67,6 +67,17 @@ func inviteCmd(client *matrix.Client, roomID, userID string) tea.Cmd {
 	return action("invited "+userID, func(ctx context.Context) error { return client.Invite(ctx, roomID, userID) })
 }
 
+func ignoreStatus(userID string, on bool) string {
+	if on {
+		return "ignoring " + userID
+	}
+	return "no longer ignoring " + userID
+}
+
+func ignoreCmd(client *matrix.Client, userID string, on bool) tea.Cmd {
+	return action(ignoreStatus(userID, on), func(ctx context.Context) error { return client.SetIgnored(ctx, userID, on) })
+}
+
 func nickCmd(client *matrix.Client, name string) tea.Cmd {
 	return action("display name set to "+name, func(ctx context.Context) error { return client.SetNick(ctx, name) })
 }

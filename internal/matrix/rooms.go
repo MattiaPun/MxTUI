@@ -117,7 +117,7 @@ func (c *Client) applyRoom(roomID id.RoomID, u roomUpdate) {
 	for _, evt := range u.state {
 		c.applyState(r, evt)
 	}
-	if r.Invite && !wasInvite && !u.noNews {
+	if r.Invite && !wasInvite && !u.noNews && !c.ignored[r.Inviter] {
 		c.notice(Notice{RoomID: roomID.String(), RoomName: OneLine(r.computeName(c.cli.UserID)),
 			Msg: Message{Sender: r.Inviter.String(), SenderName: r.displayName(r.Inviter), Body: "invited you"}})
 	}
@@ -628,7 +628,7 @@ func (c *Client) snapshot() []Room {
 	rooms := make([]Room, 0, len(c.rooms))
 	spaces := c.spacesOf()
 	for _, r := range c.rooms {
-		if r.Left {
+		if r.Left || r.Invite && c.ignored[r.Inviter] {
 			continue
 		}
 		rooms = append(rooms, Room{
@@ -643,7 +643,7 @@ func (c *Client) snapshot() []Room {
 			Invite:     r.Invite,
 			Order:      r.Order,
 			MemberSize: r.MemberSize,
-			Typing:     r.typingNames(c.cli.UserID),
+			Typing:     c.typingNames(r),
 
 			Space:       r.Space,
 			Spaces:      spaces[r.ID],

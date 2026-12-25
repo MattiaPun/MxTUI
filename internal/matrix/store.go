@@ -47,6 +47,7 @@ type savedState struct {
 	NextBatch     string `json:"next_batch,omitempty"`      // /sync v2
 
 	Direct map[id.RoomID]bool      `json:"direct"`
+	Ignore map[id.UserID]bool      `json:"ignored,omitempty"`
 	Rooms  map[id.RoomID]*roomData `json:"rooms"`
 	Rules  json.RawMessage         `json:"push_rules,omitempty"`
 }
@@ -106,6 +107,7 @@ func (c *Client) loadState() {
 		c.applyPushRules(st.Rules)
 	}
 	c.slide.pos, c.slide.toDeviceSince, c.nextBatch = st.Pos, st.ToDeviceSince, st.NextBatch
+	c.ignored = st.Ignore
 	if st.Direct != nil {
 		c.direct = st.Direct
 	}
@@ -145,6 +147,7 @@ func (c *Client) saveState() error {
 		ToDeviceSince: c.slide.toDeviceSince,
 		NextBatch:     c.nextBatch,
 		Direct:        c.direct,
+		Ignore:        c.ignored,
 		Rooms:         make(map[id.RoomID]*roomData, len(c.rooms)),
 	}
 	for roomID, r := range c.rooms {

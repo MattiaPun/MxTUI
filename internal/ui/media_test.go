@@ -233,8 +233,12 @@ func TestThreadReloadsAfterGap(t *testing.T) {
 		_, cmd := m.Update(matrix.UpdateMsg{Rooms: m.rooms, Gaps: gaps})
 		return slices.ContainsFunc(results(cmd), func(msg tea.Msg) bool { _, ok := msg.(threadMsg); return ok })
 	}
+	m.atStart["!a"] = true
 	if !reloads(map[string]bool{"!a": true}) {
 		t.Error("the open thread keeps its hole")
+	}
+	if m.atStart["!a"] {
+		t.Error("the history before the gap does not load")
 	}
 	if reloads(map[string]bool{"!b": true}) {
 		t.Error("a gap in another room loads the thread")

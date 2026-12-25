@@ -26,6 +26,9 @@ func (m model) handleSyncUpdate(msg matrix.UpdateMsg) (tea.Model, tea.Cmd) {
 	m.fixRoomsOffset()
 	m.syncMode, m.syncErr = msg.Mode, msg.Err
 
+	for room := range msg.Gaps {
+		delete(m.atStart, room)
+	}
 	if m.openRoom != "" && msg.Changed[m.openRoom] {
 		m.refreshTimeline()
 	}

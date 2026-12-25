@@ -318,6 +318,11 @@ func (m model) infoContent(width, height int) string {
 				keys = append(keys, "[d] Chat")
 			}
 			keys = append(keys, "[v] Verify")
+			if mem.Ignored {
+				keys = append(keys, "[g] Unignore")
+			} else {
+				keys = append(keys, "[g] Ignore")
+			}
 			if canKick(s.info, mem) {
 				keys = append(keys, "[x] Remove")
 			}
@@ -360,6 +365,9 @@ func memberLine(mem matrix.Member, presence string, selected bool, width int) st
 	var right []string
 	if mem.Verified {
 		right = append(right, specialStyle.Render("✓ verified"))
+	}
+	if mem.Ignored {
+		right = append(right, subtleStyle.Render("ignored"))
 	}
 	switch mem.Membership {
 	case "invite":

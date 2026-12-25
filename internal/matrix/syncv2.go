@@ -2,6 +2,7 @@ package matrix
 
 import (
 	"context"
+	"encoding/json"
 	"time"
 
 	"maunium.net/go/mautrix"
@@ -170,11 +171,19 @@ func (c *Client) applyV2(resp *mautrix.RespSync, initial bool) {
 	c.emit()
 }
 
-// applyAccountData reads m.direct and m.push_rules from global account data. Caller holds c.mu.
+// applyAccountData reads m.direct, m.push_rules and m.ignored_user_list from
+// global account data. Caller holds c.mu.
 func (c *Client) applyAccountData(events []*event.Event) {
 	for _, evt := range events {
 		if evt.Type.Type == event.AccountDataPushRules.Type {
 			c.applyPushRules(evt.Content.VeryRaw)
+			continue
+		}
+		if evt.Type.Type == event.AccountDataIgnoredUserList.Type {
+			var list ignoredList
+			if json.Unmarshal(evt.Content.VeryRaw, &list) == nil {
+				c.applyIgnored(list)
+			}
 			continue
 		}
 		if evt.Type.Type != event.AccountDataDirectChats.Type {

@@ -45,11 +45,11 @@ func (c *Client) applyEphemeral(roomID id.RoomID, evt *event.Event) {
 	c.changed[roomID.String()] = true
 }
 
-// typingNames lists the others typing in the room.
-func (r *roomData) typingNames(me id.UserID) []string {
+// typingNames lists the others typing in the room. Caller holds c.mu.
+func (c *Client) typingNames(r *roomData) []string {
 	var names []string
 	for _, uid := range r.typing {
-		if uid != me {
+		if uid != c.cli.UserID && !c.ignored[uid] {
 			names = append(names, r.displayName(uid))
 		}
 	}
@@ -58,11 +58,11 @@ func (r *roomData) typingNames(me id.UserID) []string {
 
 // seenBy lists the others whose read receipt is on msg.
 // ponytail: exact match only; a receipt on a later reaction or edit does
-// not count, because those events are not in the buffer.
-func (r *roomData) seenBy(msg Message, me id.UserID) []string {
+// not count, because those events are not in the buffer. Caller holds c.mu.
+func (c *Client) seenBy(r *roomData, msg Message) []string {
 	var names []string
 	for uid, eventID := range r.Receipts {
-		if eventID == msg.ID && uid != me && uid.String() != msg.Sender {
+		if eventID == msg.ID && uid != c.cli.UserID && uid.String() != msg.Sender && !c.ignored[uid] {
 			names = append(names, r.displayName(uid))
 		}
 	}
