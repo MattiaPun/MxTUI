@@ -2,6 +2,7 @@ package ui
 
 import (
 	"hash/fnv"
+	"slices"
 
 	"github.com/MattiaPun/MxTUI/internal/config"
 	"github.com/charmbracelet/lipgloss"
@@ -36,6 +37,12 @@ var (
 )
 
 func checkColors(colors []string) lipgloss.AdaptiveColor {
+	colors = slices.Clone(colors)
+	for i, c := range colors {
+		if len(c) == 9 && c[0] == '#' {
+			colors[i] = c[:7] // Terminals have no alpha, and lipgloss ignores such a color
+		}
+	}
 	if len(colors) == 0 {
 		return lipgloss.AdaptiveColor{}
 	}

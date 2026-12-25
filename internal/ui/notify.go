@@ -3,6 +3,7 @@ package ui
 import (
 	"os/exec"
 	"runtime"
+	"strings"
 
 	"github.com/MattiaPun/MxTUI/internal/config"
 	tea "github.com/charmbracelet/bubbletea"
@@ -14,8 +15,10 @@ func notifyCmd(title, body string) tea.Cmd {
 	if !config.AppConfig.App.Notifications {
 		return nil
 	}
+	title, body = notOption(title), notOption(body)
 	return func() tea.Msg {
-		cmd := exec.Command("notify-send", "--app-name=MxTUI", title, body)
+		// Notification servers read markup in the body, not in the title
+		cmd := exec.Command("notify-send", "--app-name=MxTUI", title, markupEscaper.Replace(body))
 		if runtime.GOOS == "darwin" {
 			// Text as arguments, never inside the script
 			cmd = exec.Command("osascript",
@@ -26,4 +29,14 @@ func notifyCmd(title, body string) tea.Cmd {
 		_ = cmd.Run()
 		return nil
 	}
+}
+
+var markupEscaper = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;")
+
+// notOption keeps text of others from being read as an option.
+func notOption(s string) string {
+	if strings.HasPrefix(s, "-") {
+		return " " + s
+	}
+	return s
 }
