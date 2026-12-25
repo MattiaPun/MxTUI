@@ -54,6 +54,7 @@ type roomData struct {
 	pending []*event.Event       // Edits and reactions whose target is not loaded yet
 	threads map[string][]Message // Loaded thread messages from before Timeline, by root
 	late    map[id.EventID]bool  // New undecryptable messages, to judge once readable; true may notify
+	sent    map[string]bool      // Own messages the server took, but sync did not bring yet
 }
 
 // roomUpdate is one room's slice of a sync response, from either sync API.
@@ -123,10 +124,12 @@ func (c *Client) applyRoom(roomID id.RoomID, u roomUpdate) {
 	// Messages first, then edits and redactions, which may target this batch
 	var msgs []Message
 	var relations []*event.Event
+	gap := u.limited && r.misses(u.Timeline)
 	news := r.newsFrom(u.Timeline, lastOrder)
 	for i, evt := range u.Timeline {
 		evt.RoomID = roomID
 		r.LastEvent = evt.ID
+		delete(r.sent, evt.ID.String())
 		parse(evt)
 		if evt.StateKey != nil {
 			c.applyState(r, evt)
@@ -163,12 +166,13 @@ func (c *Client) applyRoom(roomID id.RoomID, u roomUpdate) {
 
 	if len(msgs) > 0 || u.limited {
 		c.changed[roomID.String()] = true
-		var replaced bool
-		r.Timeline, replaced = mergeTimeline(r.Timeline, msgs, u.limited)
-		if replaced {
+		if gap {
+			r.Timeline = nil
 			c.gaps[roomID.String()] = true
 		}
-		if replaced || r.PrevBatch == "" {
+		var older bool
+		r.Timeline, older = mergeTimeline(r.Timeline, msgs)
+		if gap || r.PrevBatch == "" || older && u.PrevBatch != "" {
 			r.PrevBatch = u.PrevBatch
 		}
 	}
@@ -197,27 +201,51 @@ func (r *roomData) newsFrom(evts []*event.Event, lastOrder int64) int {
 	return slices.IndexFunc(evts, func(evt *event.Event) bool { return evt.ID == r.LastEvent }) + 1
 }
 
-// mergeTimeline appends new messages. A gap (limited) replaces the buffer,
-// unless the new batch overlaps what we already hold.
-func mergeTimeline(old, msgs []Message, limited bool) ([]Message, bool) {
-	seen := make(map[string]bool, len(old))
-	for _, m := range old {
-		seen[m.ID] = true
+// misses reports whether events are missing between the buffer and a
+// limited batch: none of it is known. Messages we sent ourselves prove
+// nothing, they are in the buffer before sync caught up.
+func (r *roomData) misses(batch []*event.Event) bool {
+	if len(batch) == 0 || r.LastEvent == "" && len(r.Timeline) == 0 {
+		return false
 	}
-	replaced := limited && len(msgs) > 0 && !seen[msgs[0].ID]
-	if replaced {
-		old = nil
-		seen = map[string]bool{}
+	known := map[string]bool{r.LastEvent.String(): true}
+	for _, m := range r.Timeline {
+		known[m.ID] = !r.sent[m.ID]
 	}
+	return !slices.ContainsFunc(batch, func(evt *event.Event) bool { return known[evt.ID.String()] })
+}
+
+// mergeTimeline adds the unknown messages of a batch where they belong:
+// after the message before them in the batch, or before the first known one.
+// older reports that the batch starts before the buffer.
+func mergeTimeline(old, msgs []Message) (merged []Message, older bool) {
+	index := make(map[string]int, len(old))
+	for i, m := range old {
+		index[m.ID] = i
+	}
+	at := len(old) // If nothing in the batch is known, it is newer
 	for _, m := range msgs {
-		if !seen[m.ID] {
-			old = append(old, m)
-			seen[m.ID] = true
+		if i, ok := index[m.ID]; ok {
+			at = i
+			break
 		}
+	}
+	before := make(map[int][]Message) // By the index in old they go before
+	for _, m := range msgs {
+		if i, ok := index[m.ID]; ok {
+			at = max(at, i+1)
+			continue
+		}
+		older = older || at == 0
+		before[at] = append(before[at], m)
 	}
 	// ponytail: no cap, the buffer grows for the session. A cap must also
 	// move prevBatch, or back-pagination skips the trimmed messages.
-	return old, replaced
+	merged = old[:0:0]
+	for i, m := range old {
+		merged = append(append(merged, before[i]...), m)
+	}
+	return append(merged, before[len(old)]...), older
 }
 
 func parse(evt *event.Event) {
@@ -675,7 +703,11 @@ func (c *Client) setMode(mode, errText string) {
 // start of the room is reached.
 func (c *Client) Paginate(ctx context.Context, roomID string) (bool, error) {
 	c.mu.Lock()
-	r := c.room(id.RoomID(roomID))
+	r, ok := c.rooms[id.RoomID(roomID)]
+	if !ok {
+		c.mu.Unlock()
+		return false, nil // Left meanwhile
+	}
 	from := r.PrevBatch
 	c.mu.Unlock()
 
@@ -688,8 +720,14 @@ func (c *Client) Paginate(ctx context.Context, roomID string) (bool, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
+	if r.PrevBatch != from {
+		return true, nil // Sync moved the buffer meanwhile: this page is not next to it
+	}
+	// Members as they were back then: only fills in who is unknown now
 	for _, evt := range resp.State {
-		c.applyState(r, evt)
+		if _, known := r.Members[id.UserID(evt.GetStateKey())]; !known && evt.Type.Type == event.StateMember.Type && id.UserID(evt.GetStateKey()) != c.cli.UserID {
+			c.applyState(r, evt)
+		}
 	}
 
 	var older []Message

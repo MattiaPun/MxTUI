@@ -501,8 +501,10 @@ func (c *Client) uploadAndSend(ctx context.Context, roomID id.RoomID, content *e
 // confirmUpload is confirmEcho for a file: the echo also gets its address.
 func (c *Client) confirmUpload(roomID id.RoomID, txn, eventID string, content *event.MessageEventContent) {
 	c.mu.Lock()
-	if echo := c.room(roomID).find(txn); echo != nil && eventID != "" {
-		fillContent(echo, content)
+	if r, ok := c.rooms[roomID]; ok && eventID != "" {
+		if echo := r.find(txn); echo != nil {
+			fillContent(echo, content)
+		}
 	}
 	c.mu.Unlock()
 	c.confirmEcho(roomID, txn, eventID)

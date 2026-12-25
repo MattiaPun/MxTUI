@@ -1,7 +1,13 @@
 package matrix
 
 import (
+	"context"
 	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
 	"testing"
 
 	"maunium.net/go/mautrix"
@@ -103,20 +109,189 @@ func TestMergeTimeline(t *testing.T) {
 	tests := []struct {
 		name     string
 		old, new []Message
-		limited  bool
 		want     string
-		replaced bool
+		older    bool
 	}{
-		{"append", msgs("a", "b"), msgs("c"), false, "abc", false},
-		{"dedupe", msgs("a", "b"), msgs("b", "c"), false, "abc", false},
-		{"gap replaces", msgs("a", "b"), msgs("x", "y"), true, "xy", true},
-		{"gap overlapping merges", msgs("a", "b"), msgs("b", "c"), true, "abc", false},
+		{"append", msgs("a", "b"), msgs("c"), "abc", false},
+		{"dedupe", msgs("a", "b"), msgs("b", "c"), "abc", false},
+		{"older first", msgs("c"), msgs("a", "b", "c", "d"), "abcd", true},
+		{"fills a hole", msgs("a", "c"), msgs("a", "b", "c"), "abc", false},
+		{"empty", nil, msgs("a", "b"), "ab", true},
 	}
 	for _, tt := range tests {
-		got, replaced := mergeTimeline(tt.old, tt.new, tt.limited)
-		if ids(got) != tt.want || replaced != tt.replaced {
-			t.Errorf("%s: got %q replaced=%v, want %q replaced=%v", tt.name, ids(got), replaced, tt.want, tt.replaced)
+		got, older := mergeTimeline(tt.old, tt.new)
+		if ids(got) != tt.want || older != tt.older {
+			t.Errorf("%s: got %q older=%v, want %q older=%v", tt.name, ids(got), older, tt.want, tt.older)
 		}
+	}
+}
+
+func loaded(c *Client) string {
+	var ids []string
+	for _, m := range c.Timeline(roomID.String()) {
+		ids = append(ids, m.ID)
+	}
+	return strings.Join(ids, " ")
+}
+
+// msgAt is a text message; its number is also its time.
+func msgAt(n int) string {
+	id := fmt.Sprint("$", n)
+	return textEvent(id, "bob", n*1000, id, "")
+}
+
+const reactionAt5 = `{"type":"m.reaction","event_id":"$r","sender":"@bob:example.org","origin_server_ts":5500,"content":{"m.relates_to":{"rel_type":"m.annotation","event_id":"$5","key":"+1"}}}`
+
+// A limited batch with nothing we know is a gap, also when it only brings a
+// reaction. Opening the room then fills it in the right order.
+func TestGapWithOnlyRelation(t *testing.T) {
+	c := testClient(t)
+	c.applyRoom(roomID, roomUpdate{Timeline: events(t, msgAt(1), msgAt(2))})
+	c.applyRoom(roomID, roomUpdate{limited: true, PrevBatch: "gap", Timeline: events(t, reactionAt5)})
+	c.applyRoom(roomID, roomUpdate{Timeline: events(t, msgAt(6))})
+	if got := loaded(c); got != "$6" || c.rooms[roomID].PrevBatch == "" {
+		t.Errorf("after the gap: %s, prev_batch %q", got, c.rooms[roomID].PrevBatch)
+	}
+	c.applyRoom(roomID, roomUpdate{limited: true, PrevBatch: "before2", Timeline: events(t, msgAt(2), msgAt(3), msgAt(4), msgAt(5), reactionAt5, msgAt(6))})
+	if got := loaded(c); got != "$2 $3 $4 $5 $6" || c.rooms[roomID].PrevBatch != "before2" {
+		t.Errorf("opened: %s, prev_batch %q", got, c.rooms[roomID].PrevBatch)
+	}
+	if n := len(c.Timeline(roomID.String())[3].Reactions); n != 1 {
+		t.Errorf("%d reactions, want 1", n)
+	}
+}
+
+// Our own message is in the buffer before sync brings what came before it.
+func TestOwnMessageDoesNotHideGap(t *testing.T) {
+	c := testClient(t)
+	c.applyRoom(roomID, roomUpdate{Timeline: events(t, msgAt(1), msgAt(2))})
+	c.echo(roomID, Message{ID: "txn", Sender: "@me:example.org", Pending: true})
+	c.confirmEcho(roomID, "txn", "$9")
+	c.applyRoom(roomID, roomUpdate{limited: true, PrevBatch: "before9", Timeline: events(t, msgAt(9))})
+	if got := loaded(c); got != "$9" || c.rooms[roomID].PrevBatch != "before9" {
+		t.Errorf("timeline %s, prev_batch %q: 3 to 8 can never load", got, c.rooms[roomID].PrevBatch)
+	}
+}
+
+func pageServer(t *testing.T, c *Client, body string, meanwhile func()) {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		meanwhile()
+		_, _ = w.Write([]byte(body))
+	}))
+	t.Cleanup(srv.Close)
+	c.cli.HomeserverURL, _ = url.Parse(srv.URL)
+}
+
+func TestPaginateDuringGap(t *testing.T) {
+	c := testClient(t)
+	pageServer(t, c, `{"chunk":[`+msgAt(9)+`,`+msgAt(8)+`],"start":"a","end":"before8"}`, func() {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		c.applyRoom(roomID, roomUpdate{limited: true, PrevBatch: "before90", Timeline: events(t, msgAt(90))})
+	})
+	c.applyRoom(roomID, roomUpdate{limited: true, PrevBatch: "before10", Timeline: events(t, msgAt(10))})
+	if more, err := c.Paginate(context.Background(), roomID.String()); err != nil || !more {
+		t.Fatal(more, err)
+	}
+	if got := loaded(c); got != "$90" || c.rooms[roomID].PrevBatch != "before90" {
+		t.Errorf("timeline %s, prev_batch %q: 10 to 89 can never load", got, c.rooms[roomID].PrevBatch)
+	}
+}
+
+// The state of a history page is that of back then.
+func TestPaginateKeepsMembers(t *testing.T) {
+	c := testClient(t)
+	member := func(user, membership, name string) string {
+		return `{"type":"m.room.member","state_key":"@` + user + `:example.org","sender":"@` + user + `:example.org","content":{"membership":"` + membership + `","displayname":"` + name + `"}}`
+	}
+	pageServer(t, c, `{"chunk":[`+msgAt(1)+`],"start":"a","end":"b","state":[`+
+		member("me", "leave", "Me")+`,`+member("bob", "join", "Old Bob")+`,`+member("gone", "join", "Gone")+`]}`, func() {})
+	c.applyRoom(roomID, roomUpdate{PrevBatch: "p", Timeline: events(t, msgAt(5)),
+		state: events(t, member("me", "join", "Me"), member("bob", "join", "Bob"))})
+	if _, err := c.Paginate(context.Background(), roomID.String()); err != nil {
+		t.Fatal(err)
+	}
+	r := c.rooms[roomID]
+	if r.Left {
+		t.Error("a joined room left the list after scrolling up")
+	}
+	if bob, gone := r.displayName("@bob:example.org"), r.displayName("@gone:example.org"); bob != "Bob" || gone != "Gone" {
+		t.Errorf("names %q and %q", bob, gone)
+	}
+}
+
+// A new connection lists the rooms we are still in, and nothing about others.
+func TestRoomLeftElsewhereGoes(t *testing.T) {
+	list := func(count int, rooms ...id.RoomID) *ssResponse {
+		var resp ssResponse
+		if err := json.Unmarshal([]byte(fmt.Sprintf(`{"pos":"1","lists":{"all":{"count":%d}}}`, count)), &resp); err != nil {
+			t.Fatal(err)
+		}
+		resp.Rooms = map[id.RoomID]ssRoom{}
+		for _, r := range rooms {
+			resp.Rooms[r] = ssRoom{Initial: true}
+		}
+		return &resp
+	}
+	for _, tt := range []struct {
+		name  string
+		fresh bool
+		resp  *ssResponse
+		want  int
+	}{
+		{"new connection", true, list(1, "!a"), 1},
+		{"list longer than the window", true, list(500, "!a"), 2},
+		{"rooms missing in the response", true, list(2, "!a"), 2},
+		{"old connection", false, list(1, "!a"), 2},
+	} {
+		c := testClient(t)
+		c.room("!a")
+		c.room("!left")
+		c.slide.request()
+		if tt.fresh {
+			c.slide.seen = map[id.RoomID]bool{}
+		}
+		c.applySliding(tt.resp)
+		if len(c.rooms) != tt.want {
+			t.Errorf("%s: %d rooms, want %d", tt.name, len(c.rooms), tt.want)
+		}
+	}
+
+	c := testClient(t)
+	c.room("!left")
+	resp := &mautrix.RespSync{}
+	resp.Rooms.Join = map[id.RoomID]*mautrix.SyncJoinedRoom{"!a": {}}
+	if c.applyV2(resp, false); len(c.rooms) != 2 {
+		t.Errorf("/sync v2: %d rooms, want 2", len(c.rooms))
+	}
+	if c.applyV2(resp, true); len(c.rooms) != 1 {
+		t.Errorf("initial /sync v2: %d rooms, want 1", len(c.rooms))
+	}
+}
+
+func TestLateSendMakesNoRoom(t *testing.T) {
+	c := testClient(t)
+	c.echo("!gone:x", Message{ID: "txn", Pending: true})
+	c.confirmEcho("!gone:x", "txn", "$1")
+	c.confirmUpload("!gone:x", "txn", "$1", nil)
+	if _, err := c.Paginate(context.Background(), "!gone:x"); err != nil || len(c.rooms) != 0 {
+		t.Errorf("%d rooms (%v), want none", len(c.rooms), err)
+	}
+}
+
+// Reading a message leaves the mentions that came after it.
+func TestMarkReadKeepsNewerMentions(t *testing.T) {
+	c := testClient(t)
+	pageServer(t, c, `{}`, func() {})
+	c.applyRoom(roomID, roomUpdate{Timeline: events(t, msgAt(1), msgAt(9))})
+	r := c.rooms[roomID]
+	r.Mentions, r.MentionAt = 1, 99_000 // The sender's clock is ahead
+	if err := c.MarkRead(context.Background(), roomID.String(), "$1"); err != nil || r.Mentions != 1 {
+		t.Errorf("%d mentions left (%v), want 1", r.Mentions, err)
+	}
+	if err := c.MarkRead(context.Background(), roomID.String(), "$9"); err != nil || r.Mentions != 0 {
+		t.Errorf("%d mentions left (%v), want none", r.Mentions, err)
 	}
 }
 

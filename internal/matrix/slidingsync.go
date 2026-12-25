@@ -44,6 +44,7 @@ type slidingState struct {
 	open       id.RoomID
 	verifyRoom id.RoomID          // Room of a running in-room verification
 	cancel     context.CancelFunc // Aborts the running long poll so new params apply now
+	seen       map[id.RoomID]bool // Rooms on this connection, until all came once; see forget
 
 	crypto        bool   // Olm machine ready: request to-device and e2ee data
 	toDeviceSince string // Kept across connections, unlike pos
@@ -183,6 +184,9 @@ func (c *Client) runSliding(ctx context.Context) error {
 		c.slide.cancel = cancel
 		body := c.slide.request()
 		pos := c.slide.pos
+		if pos == "" {
+			c.slide.seen = make(map[id.RoomID]bool)
+		}
 		c.mu.Unlock()
 
 		resp, err := c.slidingRequest(reqCtx, pos, body, poll)
@@ -306,6 +310,18 @@ func (c *Client) applySliding(resp *ssResponse) []*event.Event {
 		}
 	}
 
+	if c.slide.seen != nil {
+		for roomID := range resp.Rooms {
+			c.slide.seen[roomID] = true
+		}
+		// ponytail: a room left elsewhere stays until the window covers the
+		// whole list, on accounts with more rooms than that after a room search
+		if list, ok := resp.Lists["all"]; ok && c.slide.got >= list.Count-1 && len(c.slide.seen) >= list.Count {
+			c.forget(c.slide.seen)
+			c.slide.seen = nil
+		}
+	}
+
 	if ad := resp.Extensions.AccountData; ad != nil {
 		for roomID, events := range ad.Rooms {
 			c.applyRoomAccountData(roomID, events)
@@ -323,6 +339,18 @@ func (c *Client) applySliding(resp *ssResponse) []*event.Event {
 	c.synced = true
 	c.emit()
 	return stateEvents
+}
+
+// forget drops the saved rooms that a new sync connection does not have: we
+// left them with another client while this one was away, and the server only
+// tells that on the old connection. Caller holds c.mu.
+func (c *Client) forget(seen map[id.RoomID]bool) {
+	for roomID := range c.rooms {
+		if !seen[roomID] {
+			delete(c.rooms, roomID)
+			c.changed[roomID.String()] = true
+		}
+	}
 }
 
 // processCrypto feeds the e2ee and to_device extensions to the Olm machine,

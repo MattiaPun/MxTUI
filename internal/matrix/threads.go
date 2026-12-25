@@ -223,10 +223,15 @@ func (c *Client) NewestEvent(roomID string) string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if r := c.rooms[id.RoomID(roomID)]; r != nil {
-		for _, m := range slices.Backward(r.Timeline) {
-			if !m.Pending {
-				return m.ID
-			}
+		return r.newest()
+	}
+	return ""
+}
+
+func (r *roomData) newest() string {
+	for _, m := range slices.Backward(r.Timeline) {
+		if !m.Pending {
+			return m.ID
 		}
 	}
 	return ""

@@ -23,6 +23,7 @@ func (c *Client) applyEphemeral(roomID id.RoomID, evt *event.Event) {
 		if r.Receipts == nil {
 			r.Receipts = make(map[id.UserID]string)
 		}
+		at := make(map[id.UserID]int64) // The newest of a user counts, in a thread or not
 		for eventID, receipts := range *content {
 			for _, kind := range []event.ReceiptType{event.ReceiptTypeRead, event.ReceiptTypeReadPrivate} {
 				if own, ok := receipts[kind][c.cli.UserID]; ok {
@@ -30,8 +31,9 @@ func (c *Client) applyEphemeral(roomID id.RoomID, evt *event.Event) {
 				}
 			}
 			for uid, rec := range receipts[event.ReceiptTypeRead] {
-				if rec.ThreadID == "" || rec.ThreadID == event.ReadReceiptThreadMain {
-					r.Receipts[uid] = eventID.String()
+				ts := rec.Timestamp.UnixMilli()
+				if old, ok := at[uid]; (rec.ThreadID == "" || rec.ThreadID == event.ReadReceiptThreadMain) && (!ok || ts > old) {
+					r.Receipts[uid], at[uid] = eventID.String(), ts
 				}
 			}
 		}

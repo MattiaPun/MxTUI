@@ -47,12 +47,12 @@ func (c *Client) setupSyncer() {
 		Timeline: &mautrix.FilterPart{Limit: 30, LazyLoadMembers: true},
 		State:    &mautrix.FilterPart{LazyLoadMembers: true},
 	}}
-	syncer.OnSync(func(ctx context.Context, resp *mautrix.RespSync, _ string) bool {
+	syncer.OnSync(func(ctx context.Context, resp *mautrix.RespSync, since string) bool {
 		c.v2Identities = c.snapshotIdentities(ctx, resp.DeviceLists.Changed)
 		for roomID, room := range resp.Rooms.Join {
 			c.fetchSenderDevices(ctx, roomID, room.Timeline.Events)
 		}
-		c.applyV2(resp)
+		c.applyV2(resp, since == "")
 		c.cli.SyncPresence = event.Presence(c.OwnPresence()) // Only the sync goroutine reads it
 		return true
 	})
@@ -120,7 +120,8 @@ func (c *Client) LoadNextBatch(context.Context, id.UserID) (string, error) {
 	return c.nextBatch, nil
 }
 
-func (c *Client) applyV2(resp *mautrix.RespSync) {
+// applyV2 merges a /sync v2 batch. The initial one has every room.
+func (c *Client) applyV2(resp *mautrix.RespSync, initial bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
@@ -152,6 +153,16 @@ func (c *Client) applyV2(resp *mautrix.RespSync) {
 	}
 	for roomID := range resp.Rooms.Leave {
 		delete(c.rooms, roomID)
+	}
+	if initial {
+		seen := make(map[id.RoomID]bool)
+		for roomID := range resp.Rooms.Join {
+			seen[roomID] = true
+		}
+		for roomID := range resp.Rooms.Invite {
+			seen[roomID] = true
+		}
+		c.forget(seen)
 	}
 
 	c.mode, c.lastErr = ModeV2, ""

@@ -156,7 +156,10 @@ func (c *Client) senderOf(roomID id.RoomID, eventID string) id.UserID {
 func (c *Client) echo(roomID id.RoomID, msg Message) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	r := c.room(roomID)
+	r, ok := c.rooms[roomID]
+	if !ok {
+		return // Left meanwhile
+	}
 	r.Timeline = append(r.Timeline, msg)
 	c.changed[roomID.String()] = true
 	c.emit()
@@ -167,7 +170,10 @@ func (c *Client) echo(roomID id.RoomID, msg Message) {
 func (c *Client) confirmEcho(roomID id.RoomID, txn, eventID string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	r := c.room(roomID)
+	r, ok := c.rooms[roomID]
+	if !ok {
+		return // Left meanwhile
+	}
 	echo := r.find(txn)
 	if echo == nil {
 		return
@@ -181,6 +187,10 @@ func (c *Client) confirmEcho(roomID id.RoomID, txn, eventID string) {
 		}
 	} else {
 		echo.ID, echo.Pending = eventID, false
+		if r.sent == nil {
+			r.sent = make(map[string]bool)
+		}
+		r.sent[eventID] = true
 		r.countReply(*echo)
 		c.retryPending(r) // A fast reaction may have arrived first
 	}
@@ -235,10 +245,17 @@ func (c *Client) MarkRead(ctx context.Context, roomID, eventID string) error {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if r := c.rooms[id.RoomID(roomID)]; r != nil && r.Mentions > 0 {
-		r.Mentions = 0
-		c.emit()
+	r := c.rooms[id.RoomID(roomID)]
+	if r == nil {
+		return nil
 	}
+	if msg := r.find(eventID); msg != nil {
+		r.read(msg.Time.UnixMilli())
+	}
+	if eventID == r.newest() { // Whatever the clocks of the senders say
+		r.Mentions = 0
+	}
+	c.emit()
 	return nil
 }
 
