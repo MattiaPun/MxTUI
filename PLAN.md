@@ -261,7 +261,8 @@ Keeps SubTUI's layout: `main.go` at the root, everything else in `internal/`, on
         ├── view_verify.go       # verification popups: request, SAS emoji, QR, recovery key, result
         ├── view_roominfo.go     # full-screen room info / members
         ├── view_login.go        # login screen
-        ├── help_overlay.go      # overlay wrappers (HelpModel, ContentModel, BackgroundWrapper)
+        ├── help_overlay.go      # help popup, generated from the keybinds
+        ├── modal.go             # popup frame and overlay shared by every popup
         ├── composer.go          # textarea, slash commands, tab completion
         └── *_test.go
 ```
@@ -271,7 +272,7 @@ Keeps SubTUI's layout: `main.go` at the root, everything else in `internal/`, on
 - `keyMatches(key, config.AppConfig.Keybinds.X.Y)` for every binding. No hardcoded keys except `ctrl+c`.
 - Every network call is a `func() tea.Msg` in `cmds_matrix.go` that returns `xxxResultMsg` or `errMsg`.
 - Background producers (sync loop) call `p.Send(...)` from a goroutine, like the MPRIS and Discord integrations.
-- Overlays use `overlay.New(fg, BackgroundWrapper{...}, overlay.Center, overlay.Center, 0, 0)`.
+- Popups are drawn with `m.popup(...)` and put over the dimmed view with `m.overlay(...)`, both in `modal.go`.
 
 **One deliberate change**: SubTUI's `update_keys.go` (2,171 lines) and `view.go` (1,746 lines) grew large. Split by feature from day one (`view_timeline.go`, `view_popups.go`, `composer.go`). Same package, same model, only smaller files.
 
