@@ -1,6 +1,7 @@
 package matrix
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -9,6 +10,7 @@ import (
 	"time"
 
 	"maunium.net/go/mautrix/event"
+	"maunium.net/go/mautrix/id"
 )
 
 // Polls (MSC3381). Clients use the unstable event names.
@@ -101,6 +103,21 @@ func (m *Message) setPoll(start event.PollStart) {
 		poll.Votes, poll.Ended, poll.EndedAt = m.Poll.Votes, m.Poll.Ended, m.Poll.EndedAt
 	}
 	m.Kind, m.Poll = KindPoll, &poll
+}
+
+// Vote answers a poll, in place of an earlier vote. No answers takes the
+// vote back. Sync brings the result.
+func (c *Client) Vote(ctx context.Context, roomID, pollID string, answers []string) error {
+	rid := id.RoomID(roomID)
+	req, err := c.sendRequest(rid, c.NewTxn())
+	if err != nil {
+		return err
+	}
+	_, err = c.cli.SendMessageEvent(ctx, rid, event.EventUnstablePollResponse, &event.PollResponseEventContent{
+		RelatesTo: event.RelatesTo{Type: event.RelReference, EventID: id.EventID(pollID)},
+		Response:  event.PollResponse{Answers: append([]string{}, answers...)}, // Never null
+	}, req)
+	return err
 }
 
 // isPollRelation reports votes, and the end or an edit of a poll.

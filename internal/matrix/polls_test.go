@@ -4,10 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/MattiaPun/MxTUI/internal/config"
 	"maunium.net/go/mautrix/crypto"
 	"maunium.net/go/mautrix/crypto/olm"
 	"maunium.net/go/mautrix/event"
@@ -218,6 +222,42 @@ func megolmEvent(t *testing.T, sess olm.OutboundGroupSession, raw string) *event
 	}
 	return events(t, string(data))[0]
 }
+
+func TestVote(t *testing.T) {
+	var path, body string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		data, _ := io.ReadAll(r.Body)
+		path, body = r.URL.Path, string(data)
+		_, _ = w.Write([]byte(`{"event_id":"$v"}`))
+	}))
+	defer srv.Close()
+	c, err := New(config.Account{Homeserver: srv.URL, UserID: "@me:example.org", AccessToken: "x"}, func(any) {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.applyRoom(roomID, roomUpdate{Timeline: events(t, pollEvent("$p", "bob", 1000, "disclosed", 1, ""))})
+	for _, answers := range [][]string{{"b"}, nil} {
+		if err := c.Vote(context.Background(), roomID.String(), "$p", answers); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(path, "/send/org.matrix.msc3381.poll.response/") {
+			t.Errorf("path %s", path)
+		}
+		sent := events(t, fmt.Sprintf(`{"type":"org.matrix.msc3381.poll.response","event_id":"$v","sender":"@me:example.org","origin_server_ts":2000,"content":%s}`, body))
+		c.applyRoom(roomID, roomUpdate{Timeline: sent})
+		if got := c.Timeline(roomID.String())[0].Poll.Picks("@me:example.org"); !slices.Equal(got, answers) || strings.Contains(body, "null") {
+			t.Errorf("voted %v, got %v from %s", answers, got, body)
+		}
+	}
+
+	// Never in clear text into an encrypted room
+	path = ""
+	c.rooms[roomID].Encrypted = true
+	if err := c.Vote(context.Background(), roomID.String(), "$p", []string{"a"}); err == nil || path != "" {
+		t.Errorf("sent to %q, %v", path, err)
+	}
+}
+
 func TestIgnoredVotesDoNotCount(t *testing.T) {
 	c := testClient(t)
 	c.applyRoom(roomID, roomUpdate{Timeline: events(t, pollEvent("$p", "carol", 1000, "disclosed", 1, ""),

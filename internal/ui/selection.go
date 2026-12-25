@@ -184,6 +184,10 @@ func (m model) messageKeys(key string) (tea.Model, tea.Cmd, bool) {
 		m.status = "no file in this message"
 		return m, nil, true
 	}
+	if msg != nil && selectKey && msg.Poll != nil && !msg.ThreadNote {
+		m.openPoll(msg)
+		return m, nil, true
+	}
 	if msg != nil && selectKey && format.HasSpoiler(msg.HTML) {
 		m.revealed[msg.ID] = !m.revealed[msg.ID]
 		return m, nil, true

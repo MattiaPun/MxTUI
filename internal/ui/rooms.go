@@ -24,6 +24,7 @@ const (
 	ropCreate    // Create a room or space
 	ropPrompt    // One line of text, see the prompt consts
 	ropNotify    // Notification level of a room
+	ropPoll      // Vote in a poll, see polls.go
 	ropJoin      // Confirm joining a room that is not in the list, see askJoin
 	ropLinks     // Pick a link of a message, see links.go
 )
@@ -64,7 +65,10 @@ type roomState struct {
 	prompt int
 	input  textinput.Model
 
-	links    []string
+	links  []string        // For ropLinks
+	poll   *matrix.Message // For ropPoll, as it was when the popup opened
+	picked []string        // Answer IDs
+
 	results  []matrix.PublicRoom
 	idx      int
 	searched string // Query the results belong to
@@ -612,6 +616,9 @@ func (m model) popupKeys(msg tea.Msg) (model, tea.Cmd) {
 
 	case ropLinks:
 		return m, m.linkKeys(key)
+
+	case ropPoll:
+		return m, m.pollKeys(key)
 
 	case ropPrompt:
 		if key == "enter" {

@@ -16,7 +16,7 @@ func pollMsg(maxPicks int) matrix.Message {
 
 func TestPollShows(t *testing.T) {
 	m := roomWithTimeline(t, pollMsg(1))
-	shows(t, "poll", m, "[poll] Lunch?", "• Pizza", " 1 · 33%", "✓ Soup", " 2 · 66%", "3 votes")
+	shows(t, "poll", m, "[poll] Lunch?", "• Pizza", " 1 · 33%", "✓ Soup", " 2 · 66%", "3 votes · enter to vote")
 
 	// The rendered lines are cached: a new vote must still show
 	next := pollMsg(1)
@@ -28,7 +28,7 @@ func TestPollShows(t *testing.T) {
 	next = pollMsg(1)
 	next.Poll.Disclosed = false
 	m.timeline = []matrix.Message{next}
-	shows(t, "undisclosed", m, "✓ Soup", "votes show when the poll ends")
+	shows(t, "undisclosed", m, "✓ Soup", "votes show when the poll ends · enter to vote")
 	if view := ansi.Strip(m.render()); strings.Contains(view, "%") {
 		t.Error("shows the votes before the end")
 	}
@@ -46,6 +46,60 @@ func TestPollFits(t *testing.T) {
 		msg.Poll.Answers = append(msg.Poll.Answers, matrix.PollAnswer{ID: string(rune('c' + i)), Text: long})
 	}
 	for _, size := range fitSizes {
-		fills(t, "poll", resize(roomWithTimeline(t, msg), size[0], size[1]))
+		msg.Poll.Max = 1
+		m := resize(roomWithTimeline(t, msg), size[0], size[1])
+		fills(t, "poll", m)
+		m, _ = update(t, m, "enter")
+		shows(t, "vote", m, "Vote", "[enter] Vote", "[esc] Cancel", "> ✓ Soup")
+		m.rs.poll.Poll.Max = 2
+		m, _ = update(t, m, "G", "j", "j", "j", "j", "j", "j", "j", "j", "j", "j", "j", "j")
+		m.rs.err = "failed " + long
+		shows(t, "vote error", m, "[space] Pick", "[enter] Vote", "> [ ] long", "failed long")
+	}
+}
+
+func TestVote(t *testing.T) {
+	m := roomWithTimeline(t, pollMsg(1))
+	m, _ = update(t, m, "enter")
+	if m.rs.popup != ropPoll || m.rs.idx != 1 {
+		t.Fatalf("popup %d on %d, want our vote selected", m.rs.popup, m.rs.idx)
+	}
+	m, cmd := update(t, m, "k", "enter")
+	if cmd == nil || !m.rs.busy {
+		t.Error("enter does not vote")
+	}
+	if m = feed(m, roomResultMsg{from: m.rs.opened, status: "voted"}); m.rs.popup != ropNone || m.status != "voted" {
+		t.Errorf("popup %d status %q", m.rs.popup, m.status)
+	}
+
+	// Two of three
+	msg := pollMsg(2)
+	msg.Poll.Answers = append(msg.Poll.Answers, matrix.PollAnswer{ID: "c", Text: "Salad"})
+	m.timeline = []matrix.Message{msg}
+	m, _ = update(t, m, "enter", "k", " ")
+	if got := strings.Join(m.rs.picked, " "); got != "b a" {
+		t.Errorf("picked %q", got)
+	}
+	m, _ = update(t, m, "j", "j", " ")
+	if len(m.rs.picked) != 2 || m.rs.err == "" {
+		t.Errorf("picked %v of two at most", m.rs.picked)
+	}
+	m, _ = update(t, m, "k", " ", "k", " ")
+	if len(m.rs.picked) != 0 {
+		t.Errorf("picked %v", m.rs.picked)
+	}
+	if _, cmd = update(t, m, "enter"); cmd == nil {
+		t.Error("cannot take the vote back")
+	}
+	delete(m.rs.poll.Poll.Votes, "@me:example.org")
+	if m, cmd = update(t, m, "enter"); cmd != nil || m.rs.err == "" {
+		t.Error("sends an empty first vote")
+	}
+
+	m, _ = update(t, m, "esc")
+	msg.Poll.Ended, msg.ThreadCount = true, 1
+	m.timeline = []matrix.Message{msg}
+	if m, _ = update(t, m, "enter"); m.rs.popup != ropNone || m.status == "" || m.threadRoot != "" {
+		t.Errorf("ended: popup %d status %q thread %q", m.rs.popup, m.status, m.threadRoot)
 	}
 }

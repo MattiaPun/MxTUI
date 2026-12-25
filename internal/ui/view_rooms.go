@@ -123,6 +123,14 @@ func (m model) roomPopup() string {
 		title = "Open a link"
 		hints = []string{"[up/down] Select", "[enter] Open", "[esc] Cancel"}
 
+	case ropPoll:
+		title = "Vote"
+		hints = []string{"[up/down] Select", "[enter] Vote", "[esc] Cancel"}
+		if s.poll.Poll.Max > 1 {
+			title = fmt.Sprintf("Vote for up to %d answers", s.poll.Poll.Max)
+			hints = append([]string{"[space] Pick"}, hints...)
+		}
+
 	case ropPrompt:
 		title = map[int]string{
 			promptDM: "New direct chat", promptInvite: "Invite to " + name,
@@ -151,6 +159,12 @@ func (m model) roomPopup() string {
 	}
 	if s.popup == ropLinks { // Lines around them: title, and a blank on each side
 		body = s.linkLines(width, max(m.popupHeight()-3-len(failed)-len(flow(hints, width)), 1))
+	}
+	if s.popup == ropPoll {
+		question := clip(wrap(s.poll.Poll.Question, width), pollQuestion)
+		// Lines around the answers: title, three blanks, the question and the hints
+		rows := m.popupHeight() - 4 - len(question) - len(failed) - len(flow(hints, width))
+		body = append(append(question, ""), m.pollRows(width, max(rows, 1))...)
 	}
 	return m.popup(popupText, boldStyle.Render(title), append(body, failed...), hints...)
 }

@@ -17,7 +17,7 @@ A lightweight, keyboard-first [Matrix](https://matrix.org) client for the termin
 - Threads in a panel beside the room (or in its place on narrow terminals), with a summary on the first message.
 - Pictures and avatars right in the timeline, drawn with colored half blocks in any terminal, or in full quality with the kitty graphics protocol. Send, save and open files, also in encrypted rooms.
 - Formatted messages: code blocks, quotes, lists, links and spoilers. Links open in the browser, links to rooms and messages in MxTUI.
-- Polls with their votes. When the poll hides them, they show after its end.
+- Polls: see the votes and vote. When the poll hides them, they show after its end.
 - Desktop notifications and terminal bell that follow your push rules, with a level per room. Presence of your direct chats.
 - Search for messages, people and public rooms.
 - Composer with Markdown, slash commands, tab completion and typing notifications. Reply, edit, react and delete from the keyboard.
@@ -58,7 +58,7 @@ Only one instance can run at a time, because two processes sharing one encryptio
 | `gg` / `G` | Top / bottom |
 | `ctrl+u` / `ctrl+d` | Half page up / down |
 | `pgup` / `pgdown` | Page up / down |
-| `enter` | Open a room. In the timeline: show or hide a spoiler, or open a file or thread |
+| `enter` | Open a room. In the timeline: show or hide a spoiler, vote in a poll, or open a file or thread |
 | `/` | Filter the room list (`enter` keeps the filter, `esc` clears it) |
 | `ctrl+n` / `ctrl+b` | While filtering: search messages, people or the room directory instead |
 | `ctrl+a` / `ctrl+h` | Next unread room / next room that mentions you |
