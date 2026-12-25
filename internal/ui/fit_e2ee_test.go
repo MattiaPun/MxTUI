@@ -53,7 +53,7 @@ func TestE2EEPopupsFit(t *testing.T) {
 		setup func(*e2eeState)
 		want  []string
 	}{
-		{"security", popup(popupSecurity), []string{"[n] New recovery key", "[esc] Skip"}},
+		{"security", popup(popupSecurity), []string{"[n] New recovery key", "[e] Export", "[i] Import", "[esc] Skip"}},
 		{"starting", popup(popupSecurity, func(s *e2eeState) { s.status = matrix.SecurityMsg{} }), []string{"[esc] Close"}},
 		{"recovery", popup(popupRecovery), []string{"Prompt:", "[enter] OK", "[esc] Cancel"}},
 		{"setup", popup(popupPassword), []string{"Prompt:", "[esc] Cancel"}},
@@ -64,6 +64,11 @@ func TestE2EEPopupsFit(t *testing.T) {
 		{"no devices", popup(popupDevices, func(s *e2eeState) { s.devices = nil }), []string{"Could not load", "[esc] Close"}},
 		{"rename", popup(popupRename), []string{"Prompt:", "[esc] Cancel"}},
 		{"who", popup(popupVerifyWho), []string{"Prompt:", "[esc] Cancel"}},
+		{"key file", popup(popupKeyFile), []string{"Import room keys", "Prompt:", "[tab] Complete", "[esc] Cancel"}},
+		{"new key file", popup(popupKeyFile, func(s *e2eeState) { s.export = true }), []string{"Export room keys", "Prompt:", "[enter] Next", "[esc] Cancel"}},
+		{"key file passphrase", popup(popupKeyPass), []string{"Prompt:", "[enter] OK", "[esc] Cancel"}},
+		{"new passphrase", popup(popupKeyPass, func(s *e2eeState) { s.export = true }), []string{"Prompt:", "[enter] Next", "[esc] Cancel"}},
+		{"passphrase again", popup(popupKeyAgain, func(s *e2eeState) { s.export = true }), []string{"Prompt:", "again", "[enter] OK", "[esc] Cancel"}},
 		{"approve", popup(popupApprove), []string{"[enter] Done", "[c] Copy link", "[esc] Cancel"}},
 		{"reset", popup(popupReset), []string{"[y] Reset", "[n] Cancel"}},
 		{"busy", popup(popupReset, func(s *e2eeState) { s.busy = true }), []string{"Working..."}},

@@ -144,6 +144,10 @@ Nothing about encryption opens by itself, so a key meant for a room cannot answe
 | `u` | Verify another user (in the open direct chat, or by user ID; also `v` in the member list) |
 | `d` | Sessions: `j`/`k` select, then `r` rename, `v` verify with the selected session only, `x` sign out |
 | `n` | Reset: new cross-signing keys, recovery key and key backup |
+| `e` | Export the room keys to a new file, encrypted with a passphrase you choose |
+| `i` | Import room keys from a file that MxTUI or another Matrix client exported |
+
+The key file opens every encrypted message this session can read, so pick a strong passphrase and keep the file safe. An import unlocks the messages at once and adds the keys to the key backup.
 
 Accounts that log in with OAuth (Matrix Authentication Service, as on matrix.org) approve a reset in the browser: MxTUI opens the approval page (`c` copies the link), and `enter` continues once you approved. Signing out another session opens its page on the server's account page the same way.
 

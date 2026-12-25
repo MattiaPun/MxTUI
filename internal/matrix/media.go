@@ -231,9 +231,8 @@ func decodeImage(data []byte) (image.Image, error) {
 // one at a time.
 var decodeMu sync.Mutex
 
-// SaveMedia downloads an attachment into the download folder and returns its
-// path. It never replaces a file.
-func (c *Client) SaveMedia(ctx context.Context, m *Media) (string, error) {
+// DownloadDir returns the folder for downloads and makes it if it is missing.
+func DownloadDir() (string, error) {
 	dir := config.ExpandHome(config.AppConfig.App.DownloadDir)
 	if dir == "" {
 		home, err := os.UserHomeDir()
@@ -242,7 +241,14 @@ func (c *Client) SaveMedia(ctx context.Context, m *Media) (string, error) {
 		}
 		dir = filepath.Join(home, "Downloads")
 	}
-	if err := os.MkdirAll(dir, 0755); err != nil {
+	return dir, os.MkdirAll(dir, 0755)
+}
+
+// SaveMedia downloads an attachment into the download folder and returns its
+// path. It never replaces a file.
+func (c *Client) SaveMedia(ctx context.Context, m *Media) (string, error) {
+	dir, err := DownloadDir()
+	if err != nil {
 		return "", err
 	}
 	tmp, err := c.downloadTo(ctx, m, dir)

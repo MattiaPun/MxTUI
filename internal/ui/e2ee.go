@@ -3,8 +3,12 @@ package ui
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
+	"os"
+	"path/filepath"
 	"strings"
+	"time"
 
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
@@ -31,7 +35,13 @@ const (
 	popupWarnings  // A verified user's keys changed
 	popupReset     // Confirm a new recovery key
 	popupApprove   // An OAuth account approves a reset or sign-out in the browser
+	popupKeyFile   // Room key file to write or read
+	popupKeyPass   // Its passphrase
+	popupKeyAgain  // The passphrase of a new file once more
 )
+
+// A room key file can hold very many keys.
+const keyFileTimeout = 10 * time.Minute
 
 // What a password prompt is for.
 const (
@@ -55,6 +65,9 @@ type e2eeState struct {
 	key      string // Recovery key to show
 	url      string // Page to approve on
 	copied   string // Copy result
+	export   bool   // Write the room key file, not read it
+	path     string // The room key file
+	pass     string // First entry of its passphrase; open forgets it
 	devices  []matrix.Device
 	devIdx   int
 	warnings []string
@@ -78,6 +91,7 @@ type verifyState struct {
 type e2eeResultMsg struct {
 	action  string
 	err     error
+	status  string // Good news for the status line
 	devices []matrix.Device
 	verify  *verifyState // The verification it belongs to
 	txnID   string
@@ -89,7 +103,7 @@ type roomTrustMsg struct {
 }
 
 func (s *e2eeState) open(popup int, prompt, value string, hidden bool) tea.Cmd {
-	s.popup, s.err, s.busy = popup, "", false
+	s.popup, s.err, s.busy, s.pass = popup, "", false, ""
 	if prompt == "" {
 		return nil
 	}
@@ -332,6 +346,11 @@ func (m *model) handleE2EEResult(msg e2eeResultMsg) tea.Cmd {
 			s.open(popupNone, "", "", false)
 		}
 		return roomTrustCmd(m.client, m.openRoom)
+	case "export", "import":
+		if s.popup == popupKeyPass || s.popup == popupKeyAgain { // Else the user went on
+			s.open(popupNone, "", "", false)
+		}
+		m.status = msg.status
 	case "rename", "signout":
 		s.open(popupDevices, "", "", false)
 		return devicesCmd(m.client)
@@ -486,7 +505,7 @@ func (m model) e2eeKeys(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 
-	case popupRecovery, popupPassword, popupRename, popupVerifyWho:
+	case popupRecovery, popupPassword, popupRename, popupVerifyWho, popupKeyFile, popupKeyPass, popupKeyAgain:
 		if back {
 			next := popupNone
 			if s.popup == popupRename {
@@ -497,6 +516,11 @@ func (m model) e2eeKeys(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if key == "enter" {
 			return m, m.submitInput(strings.TrimSpace(s.input.Value()))
+		}
+		if key == "tab" && s.popup == popupKeyFile {
+			s.input.SetValue(completePath(s.input.Value()))
+			s.input.CursorEnd()
+			return m, nil
 		}
 		var cmd tea.Cmd
 		s.input, cmd = s.input.Update(msg)
@@ -523,6 +547,21 @@ func (m *model) securityKeys(key string, back bool) tea.Cmd {
 		return devicesCmd(client)
 	case key == "n":
 		s.open(popupReset, "", "", false)
+	case key == "e":
+		s.export = true
+		var path string
+		dir, err := matrix.DownloadDir()
+		if err == nil {
+			path = filepath.Join(dir, "matrix-keys-"+time.Now().Format("20060102-150405")+".txt")
+		}
+		return s.open(popupKeyFile, "File: ", path, false)
+	case key == "i":
+		s.export = false
+		dir, err := matrix.DownloadDir()
+		if err == nil {
+			dir += string(filepath.Separator)
+		}
+		return s.open(popupKeyFile, "File: ", dir, false)
 	}
 	return nil
 }
@@ -601,8 +640,68 @@ func (m *model) submitInput(value string) tea.Cmd {
 			return nil
 		}
 		return m.verifyUser(value, m.openRoom)
+	case popupKeyFile:
+		if value == "" {
+			return nil
+		}
+		path := cleanPath(value)
+		info, err := os.Stat(path)
+		switch {
+		case s.export && err == nil:
+			s.err = "This file exists already: pick another name"
+			return nil
+		case s.export: // Writing it tells what else is wrong
+		case err != nil:
+			s.err = err.Error()
+			return nil
+		case !info.Mode().IsRegular():
+			s.err = "Not a file: " + path
+			return nil
+		}
+		s.path = path
+		return s.open(popupKeyPass, "Passphrase: ", "", true)
+	case popupKeyPass:
+		pass := s.input.Value()
+		if pass == "" {
+			s.err = "Enter a passphrase"
+			return nil
+		}
+		if s.export {
+			cmd := s.open(popupKeyAgain, "Again: ", "", true)
+			s.pass = pass
+			return cmd
+		}
+		s.busy, s.err = true, ""
+		return importKeysCmd(client, s.path, pass)
+	case popupKeyAgain:
+		pass := s.input.Value()
+		if pass != s.pass {
+			cmd := s.open(popupKeyPass, "Passphrase: ", "", true)
+			s.err = "The passphrases differ, enter them again"
+			return cmd
+		}
+		s.busy, s.err = true, ""
+		return exportKeysCmd(client, s.path, pass)
 	}
 	return nil
+}
+
+func exportKeysCmd(client *matrix.Client, path, pass string) tea.Cmd {
+	return func() tea.Msg {
+		ctx, cancel := context.WithTimeout(context.Background(), keyFileTimeout)
+		defer cancel()
+		count, err := client.ExportKeys(ctx, path, pass)
+		return e2eeResultMsg{action: "export", err: err, status: "Exported " + plural(count, "room key") + " to " + path}
+	}
+}
+
+func importKeysCmd(client *matrix.Client, path, pass string) tea.Cmd {
+	return func() tea.Msg {
+		ctx, cancel := context.WithTimeout(context.Background(), keyFileTimeout)
+		defer cancel()
+		count, total, err := client.ImportKeys(ctx, path, pass)
+		return e2eeResultMsg{action: "import", err: err, status: fmt.Sprintf("Imported %d of %s", count, plural(total, "room key"))}
+	}
 }
 
 // verifyUser asks another user to verify, in roomID if it is a chat with them.

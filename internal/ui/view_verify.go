@@ -73,6 +73,26 @@ func (m model) e2eePopup() string {
 		title = "Verify a user"
 		body = []string{"Compare emoji with them, in person or on a call.", "", s.input.View()}
 
+	case popupKeyFile, popupKeyPass, popupKeyAgain:
+		title = "Import room keys"
+		what := "Read the message keys that this or another Matrix client saved in a file."
+		if s.export {
+			title = "Export room keys"
+			what = "Save the keys of your encrypted messages in a new file, for another Matrix client or as a copy."
+		}
+		switch {
+		case s.popup == popupKeyFile:
+			hints = []string{"[enter] Next", "[tab] Complete", "[esc] Cancel"}
+		case s.popup == popupKeyAgain:
+			what = "Enter the passphrase again."
+		case s.export:
+			what = "Choose a passphrase. Whoever has it and the file can read your messages."
+			hints[0] = "[enter] Next"
+		default:
+			what = "Enter the passphrase of the file."
+		}
+		body = []string{what, "", s.input.View()}
+
 	case popupApprove:
 		title = "Approve in the browser"
 		what := "Your server wants you to approve the reset in the browser."
@@ -161,9 +181,9 @@ func (m model) securityPopup() string {
 	body = append(body, "",
 		"[v] Verify with another session",
 		"[r] Enter recovery key or passphrase",
-		"[u] Verify a user",
-		"[d] Sessions",
+		"[u] Verify a user  [d] Sessions", // Two in a row: with an error it just fits 24 lines
 		"[n] New recovery key (reset)",
+		"[e] Export room keys  [i] Import",
 	)
 	if !st.Verified {
 		return m.popup(popupText, title, body, "[esc] Skip")

@@ -2,9 +2,12 @@ package ui
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
+	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/MattiaPun/MxTUI/internal/config"
@@ -378,5 +381,69 @@ func TestOAuthSignOutOnAccountPage(t *testing.T) {
 	m, cmd = press(t, m, "enter")
 	if m.e2ee.popup != popupDevices || cmd == nil {
 		t.Error("enter should reload the session list")
+	}
+}
+
+func TestRoomKeyFilePrompts(t *testing.T) {
+	m := testModel(t)
+	dir := t.TempDir()
+	config.AppConfig.App.DownloadDir = dir
+	t.Cleanup(func() { config.AppConfig.App.DownloadDir = "" })
+	old := filepath.Join(dir, "old keys.txt")
+	if err := os.WriteFile(old, []byte("x"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	m, _ = sendMsg(t, m, matrix.SecurityMsg{Ready: true, CrossSigning: true, Verified: true})
+
+	// Export: a free file, then the passphrase twice
+	m, _ = press(t, m, "ctrl+v", "e")
+	s := &m.e2ee
+	if s.popup != popupKeyFile || filepath.Dir(s.input.Value()) != dir {
+		t.Fatalf("popup %d proposes %q", s.popup, s.input.Value())
+	}
+	file := s.input.Value()
+	s.input.SetValue(old)
+	m, _ = press(t, m, "enter")
+	if s = &m.e2ee; s.popup != popupKeyFile || s.err == "" {
+		t.Error("export accepts a file that exists")
+	}
+	s.input.SetValue(file)
+	m, _ = press(t, m, "enter", "enter")
+	if s = &m.e2ee; s.popup != popupKeyPass || s.err == "" {
+		t.Fatalf("popup %d accepts an empty passphrase", s.popup)
+	}
+	m, _ = press(t, m, "a", "b", "enter", "a", "enter")
+	if s = &m.e2ee; s.popup != popupKeyPass || s.busy || !strings.Contains(s.err, "differ") {
+		t.Fatalf("different passphrases: popup %d, busy %v, %q", s.popup, s.busy, s.err)
+	}
+	m, _ = press(t, m, "a", "b", "enter")
+	if m.e2ee.popup != popupKeyAgain || m.e2ee.input.EchoMode != textinput.EchoPassword {
+		t.Error("the passphrase is not asked again, hidden")
+	}
+	m, cmd := press(t, m, "a", "b", "enter")
+	if !m.e2ee.busy || cmd == nil {
+		t.Fatal("the export did not start")
+	}
+	m, _ = sendMsg(t, m, e2eeResultMsg{action: "export", err: errors.New("disk full")})
+	if s = &m.e2ee; s.popup != popupKeyAgain || s.busy || s.err != "disk full" {
+		t.Errorf("failed export: popup %d, %q", s.popup, s.err)
+	}
+	m, _ = press(t, m, "enter")
+	m, _ = sendMsg(t, m, e2eeResultMsg{action: "export", status: "Exported 3 room keys"})
+	if m.e2ee.active() || m.status != "Exported 3 room keys" || m.e2ee.pass != "" {
+		t.Errorf("after the export: popup %d, status %q", m.e2ee.popup, m.status)
+	}
+
+	// Import: tab completes the file, the passphrase is asked once
+	m, _ = press(t, m, "ctrl+v", "i", "tab")
+	if got := m.e2ee.input.Value(); got != old {
+		t.Errorf("tab completes to %q, want %q", got, old)
+	}
+	m, _ = press(t, m, "enter", "a")
+	if m.e2ee.popup != popupKeyPass || m.e2ee.input.EchoMode != textinput.EchoPassword {
+		t.Fatal("the passphrase is not hidden")
+	}
+	if m, cmd = press(t, m, "enter"); !m.e2ee.busy || cmd == nil {
+		t.Error("the import did not start")
 	}
 }
