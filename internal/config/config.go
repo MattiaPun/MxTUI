@@ -139,6 +139,7 @@ type RoomKeybinds struct {
 	LeaveRoom         []string `toml:"leave_room"`
 	ToggleFavourite   []string `toml:"toggle_favourite"`
 	MarkRead          []string `toml:"mark_read"`
+	MarkUnread        []string `toml:"mark_unread"`
 	Notifications     []string `toml:"notifications"`
 	ToggleLowPriority []string `toml:"toggle_low_priority"`
 	ToggleMute        []string `toml:"toggle_mute"`

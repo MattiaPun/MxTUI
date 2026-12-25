@@ -261,7 +261,11 @@ func (m *model) showRoom(room matrix.Room) tea.Cmd {
 	m.client.OpenRoom(room.ID)
 	m.composer.Blur()
 	m.focus = focusTimeline
-	return tea.Batch(stop, m.maybePaginate(), m.markRead(), roomTrustCmd(m.client, room.ID))
+	var unmark tea.Cmd
+	if room.Marked { // Maybe with nothing new to read, which markRead leaves alone
+		unmark = unreadCmd(m.client, room.ID, false, "")
+	}
+	return tea.Batch(stop, unmark, m.maybePaginate(), m.markRead(), roomTrustCmd(m.client, room.ID))
 }
 
 func (m model) timelineKeys(key string) (tea.Model, tea.Cmd) {

@@ -62,22 +62,34 @@ func (c *Client) spacesOf() map[id.RoomID][]string {
 	return out
 }
 
-// applyRoomAccountData reads the tags of a known room. Caller holds c.mu.
+// markedUnreadOld is what clients used before m.marked_unread was in the spec.
+const markedUnreadOld = "com.famedly.marked_unread"
+
+// applyRoomAccountData reads the tags and the unread mark of a known room.
+// Caller holds c.mu.
 func (c *Client) applyRoomAccountData(roomID id.RoomID, events []*event.Event) {
 	r, ok := c.rooms[roomID]
 	if !ok {
 		return
 	}
+	current := false // The mark came under its current name, which wins
 	for _, evt := range events {
-		if evt.Type.Type != event.AccountDataRoomTags.Type {
-			continue
+		switch evt.Type.Type {
+		case event.AccountDataRoomTags.Type:
+			var content event.TagEventContent
+			if json.Unmarshal(evt.Content.VeryRaw, &content) == nil {
+				_, r.Favourite = content.Tags[event.RoomTagFavourite]
+				_, r.LowPriority = content.Tags[event.RoomTagLowPriority]
+			}
+		case event.AccountDataMarkedUnread.Type, markedUnreadOld:
+			var content event.MarkedUnreadEventContent
+			if old := evt.Type.Type == markedUnreadOld; old && current || json.Unmarshal(evt.Content.VeryRaw, &content) != nil {
+				continue
+			} else if !old {
+				current = true
+			}
+			r.Marked = content.Unread
 		}
-		var content event.TagEventContent
-		if json.Unmarshal(evt.Content.VeryRaw, &content) != nil {
-			continue
-		}
-		_, r.Favourite = content.Tags[event.RoomTagFavourite]
-		_, r.LowPriority = content.Tags[event.RoomTagLowPriority]
 	}
 }
 
@@ -188,9 +200,35 @@ func (c *Client) dropRule(ctx context.Context, kind pushrules.PushRuleType, room
 	return err
 }
 
+// SetUnread marks a room as unread, or takes the mark away.
+func (c *Client) SetUnread(ctx context.Context, roomID string, on bool) error {
+	rid := id.RoomID(roomID)
+	err := c.cli.SetRoomAccountData(ctx, rid, event.AccountDataMarkedUnread.Type, &event.MarkedUnreadEventContent{Unread: on})
+	if err != nil {
+		return err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if r := c.rooms[rid]; r != nil {
+		r.Marked = on
+		c.emit()
+	}
+	return nil
+}
+
+func (c *Client) isMarked(roomID string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	r := c.rooms[id.RoomID(roomID)]
+	return r != nil && r.Marked
+}
+
 // MarkRoomRead moves the read marker to the newest message we know.
 func (c *Client) MarkRoomRead(ctx context.Context, roomID string) error {
 	last := c.NewestEvent(roomID)
+	if last == "" && c.isMarked(roomID) {
+		return c.SetUnread(ctx, roomID, false)
+	}
 	if last == "" {
 		return errors.New("no message to mark as read yet: open the room first")
 	}

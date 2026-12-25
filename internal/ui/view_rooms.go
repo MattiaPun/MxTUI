@@ -27,7 +27,7 @@ func (m model) railContent(height int) string {
 	}
 	unread := make(map[string]bool)
 	for _, r := range m.rooms {
-		if r.Unread > 0 {
+		if r.HasUnread() {
 			for _, space := range r.Spaces {
 				unread[space] = true
 			}

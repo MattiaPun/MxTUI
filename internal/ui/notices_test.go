@@ -1,6 +1,9 @@
 package ui
 
 import (
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -347,5 +350,54 @@ func TestExternalEditor(t *testing.T) {
 	files, _ := filepath.Glob(filepath.Join(os.Getenv("TMPDIR"), "mxtui-*"))
 	if info, err := os.Stat(files[0]); err != nil || info.Mode().Perm() != 0600 {
 		t.Errorf("%v %v", info, err)
+	}
+}
+
+func TestMarkedRoom(t *testing.T) {
+	m := feed(testModel(t), matrix.UpdateMsg{Rooms: []matrix.Room{
+		{ID: "!s", Name: "Space", Space: true}, {ID: "!a", Name: "a"}, {ID: "!b", Name: "bees", Marked: true, Spaces: []string{"!s"}},
+	}})
+	view := ansi.Strip(m.render())
+	for _, want := range []string{"1 unread", "S•"} {
+		if !strings.Contains(view, want) {
+			t.Errorf("view lacks %q", want)
+		}
+	}
+	if line := ansi.Strip(m.roomLine(m.rooms[2], 5, 20)); !strings.HasSuffix(line, "•") {
+		t.Errorf("room line %q", line)
+	}
+	if m.nextRoom("unread rooms", matrix.Room.HasUnread); m.openRoom != "!b" {
+		t.Errorf("next unread opened %q", m.openRoom)
+	}
+	if _, cmd := update(t, m, "U"); cmd == nil {
+		t.Error("U does nothing")
+	}
+}
+
+// Opening a marked room takes the mark away, also when all of it is read.
+func TestOpenClearsMark(t *testing.T) {
+	var saved []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPut && strings.HasSuffix(r.URL.Path, "/rooms/!a/account_data/m.marked_unread") {
+			body, _ := io.ReadAll(r.Body)
+			saved = append(saved, string(body))
+		}
+		_, _ = io.WriteString(w, `{}`)
+	}))
+	defer srv.Close()
+	m := testModel(t)
+	acc := config.AppCredentials.Account
+	acc.Homeserver = srv.URL
+	if err := m.startClient(acc); err != nil {
+		t.Fatal(err)
+	}
+	m.atStart["!a"] = true
+	run(m.showRoom(matrix.Room{ID: "!a"}))
+	if len(saved) != 0 {
+		t.Errorf("not marked, but saved %v", saved)
+	}
+	run(m.showRoom(matrix.Room{ID: "!a", Marked: true}))
+	if len(saved) != 1 || saved[0] != `{"unread":false}` {
+		t.Errorf("saved %v", saved)
 	}
 }

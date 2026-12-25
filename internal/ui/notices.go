@@ -69,7 +69,7 @@ func (m model) globalKeys(key string) (tea.Model, tea.Cmd, bool) {
 	kb := config.AppConfig.Keybinds
 	switch {
 	case keyMatches(key, kb.Rooms.NextUnread):
-		return m, m.nextRoom("unread rooms", func(r matrix.Room) bool { return r.Unread > 0 || r.Highlight > 0 }), true
+		return m, m.nextRoom("unread rooms", matrix.Room.HasUnread), true
 	case keyMatches(key, kb.Rooms.NextHighlight):
 		return m, m.nextRoom("mentions", func(r matrix.Room) bool { return r.Highlight > 0 }), true
 	case keyMatches(key, kb.Other.ToggleNotifications):

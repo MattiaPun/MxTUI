@@ -177,7 +177,7 @@ func (m model) roomListContent(width int) string {
 	for _, r := range m.rooms {
 		if m.inSpace(r) {
 			total++
-			if r.Unread > 0 {
+			if r.HasUnread() {
 				unread++
 			}
 		}
@@ -246,6 +246,8 @@ func (m model) roomLine(r matrix.Room, i, width int) string {
 		right = highlightStyle.Render(fmt.Sprintf("@%d", r.Highlight))
 	case r.Unread > 0:
 		right = fmt.Sprint(r.Unread)
+	case r.Marked:
+		right = "•"
 	case moved(&r):
 		right = subtleStyle.Render("moved")
 	case r.Notify == matrix.NotifyMuted:
@@ -259,7 +261,7 @@ func (m model) roomLine(r matrix.Room, i, width int) string {
 	gap := strings.Repeat(" ", max(width-lipgloss.Width(cursor)-lipgloss.Width(name)-lipgloss.Width(right), 1))
 
 	nameStyle := lipgloss.NewStyle()
-	if r.Unread > 0 || r.Highlight > 0 {
+	if r.HasUnread() {
 		nameStyle = nameStyle.Bold(true)
 	}
 	if r.ID == m.openRoom {

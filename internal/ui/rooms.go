@@ -519,7 +519,7 @@ func (m model) roomActionKeys(key string) (tea.Model, tea.Cmd, bool) {
 func (m model) targetKeys(key string) (tea.Model, tea.Cmd, bool) {
 	kb := config.AppConfig.Keybinds.Rooms
 	s := &m.rs
-	actions := [][]string{kb.LeaveRoom, kb.RoomInfo, kb.ToggleFavourite, kb.ToggleLowPriority, kb.ToggleMute, kb.MarkRead, kb.Notifications}
+	actions := [][]string{kb.LeaveRoom, kb.RoomInfo, kb.ToggleFavourite, kb.ToggleLowPriority, kb.ToggleMute, kb.MarkRead, kb.MarkUnread, kb.Notifications}
 	if !slices.ContainsFunc(actions, func(b []string) bool { return keyMatches(key, b) }) {
 		return m, nil, false
 	}
@@ -558,8 +558,14 @@ func (m model) targetKeys(key string) (tea.Model, tea.Cmd, bool) {
 		return m, action(status+matrix.OneLine(room.Name), func(ctx context.Context) error { return client.SetMuted(ctx, room.ID, mute) }), true
 	case keyMatches(key, kb.MarkRead):
 		return m, action("marked as read", func(ctx context.Context) error { return client.MarkRoomRead(ctx, room.ID) }), true
+	case keyMatches(key, kb.MarkUnread):
+		return m, unreadCmd(client, room.ID, true, "marked as unread"), true
 	}
 	return m, nil, true
+}
+
+func unreadCmd(client *matrix.Client, roomID string, on bool, status string) tea.Cmd {
+	return action(status, func(ctx context.Context) error { return client.SetUnread(ctx, roomID, on) })
 }
 
 func tagCmd(client *matrix.Client, room matrix.Room, tag string, on bool) tea.Cmd {

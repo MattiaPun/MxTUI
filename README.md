@@ -70,6 +70,7 @@ Only one instance can run at a time, because two processes sharing one encryptio
 | `I` | Room info and members |
 | `f` / `z` | Favourite / low priority on or off |
 | `m` / `M` | Mute on or off / mark as read |
+| `U` | Mark as unread, until you open the room |
 | `n` | Notifications of the room: default, all messages, mentions only or muted |
 | `L` | Leave the room (or the space selected in the rail) |
 | `i` | Write a message |

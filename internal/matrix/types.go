@@ -31,9 +31,13 @@ type Room struct {
 	Avatar      string   // mxc URL of the room, or of the partner in a direct chat
 	Presence    string   // Of the partner in a direct chat, empty when unknown
 
+	Marked         bool   // The user marked it as unread
 	Replacement    string // Room ID this one was upgraded to, empty for most
 	ReplacementVia string // Server to join it through
 }
+
+// HasUnread reports whether the room wants to be looked at.
+func (r Room) HasUnread() bool { return r.Unread > 0 || r.Highlight > 0 || r.Marked }
 
 type MessageKind int
 

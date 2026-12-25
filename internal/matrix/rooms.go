@@ -52,6 +52,7 @@ type roomData struct {
 	ReadAt       int64                `json:",omitempty"` // Time of our newest read receipt
 	Sent         map[string]bool      `json:",omitempty"` // Own messages the server took, but sync did not bring yet
 
+	Marked         bool      `json:",omitempty"` // The user marked it as unread
 	Replacement    id.RoomID `json:",omitempty"` // The room this one was upgraded to
 	ReplacementVia string    `json:",omitempty"` // A server that knows it
 
@@ -700,6 +701,7 @@ func (c *Client) snapshot() []Room {
 			Notify:      c.notifyLevel[r.ID],
 			Pinned:      pinned,
 
+			Marked:         r.Marked,
 			Replacement:    r.Replacement.String(),
 			ReplacementVia: r.ReplacementVia,
 

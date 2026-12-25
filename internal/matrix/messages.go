@@ -243,9 +243,15 @@ func (c *Client) Report(ctx context.Context, roomID, eventID, reason string) err
 	return c.cli.ReportEvent(ctx, id.RoomID(roomID), id.EventID(eventID), reason)
 }
 
-// MarkRead moves the read receipt and the fully read marker. With read
-// receipts off in the config the receipt is private.
+// MarkRead moves the read receipt and the fully read marker, and takes away
+// the unread mark. With read receipts off in the config the receipt is
+// private.
 func (c *Client) MarkRead(ctx context.Context, roomID, eventID string) error {
+	if c.isMarked(roomID) {
+		if err := c.SetUnread(ctx, roomID, false); err != nil {
+			return err
+		}
+	}
 	req := mautrix.ReqSetReadMarkers{FullyRead: id.EventID(eventID)}
 	if config.AppConfig.App.SendReadReceipts {
 		req.Read = id.EventID(eventID)
