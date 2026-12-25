@@ -30,7 +30,6 @@ var (
 	activeBorderStyle  lipgloss.Style
 	loginBoxStyle      lipgloss.Style
 	loginHeaderStyle   lipgloss.Style
-	loginHelpStyle     lipgloss.Style
 	popupStyle         lipgloss.Style
 	cursorStyle        lipgloss.Style
 	cursorFocusedStyle lipgloss.Style
@@ -93,10 +92,6 @@ func InitStyles(dark bool) {
 		Foreground(Theme.Special).
 		Bold(true).
 		MarginBottom(1)
-
-	loginHelpStyle = lipgloss.NewStyle().
-		Foreground(Theme.Subtle).
-		MarginTop(2)
 
 	popupStyle = lipgloss.NewStyle().
 		Border(lipgloss.RoundedBorder()).
