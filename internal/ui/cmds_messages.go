@@ -2,13 +2,10 @@ package ui
 
 import (
 	"context"
-	"fmt"
-	"os"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/MattiaPun/MxTUI/internal/matrix"
 	"github.com/atotto/clipboard"
-	"github.com/aymanbagabas/go-osc52/v2"
-	tea "github.com/charmbracelet/bubbletea"
 )
 
 // action runs one request and reports its outcome as an actionResultMsg.
@@ -80,11 +77,10 @@ func dmCmd(client *matrix.Client, userID string) tea.Cmd {
 // (xclip, xsel, wl-copy) it asks the terminal through OSC 52.
 func copyCmd(text, what string) tea.Cmd {
 	return func() tea.Msg {
+		done := func() tea.Msg { return actionResultMsg{status: "copied " + what} }
 		if err := clipboard.WriteAll(text); err != nil {
-			if _, err := osc52.New(text).WriteTo(os.Stdout); err != nil {
-				return actionResultMsg{err: fmt.Errorf("copy failed: %w", err)}
-			}
+			return tea.BatchMsg{tea.SetClipboard(text), done}
 		}
-		return actionResultMsg{status: "copied " + what}
+		return done()
 	}
 }

@@ -6,12 +6,11 @@ import (
 	"log"
 	"strings"
 
+	"charm.land/bubbles/v2/textinput"
+	tea "charm.land/bubbletea/v2"
 	"github.com/MattiaPun/MxTUI/internal/config"
 	"github.com/MattiaPun/MxTUI/internal/matrix"
 	"github.com/atotto/clipboard"
-	"github.com/charmbracelet/bubbles/textinput"
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/muesli/termenv"
 )
 
 // E2EE popups: the security menu (ctrl+v), recovery key entry and display,
@@ -92,7 +91,6 @@ func (s *e2eeState) open(popup int, prompt, value string, hidden bool) tea.Cmd {
 	}
 	s.input = textinput.New()
 	s.input.Prompt = prompt
-	s.input.Width = 50
 	s.input.SetValue(value)
 	if hidden {
 		s.input.EchoMode = textinput.EchoPassword
@@ -326,12 +324,12 @@ func (s *e2eeState) closeVerify() {
 }
 
 // e2eeKeys handles keys while a popup is open.
-func (m model) e2eeKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+func (m model) e2eeKeys(msg tea.Msg) (tea.Model, tea.Cmd) {
 	s := &m.e2ee
 	if s.verify != nil {
-		return m, m.verifyKeys(msg.String())
+		return m, m.verifyKeys(keyOf(msg))
 	}
-	key := msg.String()
+	key := keyOf(msg)
 	kb := config.AppConfig.Keybinds
 	back := keyMatches(key, kb.Global.Back)
 	if s.busy {
@@ -345,7 +343,9 @@ func (m model) e2eeKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case popupKey:
 		switch {
 		case key == "c":
-			s.copied = copyText(s.key)
+			var cmd tea.Cmd
+			s.copied, cmd = copyText(s.key)
+			return m, cmd
 		case key == "enter" || back:
 			s.key = ""
 			s.open(popupNone, "", "", false)
@@ -368,8 +368,10 @@ func (m model) e2eeKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 
 	case popupWarnings:
 		if key == "enter" || back {
-			s.warnings = nil
-			s.open(popupNone, "", "", false)
+			s.warnings = s.warnings[min(1, len(s.warnings)):]
+			if len(s.warnings) == 0 {
+				s.open(popupNone, "", "", false)
+			}
 		}
 		return m, nil
 
@@ -379,7 +381,9 @@ func (m model) e2eeKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case popupApprove:
 		switch {
 		case key == "c":
-			s.copied = copyText(s.url)
+			var cmd tea.Cmd
+			s.copied, cmd = copyText(s.url)
+			return m, cmd
 		case key == "o":
 			return m, openBrowser(s.url)
 		case key == "enter" && s.pwFor == pwReset:
@@ -585,10 +589,9 @@ func oauthAccount() bool { return config.AppCredentials.Account.RefreshToken != 
 
 // copyText copies to the system clipboard, or through the terminal (OSC 52)
 // when there is none, for example over SSH.
-func copyText(s string) string {
+func copyText(s string) (string, tea.Cmd) {
 	if err := clipboard.WriteAll(s); err == nil {
-		return "Copied to the clipboard."
+		return "Copied to the clipboard.", nil
 	}
-	termenv.DefaultOutput().Copy(s)
-	return "Sent to the terminal clipboard (OSC 52)."
+	return "Sent to the terminal clipboard (OSC 52).", tea.SetClipboard(s)
 }

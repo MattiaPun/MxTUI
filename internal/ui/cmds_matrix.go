@@ -6,8 +6,8 @@ import (
 	"runtime"
 	"time"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/MattiaPun/MxTUI/internal/matrix"
-	tea "github.com/charmbracelet/bubbletea"
 )
 
 const requestTimeout = 30 * time.Second

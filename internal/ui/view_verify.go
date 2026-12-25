@@ -1,131 +1,143 @@
 package ui
 
 import (
+	"cmp"
 	"fmt"
 	"image/color"
+	"slices"
 	"strings"
 	"time"
 
+	"charm.land/lipgloss/v2"
 	"github.com/MattiaPun/MxTUI/internal/format"
 	"github.com/MattiaPun/MxTUI/internal/matrix"
 	"github.com/boombuler/barcode/qr"
-	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
+)
+
+const (
+	devicesWidth = 96 // Widest device list
+	sasCell      = 11 // One emoji with its name
 )
 
 // e2eePopup renders the open E2EE popup, or "" when there is none.
 func (m model) e2eePopup() string {
 	s := m.e2ee
 	if s.verify != nil {
-		return popupStyle.Render(m.verifyView())
+		return m.verifyPopup()
 	}
-	title := lipgloss.NewStyle().Bold(true)
-	var lines []string
+	target := matrix.OneLine(s.target)
+	var title string
+	var body []string
+	hints := []string{"[enter] OK", "[esc] Cancel"}
+
 	switch s.popup {
 	case popupNone:
 		return ""
 
 	case popupSecurity:
-		lines = m.securityView()
+		return m.securityPopup()
+
+	case popupDevices:
+		return m.devicesPopup()
 
 	case popupRecovery:
-		lines = []string{title.Render("Recovery key"), "",
-			"Enter your recovery key or passphrase to verify this session",
-			"and restore your message keys from the key backup.", "",
-			s.input.View()}
+		title = "Recovery key"
+		body = []string{"Enter your recovery key or passphrase to verify this session and restore your message keys from the key backup.", "", s.input.View()}
 
 	case popupPassword:
+		title = "Account password"
 		what := "Your account password is needed to set up encryption."
 		switch s.pwFor {
 		case pwReset:
-			what = "This replaces your recovery key and key backup. Other users\nmust verify you again. Enter your account password (empty if\nthe server does not ask for one)."
+			what = "This replaces your recovery key and key backup. Other users must verify you again. Enter your account password (empty if the server does not ask for one)."
 		case pwSignOut:
-			what = "Enter your account password to sign out " + s.target + "."
+			what = "Enter your account password to sign out " + target + "."
 		}
-		lines = []string{title.Render("Account password"), "", what, "", s.input.View()}
+		body = []string{what, "", s.input.View()}
 
 	case popupKey:
-		lines = []string{title.Render("Your recovery key"), "",
-			"Write it down and keep it safe. It unlocks your encrypted",
-			"messages on new sessions. MxTUI shows it only this once.", "",
-			highlightStyle.Bold(true).Render(s.key), ""}
+		title = "Your recovery key"
+		body = []string{"Write it down and keep it safe. It unlocks your encrypted messages on new sessions. MxTUI shows it only this once.", "",
+			highlightStyle.Bold(true).Render(s.key)}
 		if s.copied != "" {
-			lines = append(lines, subtleStyle.Render(s.copied), "")
+			body = append(body, "", subtleStyle.Render(s.copied))
 		}
-		lines = append(lines, subtleStyle.Render("[c] Copy   [enter] I saved it"))
-		return popupStyle.Render(strings.Join(lines, "\n"))
-
-	case popupDevices:
-		lines = m.devicesView()
+		hints = []string{"[c] Copy", "[enter] I saved it"}
 
 	case popupRename:
-		lines = []string{title.Render("Rename session " + s.target), "", s.input.View()}
+		title = "Rename session " + target
+		body = []string{s.input.View()}
 
 	case popupVerifyWho:
-		lines = []string{title.Render("Verify a user"), "",
-			"Compare emoji with them, in person or on a call.", "", s.input.View()}
+		title = "Verify a user"
+		body = []string{"Compare emoji with them, in person or on a call.", "", s.input.View()}
 
 	case popupApprove:
+		title = "Approve in the browser"
 		what := "Your server wants you to approve the reset in the browser."
 		if s.pwFor == pwSignOut {
-			what = "Sign out " + s.target + " on your account page in the browser."
+			what = "Sign out " + target + " on your account page in the browser."
 		}
-		lines = []string{title.Render("Approve in the browser"), "", what,
-			"If it did not open, go to:", "", highlightStyle.Render(s.url), ""}
+		body = []string{what}
 		if s.copied != "" {
-			lines = append(lines, subtleStyle.Render(s.copied), "")
+			body = append(body, "", subtleStyle.Render(s.copied))
 		}
-		if s.err != "" {
-			lines = append(lines, errorStyle.Render(s.err), "")
-		}
-		hint := "[enter] Done   [o] Open   [c] Copy link   [esc] Cancel"
-		if s.busy {
-			hint = "Working..."
-		}
-		return popupStyle.Render(strings.Join(append(lines, subtleStyle.Render(hint)), "\n"))
+		body = append(body, m.errorBlock(s.err)...)
+		// Last: a very long address may be cut, and can still be copied
+		body = append(body, "", "If it did not open, go to:", highlightStyle.Render(matrix.OneLine(s.url)))
+		hints = []string{"[enter] Done", "[o] Open", "[c] Copy link", "[esc] Cancel"}
 
 	case popupReset:
-		lines = []string{warningStyle.Bold(true).Render("Reset encryption?"), "",
-			"This makes a new recovery key and key backup. Your old",
-			"recovery key stops working, and other users must verify",
-			"you again.", ""}
-		if s.err != "" {
-			lines = append(lines, errorStyle.Render(s.err), "")
-		}
-		hint := "[y] Reset   [n] Cancel"
-		if s.busy {
-			hint = "Working..."
-		}
-		lines = append(lines, subtleStyle.Render(hint))
-		return popupStyle.Render(strings.Join(lines, "\n"))
+		title = warningStyle.Render("Reset encryption?")
+		body = []string{"This makes a new recovery key and key backup. Your old recovery key stops working, and other users must verify you again."}
+		hints = []string{"[y] Reset", "[n] Cancel"}
 
 	case popupWarnings:
-		lines = []string{warningStyle.Bold(true).Render("Encryption warning"), ""}
-		for _, w := range s.warnings {
-			lines = append(lines, warningStyle.Render("! ")+w)
+		title = warningStyle.Render("Encryption warning")
+		if len(s.warnings) > 0 { // One at a time, so none goes away unseen
+			body = []string{matrix.OneLine(s.warnings[0])}
 		}
-		lines = append(lines, "", subtleStyle.Render("[enter] I understand"))
-		return popupStyle.Render(strings.Join(lines, "\n"))
+		hints = []string{"[enter] I understand"}
+		if more := len(s.warnings) - 1; more > 0 {
+			hints = append(hints, fmt.Sprintf("%d more", more))
+		}
+		return m.popup(popupText, boldStyle.Render(title), body, hints...)
 	}
 
-	if s.err != "" {
-		lines = append(lines, "", errorStyle.Render(s.err))
+	if s.popup != popupApprove {
+		body = append(body, m.errorBlock(s.err)...)
 	}
-	switch {
-	case s.busy:
-		lines = append(lines, "", subtleStyle.Render("Working..."))
-	case s.popup == popupDevices:
-		lines = append(lines, "", subtleStyle.Render("[v] Verify   [r] Rename   [x] Sign out   [esc] Close"))
-	case s.popup != popupSecurity:
-		lines = append(lines, "", subtleStyle.Render("[enter] OK   [esc] Cancel"))
+	if s.busy {
+		hints = []string{"Working..."}
 	}
-	return popupStyle.Render(strings.Join(lines, "\n"))
+	return m.popup(popupText, boldStyle.Render(title), body, hints...)
 }
 
-func (m model) securityView() []string {
+// errorBlock is an error below a blank line, a few lines at most so that it
+// does not push out the rest.
+func (m model) errorBlock(text string) []string {
+	if text == "" {
+		return nil
+	}
+	width := m.popupWidth(popupText)
+	lines := wrap(matrix.OneLine(text), width)
+	out := []string{""}
+	for _, l := range clip(lines, errorRows) {
+		out = append(out, errorStyle.Render(strings.TrimRight(l, " ")))
+	}
+	return out
+}
+
+func (m model) securityPopup() string {
 	st := m.e2ee.status
 	title := "Encryption"
 	if st.CrossSigning && !st.Verified {
 		title = "Verify this session"
+	}
+	title = boldStyle.Render(title)
+	if !st.Ready {
+		return m.popup(popupText, title, []string{subtleStyle.Render("Encryption is starting...")}, "[esc] Close")
 	}
 	yes := func(ok bool, good, bad string) string {
 		if ok {
@@ -133,150 +145,195 @@ func (m model) securityView() []string {
 		}
 		return warningStyle.Render(bad)
 	}
-	lines := []string{lipgloss.NewStyle().Bold(true).Render(title), ""}
-	if !st.Ready {
-		return append(lines, subtleStyle.Render("Encryption is starting..."), "", subtleStyle.Render("[esc] Close"))
-	}
 	backup := "off"
 	if st.Backup != "" {
-		backup = "on (version " + st.Backup + ")"
+		backup = "on (version " + ansi.Truncate(matrix.OneLine(st.Backup), 12, "…") + ")"
 	}
-	lines = append(lines,
-		"This session:  "+yes(st.Verified, "verified", "not verified"),
-		"Cross-signing: "+yes(st.CrossSigning, "set up", "not set up"),
-		"Key backup:    "+yes(st.Backup != "", backup, backup),
-	)
-	if st.Err != "" {
-		lines = append(lines, "", errorStyle.Render(st.Err))
+	body := []string{
+		"This session:  " + yes(st.Verified, "verified", "not verified"),
+		"Cross-signing: " + yes(st.CrossSigning, "set up", "not set up"),
+		"Key backup:    " + yes(st.Backup != "", backup, backup),
 	}
+	body = append(body, m.errorBlock(st.Err)...)
 	if st.CrossSigning && !st.Verified {
-		lines = append(lines, "",
-			"Other sessions cannot trust this one yet, and old messages",
-			"stay locked. Verify it:")
+		body = append(body, "", "Other sessions do not trust this one yet, and old messages stay locked. Verify it:")
 	}
-	closeHint := "[esc] Close"
-	if !st.Verified {
-		closeHint = "[esc] Skip"
-	}
-	lines = append(lines, "",
+	body = append(body, "",
 		"[v] Verify with another session",
 		"[r] Enter recovery key or passphrase",
 		"[u] Verify a user",
 		"[d] Sessions",
 		"[n] New recovery key (reset)",
-		"",
-		subtleStyle.Render(closeHint),
 	)
-	return lines
+	if !st.Verified {
+		return m.popup(popupText, title, body, "[esc] Skip")
+	}
+	return m.popup(popupText, title, body, "[esc] Close")
 }
 
-func (m model) devicesView() []string {
+func (m model) devicesPopup() string {
 	s := m.e2ee
-	lines := []string{lipgloss.NewStyle().Bold(true).Render("Sessions"), ""}
-	if s.devices == nil {
-		return append(lines, subtleStyle.Render("Loading..."))
+	title := boldStyle.Render("Sessions")
+	hints := []string{"[v] Verify", "[r] Rename", "[x] Sign out", "[esc] Close"}
+	if s.busy {
+		hints = []string{"Working..."}
 	}
-	for i, d := range s.devices {
+	errLines := m.errorBlock(s.err)
+	if s.devices == nil {
+		text := "Loading..."
+		if s.err != "" {
+			text = "Could not load the sessions"
+		}
+		return m.popup(devicesWidth, title, append([]string{subtleStyle.Render(text)}, errLines...), hints...)
+	}
+
+	width := m.popupWidth(devicesWidth)
+	rows := max(m.popupHeight()-3-len(flow(hints, width))-len(errLines), 1) // 3: title and two blank lines
+	start := clamp(s.devIdx-rows/2, 0, len(s.devices)-rows)
+	shown := s.devices[start:min(start+rows, len(s.devices))]
+
+	idWidth, longest := 0, 0
+	for _, d := range shown {
+		idWidth = max(idWidth, lipgloss.Width(matrix.OneLine(d.ID)))
+		longest = max(longest, lipgloss.Width(deviceName(d)+deviceSuffix(d, true)))
+	}
+	idWidth = min(idWidth, width/3)
+	const markWidth, seenWidth = 10, len(time.DateTime) + 3
+	nameWidth := width - 2 - markWidth - 2 - 1 - idWidth // Cursor, mark, gap, name, space, ID
+	wide := nameWidth-seenWidth >= 24
+	if wide {
+		nameWidth -= seenWidth
+	}
+	nameWidth = max(min(nameWidth, longest), 1)
+
+	var body []string
+	for i, d := range shown {
 		cursor := "  "
-		if i == s.devIdx {
+		if start+i == s.devIdx {
 			cursor = cursorFocusedStyle.Render("> ")
 		}
 		mark := warningStyle.Render("unverified")
 		if d.Verified {
 			mark = specialStyle.Render("verified  ")
 		}
-		name := matrix.OneLine(d.Name)
-		if name == "" {
-			name = d.ID
+		suffix := deviceSuffix(d, wide)
+		name := ansi.Truncate(deviceName(d), max(nameWidth-lipgloss.Width(suffix), 1), "…") + suffix
+		name += strings.Repeat(" ", max(nameWidth-lipgloss.Width(name), 0))
+		line := cursor + mark + "  " + name + " " + subtleStyle.Render(ansi.Truncate(matrix.OneLine(d.ID), idWidth, "…"))
+		if wide && !d.LastSeen.IsZero() {
+			line += subtleStyle.Render(" · " + d.LastSeen.Format(time.DateTime))
 		}
-		if d.Current {
-			name += " (this session)"
-		}
-		seen := ""
-		if !d.LastSeen.IsZero() {
-			seen = subtleStyle.Render(" · " + d.LastSeen.Format(time.DateTime))
-		}
-		lines = append(lines, cursor+mark+"  "+lipgloss.NewStyle().Width(32).MaxWidth(32).Render(name)+" "+subtleStyle.Render(d.ID)+seen)
+		body = append(body, line)
 	}
-	return lines
+	return m.popup(devicesWidth, title, append(body, errLines...), hints...)
 }
 
-func (m model) verifyView() string {
+func deviceName(d matrix.Device) string {
+	return cmp.Or(matrix.OneLine(d.Name), matrix.OneLine(d.ID))
+}
+
+func deviceSuffix(d matrix.Device, wide bool) string {
+	switch {
+	case !d.Current:
+		return ""
+	case wide:
+		return " (this session)"
+	}
+	return " (this)"
+}
+
+func (m model) verifyPopup() string {
 	v := m.e2ee.verify
-	title := lipgloss.NewStyle().Bold(true)
 	self := v.user == "" || (m.client != nil && v.user == m.client.UserID())
-	who := v.user
+	device := matrix.OneLine(v.device)
+	who := matrix.OneLine(v.user)
 	if self {
-		who = "your other session"
-		if v.device != "" {
-			who += " " + v.device
-		}
+		who = strings.TrimSpace("your other session " + device)
 	}
 
-	var lines []string
+	title := "Verification"
+	var body, hints []string
 	switch v.Step {
 	case matrix.VerifyRequested:
-		what := who + " wants to verify you."
+		title = "Verification request"
+		body = []string{who + " wants to verify you."}
 		if self {
-			what = "Your session " + v.device + " wants to verify this one."
+			body = []string{"Your session " + device + " wants to verify this one."}
 		}
-		lines = []string{title.Render("Verification request"), "", what, "",
-			subtleStyle.Render("[y] Accept   [n] Decline")}
+		hints = []string{"[y] Accept", "[n] Decline"}
 
 	case matrix.VerifyWaiting:
-		lines = []string{title.Render("Verification"), "",
-			"Waiting for " + who + " to accept...", "",
-			subtleStyle.Render("[esc] Cancel")}
+		body = []string{"Waiting for " + who + " to accept..."}
+		hints = []string{"[esc] Cancel"}
 
 	case matrix.VerifyReady:
-		lines = []string{title.Render("Verify " + who), ""}
 		if v.showQR && v.QR != nil {
-			lines = append(lines, "Scan this code with the other device:", "", qrBlock(v.QR), "",
-				subtleStyle.Render("Waiting for the scan...   [c] Hide code"))
-		} else {
-			if v.SAS {
-				lines = append(lines, "[s] Compare emoji")
-			}
-			if v.QR != nil {
-				lines = append(lines, "[c] Show a QR code for the other device to scan")
-			}
-			if !v.SAS && v.QR == nil {
-				lines = append(lines, warningStyle.Render("The other device offers no method MxTUI supports."))
-			}
+			return m.qrPopup(v.QR, v.SAS)
 		}
-		lines = append(lines, "", subtleStyle.Render("[esc] Cancel"))
+		title = "Verify " + who
+		if v.SAS {
+			body = append(body, "[s] Compare emoji")
+		}
+		if v.QR != nil {
+			body = append(body, "[c] Show a QR code for the other device to scan")
+		}
+		if len(body) == 0 {
+			body = []string{warningStyle.Render("The other device offers no method MxTUI supports.")}
+		}
+		hints = []string{"[esc] Cancel"}
 
 	case matrix.VerifySAS:
-		lines = []string{title.Render("Compare with " + who), "",
-			"Confirm the same appears on both screens, in this order:", "", sasView(v.Emojis, v.Decimals), ""}
+		want := max(popupText, sasCell*len(v.Emojis))
+		body = []string{"Confirm the same appears on both screens, in this order:", "", sasView(v.Emojis, v.Decimals, m.popupWidth(want))}
+		hints = []string{"[y] They match", "[n] They don't match", "[esc] Cancel"}
 		if v.confirmed {
-			lines = append(lines, subtleStyle.Render("Waiting for the other side to confirm..."))
-		} else {
-			lines = append(lines, subtleStyle.Render("[y] They match   [n] They don't match   [esc] Cancel"))
+			hints = []string{"Waiting for the other side to confirm...", "[esc] Cancel"}
 		}
+		return m.popup(want, boldStyle.Render("Compare with "+who), body, hints...)
 
 	case matrix.VerifyScanned:
-		lines = []string{title.Render("Code scanned"), "",
-			"Does the other device show that the verification worked?", "",
-			subtleStyle.Render("[y] Yes   [n] No")}
+		title = "Code scanned"
+		body = []string{"Does the other device show that the verification worked?"}
+		hints = []string{"[y] Yes", "[n] No"}
 
 	case matrix.VerifyDone:
-		what := v.user + " is verified."
+		title = specialStyle.Render("Verified")
+		body = []string{who + " is verified."}
 		if self {
-			what = "This session and " + who + " trust each other now."
+			body = []string{"This session and " + who + " trust each other now."}
 		}
-		lines = []string{specialStyle.Bold(true).Render("Verified"), "", what, "", subtleStyle.Render("[enter] Close")}
+		hints = []string{"[enter] Close"}
 
 	case matrix.VerifyCancelled:
-		lines = []string{warningStyle.Bold(true).Render("Verification ended"), "", matrix.OneLine(v.Reason), "", subtleStyle.Render("[enter] Close")}
+		title = warningStyle.Render("Verification ended")
+		body = []string{matrix.OneLine(v.Reason)}
+		hints = []string{"[enter] Close"}
 	}
-	return strings.Join(lines, "\n")
+	return m.popup(popupText, boldStyle.Render(title), body, hints...)
 }
 
-// sasView lays out the 7 emoji with their names under them; terminals do
-// not draw every emoji, the names are what people compare. Numbers when
-// the other side offers no emoji.
-func sasView(emojis []matrix.SASEmoji, decimals []int) string {
+// qrPopup shows the code only when all of it fits: no device can scan a part.
+func (m model) qrPopup(data []byte, sas bool) string {
+	title := boldStyle.Render("Scan with the other device")
+	hints := []string{"Waiting for the scan...", "[c] Hide code", "[esc] Cancel"}
+	code := qrBlock(data)
+	width, height := lipgloss.Size(code)
+	needW := width + popupStyle.GetHorizontalFrameSize()
+	needH := height + 3 + len(flow(hints, width)) + popupStyle.GetVerticalFrameSize() // 3: title and two blank lines
+	if m.width >= needW && m.height >= needH {
+		return m.popup(width, title, []string{code}, hints...)
+	}
+	text := fmt.Sprintf("The terminal is too small for the QR code: it needs %dx%d, this one is %dx%d. Make it larger", needW, needH, m.width, m.height)
+	if sas {
+		text += ", or go back and compare emoji"
+	}
+	return m.popup(popupText, title, []string{warningStyle.Render(text + ".")}, "[c] Back", "[esc] Cancel")
+}
+
+// sasView lays out the 7 emoji with their names under them, in one row or in
+// rows of 4 and 3; terminals do not draw every emoji, the names are what
+// people compare. Numbers when the other side offers no emoji.
+func sasView(emojis []matrix.SASEmoji, decimals []int, width int) string {
 	if len(emojis) == 0 {
 		nums := make([]string, len(decimals))
 		for i, d := range decimals {
@@ -284,11 +341,19 @@ func sasView(emojis []matrix.SASEmoji, decimals []int) string {
 		}
 		return highlightStyle.Bold(true).Render(strings.Join(nums, "  "))
 	}
-	cells := make([]string, len(emojis))
-	for i, e := range emojis {
-		cells[i] = lipgloss.NewStyle().Width(11).Align(lipgloss.Center).Render(e.Emoji + "\n" + highlightStyle.Render(e.Name))
+	perRow := len(emojis)
+	if perRow*sasCell > width {
+		perRow = 4
 	}
-	return lipgloss.JoinHorizontal(lipgloss.Top, cells...)
+	var rows []string
+	for row := range slices.Chunk(emojis, perRow) {
+		cells := make([]string, len(row))
+		for i, e := range row {
+			cells[i] = lipgloss.NewStyle().Width(sasCell).Align(lipgloss.Center).Render(e.Emoji + "\n" + highlightStyle.Render(e.Name))
+		}
+		rows = append(rows, lipgloss.JoinHorizontal(lipgloss.Top, cells...))
+	}
+	return strings.Join(rows, "\n\n")
 }
 
 // qrBlock draws a QR code with half blocks: one text row holds two module

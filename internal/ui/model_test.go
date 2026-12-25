@@ -4,9 +4,9 @@ import (
 	"strings"
 	"testing"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/MattiaPun/MxTUI/internal/config"
 	"github.com/MattiaPun/MxTUI/internal/matrix"
-	tea "github.com/charmbracelet/bubbletea"
 )
 
 func testModel(t *testing.T) model {
@@ -14,7 +14,7 @@ func testModel(t *testing.T) model {
 	if err := config.LoadConfig(t.TempDir()); err != nil {
 		t.Fatal(err)
 	}
-	InitStyles()
+	InitStyles(true)
 	config.AppCredentials.Account = config.Account{Homeserver: "https://example.org", UserID: "@me:example.org", AccessToken: "tok"}
 	m := InitialModel(func(tea.Msg) {})
 	if m.viewMode != viewMain {
@@ -29,14 +29,7 @@ func press(t *testing.T, m model, keys ...string) (model, tea.Cmd) {
 	var cmd tea.Cmd
 	for _, k := range keys {
 		var next tea.Model
-		msg := tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(k)}
-		if k == "enter" {
-			msg = tea.KeyMsg{Type: tea.KeyEnter}
-		}
-		if k == "esc" {
-			msg = tea.KeyMsg{Type: tea.KeyEsc}
-		}
-		next, cmd = m.Update(msg)
+		next, cmd = m.Update(key(k))
 		m = next.(model)
 	}
 	return m, cmd
@@ -107,16 +100,16 @@ func (e testErr) Error() string { return string(e) }
 
 const errTest = testErr("boom")
 
-func key(k string) tea.KeyMsg {
+func key(k string) tea.KeyPressMsg {
 	switch k {
 	case "enter":
-		return tea.KeyMsg{Type: tea.KeyEnter}
+		return tea.KeyPressMsg{Code: tea.KeyEnter}
 	case "esc":
-		return tea.KeyMsg{Type: tea.KeyEsc}
+		return tea.KeyPressMsg{Code: tea.KeyEsc}
 	case "tab":
-		return tea.KeyMsg{Type: tea.KeyTab}
+		return tea.KeyPressMsg{Code: tea.KeyTab}
 	}
-	return tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(k)}
+	return tea.KeyPressMsg{Code: []rune(k)[0], Text: k}
 }
 
 // roomWithTimeline opens a room whose timeline holds msgs.
@@ -297,7 +290,7 @@ func TestCompleteAtCursor(t *testing.T) {
 	}
 
 	m.composer.SetValue("säy :thum later")
-	m.composer.SetCursor(9)
+	m.composer.SetCursorColumn(9)
 	m, _ = update(t, m, "tab", "!")
 	if got := m.composer.Value(); got != "säy 👎! later" {
 		t.Errorf("mid line: %q", got)

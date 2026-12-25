@@ -4,9 +4,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/charmbracelet/lipgloss"
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/muesli/termenv"
 )
 
 func show(lines []string) string {
@@ -95,8 +94,6 @@ func TestPlain(t *testing.T) {
 // A style must not leak into the next line, which starts with other parts of
 // the screen.
 func TestStylesEndOnEachLine(t *testing.T) {
-	lipgloss.SetColorProfile(termenv.TrueColor)
-	defer lipgloss.SetColorProfile(termenv.Ascii)
 	lines, _ := HTML("<b>bold text that wraps</b> and<pre>code\nmore</pre>", Options{Width: 10, Theme: Theme{Code: lipgloss.NewStyle().Background(lipgloss.Color("#333333"))}})
 	for _, l := range lines {
 		if strings.Contains(l, "\x1b[") && !strings.HasSuffix(strings.TrimRight(l, " "), "m") {

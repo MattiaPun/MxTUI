@@ -8,9 +8,9 @@ import (
 	"strings"
 	"testing"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/MattiaPun/MxTUI/internal/config"
 	"github.com/MattiaPun/MxTUI/internal/matrix"
-	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
 )
 
@@ -106,12 +106,12 @@ func TestNextRoom(t *testing.T) {
 		{ID: "!i", Name: "i", Invite: true, Unread: 1},
 	}})
 	m.selectSpace("!s")
-	ctrl := func(k tea.KeyType) {
-		next, _ := m.Update(tea.KeyMsg{Type: k})
+	ctrl := func(k tea.Key) {
+		next, _ := m.Update(tea.KeyPressMsg(k))
 		m = next.(model)
 	}
 	for _, want := range []string{"!a", "!c", "!d", "!a"} {
-		if ctrl(tea.KeyCtrlA); m.openRoom != want {
+		if ctrl(tea.Key{Code: 'a', Mod: tea.ModCtrl}); m.openRoom != want {
 			t.Fatalf("opened %s, want %s", m.openRoom, want)
 		}
 		if m.roomList()[m.cursorRooms].ID != want {
@@ -121,17 +121,17 @@ func TestNextRoom(t *testing.T) {
 	if m.rs.space != "" {
 		t.Error("room outside the space, but the space stayed selected")
 	}
-	if ctrl(tea.KeyCtrlH); m.openRoom != "!d" {
+	if ctrl(tea.Key{Code: 'h', Mod: tea.ModCtrl}); m.openRoom != "!d" {
 		t.Errorf("mention: opened %s", m.openRoom)
 	}
-	if ctrl(tea.KeyCtrlH); m.openRoom != "!d" || m.status != "no mentions" {
+	if ctrl(tea.Key{Code: 'h', Mod: tea.ModCtrl}); m.openRoom != "!d" || m.status != "no mentions" {
 		t.Errorf("no other mention: %s %q", m.openRoom, m.status)
 	}
 
 	// Some terminals send ctrl+h for backspace: it must delete in inputs
 	m.focus = focusRooms
 	m, _ = update(t, m, "/", "x", "y")
-	if ctrl(tea.KeyCtrlH); m.filter.Value() != "x" || m.openRoom != "!d" {
+	if ctrl(tea.Key{Code: 'h', Mod: tea.ModCtrl}); m.filter.Value() != "x" || m.openRoom != "!d" {
 		t.Errorf("filter=%q", m.filter.Value())
 	}
 }
@@ -154,8 +154,8 @@ func TestNotifyPopup(t *testing.T) {
 
 func TestSearchModes(t *testing.T) {
 	m := feed(testModel(t), matrix.UpdateMsg{Rooms: []matrix.Room{{ID: "!a", Name: "alpha"}, {ID: "!b", Name: "beta"}}})
-	ctrl := func(k tea.KeyType) tea.Cmd {
-		next, cmd := m.Update(tea.KeyMsg{Type: k})
+	ctrl := func(k tea.Key) tea.Cmd {
+		next, cmd := m.Update(tea.KeyPressMsg(k))
 		m = next.(model)
 		return cmd
 	}
@@ -163,19 +163,19 @@ func TestSearchModes(t *testing.T) {
 	if len(m.roomList()) != 1 {
 		t.Fatal("rooms are not filtered")
 	}
-	ctrl(tea.KeyCtrlB)
+	ctrl(tea.Key{Code: 'b', Mod: tea.ModCtrl})
 	if m.search.mode != searchDirectory {
 		t.Fatalf("mode=%d", m.search.mode)
 	}
-	ctrl(tea.KeyCtrlN)
-	ctrl(tea.KeyCtrlN)
+	ctrl(tea.Key{Code: 'n', Mod: tea.ModCtrl})
+	ctrl(tea.Key{Code: 'n', Mod: tea.ModCtrl})
 	if m.search.mode != searchMessages || len(m.roomList()) != 2 {
 		t.Fatalf("mode=%d rooms=%d", m.search.mode, len(m.roomList()))
 	}
-	if cmd := ctrl(tea.KeyEnter); cmd == nil || !m.search.loading {
+	if cmd := ctrl(tea.Key{Code: tea.KeyEnter}); cmd == nil || !m.search.loading {
 		t.Fatal("enter should search")
 	}
-	if cmd := ctrl(tea.KeyEnter); cmd != nil {
+	if cmd := ctrl(tea.Key{Code: tea.KeyEnter}); cmd != nil {
 		t.Error("the same search runs twice")
 	}
 	hits := searchResults{hits: []matrix.Hit{
@@ -188,13 +188,13 @@ func TestSearchModes(t *testing.T) {
 		t.Fatal("results of an older search")
 	}
 	m = feed(m, searchMsg{mode: searchMessages, query: "b", searchResults: hits, err: errTest})
-	if view := ansi.Strip(m.View()); !strings.Contains(view, "Bob: hi") || !strings.Contains(view, "boom") {
+	if view := ansi.Strip(m.render()); !strings.Contains(view, "alpha · Bob") || !strings.Contains(view, "  hi ") || !strings.Contains(view, "boom") {
 		t.Error("hits or the error do not show")
 	}
 
-	ctrl(tea.KeyDown)
-	ctrl(tea.KeyDown)
-	ctrl(tea.KeyEnter)
+	ctrl(tea.Key{Code: tea.KeyDown})
+	ctrl(tea.Key{Code: tea.KeyDown})
+	ctrl(tea.Key{Code: tea.KeyEnter})
 	if m.openRoom != "!b" || m.jump.event != "$2" || m.filtering {
 		t.Fatalf("open=%s jump=%+v", m.openRoom, m.jump)
 	}
@@ -280,7 +280,7 @@ func TestNewViewsFit(t *testing.T) {
 		base = feed(base, tea.WindowSizeMsg{Width: size[0], Height: size[1]})
 		check := func(name string, m model, want ...string) {
 			t.Helper()
-			lines := strings.Split(m.View(), "\n")
+			lines := strings.Split(m.render(), "\n")
 			if len(lines) > size[1] {
 				t.Errorf("%s at %v: %d lines", name, size, len(lines))
 			}
@@ -291,7 +291,7 @@ func TestNewViewsFit(t *testing.T) {
 				}
 			}
 			for _, w := range want {
-				if !strings.Contains(ansi.Strip(m.View()), w) {
+				if !strings.Contains(ansi.Strip(m.render()), w) {
 					t.Errorf("%s at %v lacks %q", name, size, w)
 				}
 			}
@@ -305,7 +305,7 @@ func TestNewViewsFit(t *testing.T) {
 		check("help end", help, "Logout")
 		m, _ := update(t, base, "/", long)
 		m.search = searchState{mode: searchMessages, query: "x", err: long, idx: 39, searchResults: searchResults{hits: hits}}
-		check("search", m, "< Messages >", "> long")
+		check("search", m, "< Messages >", "  long")
 		m.search = searchState{mode: searchDirectory, query: "x", searchResults: searchResults{rooms: []matrix.PublicRoom{{Name: long, Topic: long}}}}
 		check("directory", m, "0 members")
 		m.search = searchState{mode: searchPeople}
@@ -321,7 +321,7 @@ func TestExternalEditor(t *testing.T) {
 		t.Errorf("failed editor: %q %q", m.composer.Value(), m.status)
 	}
 	m = feed(m, editorMsg{room: "!a", text: "one\r\ntwo\n"})
-	if m.composer.Value() != "one\ntwo" || m.composerRows() != 2 {
+	if m.composer.Value() != "one\ntwo" || m.composer.Height() != 2 {
 		t.Errorf("text=%q", m.composer.Value())
 	}
 	m = feed(m, editorMsg{room: "!other", text: "secret"})

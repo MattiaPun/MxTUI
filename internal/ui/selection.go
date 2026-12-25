@@ -4,10 +4,10 @@ import (
 	"cmp"
 	"strings"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/MattiaPun/MxTUI/internal/config"
 	"github.com/MattiaPun/MxTUI/internal/format"
 	"github.com/MattiaPun/MxTUI/internal/matrix"
-	tea "github.com/charmbracelet/bubbletea"
 )
 
 // The timeline cursor is a message ID, so it stays on its message while
@@ -208,7 +208,6 @@ func (m model) messageKeys(key string) (tea.Model, tea.Cmd, bool) {
 		}
 		m.editing, m.editEmote, m.replyTo = msg.ID, msg.Kind == matrix.KindEmote, ""
 		m.composer.SetValue(msg.Body)
-		m.composer.SetHeight(m.composerRows())
 		return m, m.focusComposer(), true
 	case keyMatches(key, kb.Messages.Delete):
 		m.confirmDelete = msg.ID

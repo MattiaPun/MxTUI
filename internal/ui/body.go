@@ -3,9 +3,9 @@ package ui
 import (
 	"strings"
 
+	"charm.land/lipgloss/v2"
 	"github.com/MattiaPun/MxTUI/internal/format"
 	"github.com/MattiaPun/MxTUI/internal/matrix"
-	"github.com/charmbracelet/lipgloss"
 )
 
 const maxBodies = 5000 // Entries in the cache of rendered bodies

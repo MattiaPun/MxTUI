@@ -5,9 +5,9 @@ import (
 	"errors"
 	"log"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/MattiaPun/MxTUI/internal/config"
 	"github.com/MattiaPun/MxTUI/internal/matrix"
-	tea "github.com/charmbracelet/bubbletea"
 )
 
 func (m model) handleSyncUpdate(msg matrix.UpdateMsg) (tea.Model, tea.Cmd) {
@@ -65,7 +65,6 @@ func (m model) handleActionResult(msg actionResultMsg) (tea.Model, tea.Cmd) {
 		m.status = msg.err.Error()
 		if msg.unsent != "" && msg.room == m.openRoom && m.composer.Value() == "" {
 			m.composer.SetValue(msg.unsent)
-			m.composer.SetHeight(m.composerRows())
 		}
 	} else if msg.status != "" {
 		m.status = msg.status

@@ -1,55 +1,64 @@
 package ui
 
 import (
+	tea "charm.land/bubbletea/v2"
 	"fmt"
 	"strings"
 
+	"charm.land/lipgloss/v2"
 	"github.com/MattiaPun/MxTUI/internal/config"
 	"github.com/MattiaPun/MxTUI/internal/matrix"
-	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
-	overlay "github.com/rmhubbert/bubbletea-overlay"
 )
 
-func (m model) View() string {
+func (m model) View() tea.View {
+	screen := m.render()
+	if !joinsEmoji {
+		screen = splitEmoji(screen)
+	}
+	v := tea.NewView(screen)
+	v.AltScreen = true
+	v.ReportFocus = true
+	v.WindowTitle = "MxTUI"
+	if config.AppConfig.App.MouseSupport {
+		v.MouseMode = tea.MouseModeCellMotion
+	}
+	return v
+}
+
+func (m model) render() string {
+	if m.width == 0 {
+		return "" // No window size yet
+	}
 	if m.width < minWidth || m.height < minHeight {
 		return viewTooSmallContent(m)
 	}
-
 	base := m.BaseView()
-
-	if popup := m.e2eePopup(); popup != "" && m.viewMode == viewMain && m.e2eeShown() {
-		return overlay.New(ContentModel{Content: popup}, BackgroundWrapper{RenderedView: base}, overlay.Center, overlay.Center, 0, 0).View()
+	if popup := m.activePopup(); popup != "" {
+		return m.overlay(base, popup)
 	}
-
-	if m.confirmLogout {
-		content := popupStyle.Render(lipgloss.JoinVertical(lipgloss.Center,
-			lipgloss.NewStyle().Bold(true).Render("Log out?"),
-			"",
-			"This signs out this session and wipes local state.",
-			"",
-			subtleStyle.Render("[y] Log out   [n] Cancel"),
-		))
-		return overlay.New(ContentModel{Content: content}, BackgroundWrapper{RenderedView: base}, overlay.Center, overlay.Center, 0, 0).View()
-	}
-
-	if m.confirmDelete != "" {
-		return overlay.New(ContentModel{Content: deletePopup()}, BackgroundWrapper{RenderedView: base}, overlay.Center, overlay.Center, 0, 0).View()
-	}
-
-	if m.reacting {
-		return overlay.New(ContentModel{Content: m.reactPopup()}, BackgroundWrapper{RenderedView: base}, overlay.Center, overlay.Center, 0, 0).View()
-	}
-
-	if popup := m.roomPopup(); popup != "" {
-		return overlay.New(ContentModel{Content: popup}, BackgroundWrapper{RenderedView: base}, overlay.Center, overlay.Center, 0, 0).View()
-	}
-
-	if m.showHelp {
-		return overlay.New(ContentModel{Content: m.helpPopup()}, BackgroundWrapper{RenderedView: base}, overlay.Center, overlay.Center, 0, 0).View()
-	}
-
 	return base
+}
+
+// activePopup renders the popup on top, or "". The order is that of handleKeys.
+func (m model) activePopup() string {
+	switch {
+	case m.viewMode != viewMain:
+		return ""
+	case m.e2eeShown():
+		return m.e2eePopup()
+	case m.confirmLogout:
+		return m.logoutPopup()
+	case m.confirmDelete != "":
+		return m.deletePopup()
+	case m.reacting:
+		return m.reactPopup()
+	case m.rs.popup != ropNone:
+		return m.roomPopup()
+	case m.showHelp:
+		return m.helpPopup()
+	}
+	return ""
 }
 
 // layout holds the inner sizes (without borders) of the Draft C columns.
@@ -80,7 +89,7 @@ func (m model) layout() layout {
 }
 
 // composerHeight is the typing line plus the input rows.
-func (m model) composerHeight() int { return composerInner - 1 + m.composerRows() }
+func (m model) composerHeight() int { return 1 + m.composer.Height() }
 
 // Content area of the timeline: one cell of padding each side, a cursor
 // gutter, header + blank line on top.
@@ -102,7 +111,8 @@ func (m model) timelineBodyHeight() int {
 
 func (m model) roomListHeight() int { return max(m.layout().listH-3, 1) }
 
-// box renders content into a bordered pane of an exact inner size.
+// box renders content into a bordered pane of an exact inner size: lipgloss
+// counts the borders as part of the size.
 func box(style lipgloss.Style, w, h int, content string) string {
 	lines := strings.Split(content, "\n")
 	if len(lines) > h {
@@ -111,7 +121,7 @@ func box(style lipgloss.Style, w, h int, content string) string {
 	for i, line := range lines {
 		lines[i] = ansi.Truncate(line, w-2, "…")
 	}
-	return style.Padding(0, 1).Width(w).Height(h).Render(strings.Join(lines, "\n"))
+	return style.Padding(0, 1).Width(w + 2).Height(h + 2).Render(strings.Join(lines, "\n"))
 }
 
 func (m model) border(focus int) lipgloss.Style {
@@ -183,7 +193,11 @@ func (m model) roomListContent(width int) string {
 		name = m.search.title()
 	}
 	header := lipgloss.NewStyle().Bold(true).Render(name)
-	summary := subtleStyle.Render(fmt.Sprintf("%s · %d unread", plural(total, "room"), unread))
+	counts := fmt.Sprintf("%s · %d unread", plural(total, "room"), unread)
+	if lipgloss.Width(counts) > width {
+		counts = fmt.Sprintf("%d unread", unread)
+	}
+	summary := subtleStyle.Render(counts)
 	if m.filtering || m.roomQuery() != "" {
 		summary = m.filter.View()
 	}
@@ -278,11 +292,11 @@ func (m model) composerContent() string {
 	if room == nil {
 		return "\n" + subtleStyle.Render("> select a room")
 	}
-	m.composer.Placeholder = "message " + room.Name
+	width := m.composerWidth()
+	m.composer.Placeholder = ansi.Truncate("message "+room.Name, max(width-3, 1), "…") // Or it wraps
 	if m.inThread {
 		m.composer.Placeholder = "reply in thread"
 	}
-	m.composer.SetWidth(m.composerWidth())
 	content := subtleStyle.Italic(true).Render(typingText(room.Typing)) + "\n" + m.composer.View()
 	if !m.composerAvatar() {
 		return content
@@ -346,11 +360,7 @@ func (m model) openRoomData() *matrix.Room {
 }
 
 func viewTooSmallContent(m model) string {
-	content := lipgloss.NewStyle().
-		Border(lipgloss.RoundedBorder()).
-		Padding(0, 1).
-		Align(lipgloss.Center).
-		Render("Viewport too small")
-
+	content := fmt.Sprintf("Terminal too small\n%dx%d, needs %dx%d", m.width, m.height, minWidth, minHeight)
+	content = lipgloss.NewStyle().Align(lipgloss.Center).Render(content)
 	return lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center, content)
 }

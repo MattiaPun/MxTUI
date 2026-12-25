@@ -7,10 +7,10 @@ import (
 	"slices"
 	"strings"
 
+	"charm.land/bubbles/v2/textinput"
+	tea "charm.land/bubbletea/v2"
 	"github.com/MattiaPun/MxTUI/internal/config"
 	"github.com/MattiaPun/MxTUI/internal/matrix"
-	"github.com/charmbracelet/bubbles/textinput"
-	tea "github.com/charmbracelet/bubbletea"
 )
 
 // Spaces, room list sections, the room popups (invite, leave, directory,
@@ -117,14 +117,8 @@ func (s *roomState) ask(prompt int, room, user string) tea.Cmd {
 	if prompt == promptUpload {
 		label = "File: "
 	}
-	s.input = popupInput(label, 40)
+	s.input = newInput(label)
 	return s.input.Focus()
-}
-
-func popupInput(prompt string, width int) textinput.Model {
-	in := newInput(prompt)
-	in.Width = width
-	return in
 }
 
 // --- COMMANDS ---
@@ -458,7 +452,7 @@ func (m model) roomActionKeys(key string) (tea.Model, tea.Cmd, bool) {
 		return m, nil, true
 	case keyMatches(key, kb.JoinRoom):
 		s.open(ropDirectory, s.space)
-		s.input = popupInput("> ", 50)
+		s.input = newInput("> ")
 		s.input.Placeholder = "#room:server, or words to search for"
 		s.results, s.idx, s.searched, s.loading = nil, 0, "", true
 		return m, tea.Batch(s.input.Focus(), directoryCmd(m.client, s.space, "")), true
@@ -467,9 +461,9 @@ func (m model) roomActionKeys(key string) (tea.Model, tea.Cmd, bool) {
 		s.create = matrix.NewRoom{Encrypted: true, Parent: s.space}
 		s.row = rowName
 		s.form = map[int]textinput.Model{
-			rowName:  popupInput("", 36),
-			rowTopic: popupInput("", 36),
-			rowAlias: popupInput("#", 35),
+			rowName:  newInput(""),
+			rowTopic: newInput(""),
+			rowAlias: newInput("#"),
 		}
 		return m, s.focusRow(), true
 	case keyMatches(key, kb.CreateDM):
@@ -529,9 +523,9 @@ func tagCmd(client *matrix.Client, room matrix.Room, tag string, on bool) tea.Cm
 	return action("", func(ctx context.Context) error { return client.SetTag(ctx, room.ID, tag, on) })
 }
 
-func (m model) roomPopupKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+func (m model) roomPopupKeys(msg tea.Msg) (tea.Model, tea.Cmd) {
 	s := &m.rs
-	key, client, room := msg.String(), m.client, s.room
+	key, client, room := keyOf(msg), m.client, s.room
 	if keyMatches(key, config.AppConfig.Keybinds.Global.Back) {
 		s.open(ropNone, "") // A running action reports in the header
 		return m, nil
@@ -624,9 +618,9 @@ func (m *model) submitPrompt(value string) tea.Cmd {
 
 // directoryKeys: enter joins an address, searches changed words, or joins
 // the selected result.
-func (m *model) directoryKeys(msg tea.KeyMsg) tea.Cmd {
+func (m *model) directoryKeys(msg tea.Msg) tea.Cmd {
 	s := &m.rs
-	switch msg.String() {
+	switch keyOf(msg) {
 	case "up":
 		s.idx = max(s.idx-1, 0)
 	case "down":
@@ -697,9 +691,9 @@ func (s *roomState) focusRow() tea.Cmd {
 	return cmd
 }
 
-func (m *model) createKeys(msg tea.KeyMsg) tea.Cmd {
+func (m *model) createKeys(msg tea.Msg) tea.Cmd {
 	s := &m.rs
-	key, rows := msg.String(), s.createRows()
+	key, rows := keyOf(msg), s.createRows()
 	at := slices.Index(rows, s.row)
 	switch key {
 	case "tab", "down":
@@ -727,7 +721,7 @@ func (m *model) createKeys(msg tea.KeyMsg) tea.Cmd {
 		s.form[s.row] = in
 		return cmd
 	}
-	if key == " " {
+	if key == "space" {
 		switch s.row {
 		case rowSpace:
 			s.create.Space = !s.create.Space

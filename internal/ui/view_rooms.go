@@ -5,13 +5,13 @@ import (
 	"math"
 	"strings"
 
+	"charm.land/lipgloss/v2"
 	"github.com/MattiaPun/MxTUI/internal/config"
 	"github.com/MattiaPun/MxTUI/internal/matrix"
-	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 )
 
-const directoryRows = 8 // Results shown at once
+const directoryRows = 8 // Most results shown at once
 
 // railContent draws Home and the spaces: an initial each, with a dot for
 // unread rooms, two lines per entry.
@@ -56,23 +56,21 @@ func (m model) railContent(height int) string {
 // roomPopup renders the open room popup, or "" when there is none.
 func (m model) roomPopup() string {
 	s := m.rs
-	title := lipgloss.NewStyle().Bold(true)
-	width := min(60, m.width-8)
-	s.input.Width = min(s.input.Width, width-lipgloss.Width(s.input.Prompt)-1) // One cell for the cursor
+	width := m.popupWidth(popupText)
 	name := "this room"
 	if room := m.roomByID(s.room); room != nil {
 		name = matrix.OneLine(room.Name)
 	}
 	name = ansi.Truncate(name, width-16, "…")
 
-	var lines []string
-	var keys string
+	var title string
+	var body, hints []string
 	switch s.popup {
 	case ropNone:
 		return ""
 
 	case ropInvite:
-		lines = []string{title.Render("Invite to " + name)}
+		title = "Invite to " + name
 		if room := m.roomByID(s.room); room != nil {
 			what := "a room"
 			if room.Space {
@@ -80,59 +78,83 @@ func (m model) roomPopup() string {
 			} else if room.IsDirect {
 				what = "a direct chat"
 			}
-			lines = append(lines, "", matrix.OneLine(room.Inviter)+" invited you to "+what+".")
+			who := ansi.Truncate(matrix.OneLine(room.Inviter), 2*width, "…")
+			body = []string{who + " invited you to " + what + "."}
 		}
-		keys = "[y] Join   [n] Decline   [esc] Later"
+		hints = []string{"[y] Join", "[n] Decline", "[esc] Later"}
 
 	case ropLeave:
-		lines = []string{title.Render("Leave " + name + "?"), "",
-			"You may need a new invite to come back. Forgetting it also",
-			"removes its history from your account."}
-		keys = "[y] Leave   [f] Leave and forget   [n] Cancel"
+		title = "Leave " + name + "?"
+		body = []string{"You may need a new invite to come back. Forgetting it also removes its history from your account."}
+		hints = []string{"[y] Leave", "[f] Leave and forget", "[n] Cancel"}
 
 	case ropDirectory:
-		lines = append([]string{title.Render("Join a room"), "", s.input.View(), ""}, m.directoryLines(width)...)
-		keys = "[enter] Search or join   [up/down] Select   [esc] Close"
+		title = "Join a room"
+		hints = []string{"[enter] Search or join", "[up/down] Select", "[esc] Close"}
 
 	case ropCreate:
-		lines = m.createLines(name, width)
-		keys = "[tab] Next   [space] Switch   [enter] Create   [esc] Cancel"
+		title = "Create a room"
+		if s.create.Space {
+			title = "Create a space"
+		}
+		if s.create.Parent != "" {
+			title += " in " + name
+		}
+		body = m.createLines()
+		hints = []string{"[tab] Next", "[space] Switch", "[enter] Create", "[esc] Cancel"}
 
 	case ropNotify:
-		lines = []string{title.Render("Notifications of " + name), ""}
+		title = "Notifications of " + name
 		for i, level := range notifyLevels {
 			cursor := "  "
 			if i == s.idx {
 				cursor = cursorFocusedStyle.Render("> ")
 			}
-			lines = append(lines, cursor+notifyName(level))
+			body = append(body, cursor+notifyName(level))
 		}
-		keys = "[up/down] Select   [enter] Set   [esc] Cancel"
+		hints = []string{"[up/down] Select", "[enter] Set", "[esc] Cancel"}
 
 	case ropPrompt:
-		head := map[int]string{
+		title = map[int]string{
 			promptDM: "New direct chat", promptInvite: "Invite to " + name,
 			promptKick: "Remove " + s.user, promptBan: "Ban " + s.user, promptUpload: "Send a file to " + name,
 		}[s.prompt]
-		lines = []string{title.Render(matrix.OneLine(head)), "", s.input.View()}
-		keys = "[enter] Confirm   [esc] Cancel"
+		title = ansi.Truncate(matrix.OneLine(title), width, "…")
+		body = []string{s.input.View()}
+		hints = []string{"[enter] Confirm", "[esc] Cancel"}
 		if s.prompt == promptUpload {
-			keys = "[tab] Complete   [enter] Send   [esc] Cancel"
+			hints = []string{"[tab] Complete", "[enter] Send", "[esc] Cancel"}
 		}
 	}
 
+	var failed []string
 	if s.err != "" {
-		lines = append(lines, "", warningStyle.Width(width).Render(matrix.OneLine(s.err)))
+		failed = append([]string{""}, clip(wrap(warningStyle.Render(matrix.OneLine(s.err)), width), errorRows)...)
 	}
 	if s.busy {
-		keys = "Working..."
+		hints = []string{"Working..."}
 	}
-	lines = append(lines, "", subtleStyle.Render(keys))
-	// Wraps what does not fit a narrow terminal
-	return popupStyle.Render(lipgloss.NewStyle().Width(width).Render(strings.Join(lines, "\n")))
+	if s.popup == ropDirectory {
+		// Lines around the results: title, input, heading, two blanks, and the hints below a blank
+		rows := m.popupHeight() - 5 - len(failed) - 1 - len(flow(hints, width))
+		body = append([]string{s.input.View(), ""}, m.directoryLines(width, clamp(rows, 1, directoryRows))...)
+	}
+	return m.popup(popupText, boldStyle.Render(title), append(body, failed...), hints...)
 }
 
-func (m model) directoryLines(width int) []string {
+const errorRows = 3 // Most lines of an error in a popup
+
+// clip keeps the first n lines and marks what it cut.
+func clip(lines []string, n int) []string {
+	if len(lines) <= n {
+		return lines
+	}
+	lines = lines[:n]
+	lines[n-1] = ansi.Truncate(lines[n-1], lipgloss.Width(lines[n-1])-1, "") + "…"
+	return lines
+}
+
+func (m model) directoryLines(width, rows int) []string {
 	s := m.rs
 	where := "Public rooms on your server"
 	if s.room != "" && s.searched == "" {
@@ -145,8 +167,8 @@ func (m model) directoryLines(width int) []string {
 	case len(s.results) == 0:
 		return append(lines, subtleStyle.Render("No rooms found"))
 	}
-	start := clamp(s.idx-directoryRows+1, 0, len(s.results)-1)
-	for i := start; i < min(start+directoryRows, len(s.results)); i++ {
+	start := clamp(s.idx-rows+1, 0, len(s.results)-1)
+	for i := start; i < min(start+rows, len(s.results)); i++ {
 		r := s.results[i]
 		cursor := "  "
 		if i == s.idx {
@@ -170,25 +192,17 @@ func (m model) directoryLines(width int) []string {
 	return lines
 }
 
-func (m model) createLines(parent string, width int) []string {
+func (m model) createLines() []string {
 	s := m.rs
-	head := "Create a room"
-	if s.create.Space {
-		head = "Create a space"
-	}
-	if s.create.Parent != "" {
-		head += " in " + parent
-	}
 	check := func(on bool) string {
 		if on {
 			return "[x]"
 		}
 		return "[ ]"
 	}
-	lines := []string{lipgloss.NewStyle().Bold(true).Render(head), ""}
+	var lines []string
 	for _, row := range s.createRows() {
 		in := s.form[row]
-		in.Width = min(in.Width, width-14-lipgloss.Width(in.Prompt)) // Marker, label and cursor
 		var label, value string
 		switch row {
 		case rowName:
@@ -208,7 +222,7 @@ func (m model) createLines(parent string, width int) []string {
 		if row == s.row {
 			cursor = cursorFocusedStyle.Render("> ")
 		}
-		lines = append(lines, cursor+lipgloss.NewStyle().Width(11).Render(label)+value)
+		lines = append(lines, cursor+lipgloss.NewStyle().Width(createLabel-2).Render(label)+value)
 	}
 	return lines
 }
@@ -310,14 +324,17 @@ func (m model) infoContent(width, height int) string {
 				}
 			}
 		}
-		rows := max(height-len(lines)-2-len(wrap(strings.Join(keys, "  "), width)), 1) // Blank, status and keys below
+		rows := max(height-len(lines)-2-len(flow(keys, width)), 1) // Blank, status and keys below
 		start := clamp(s.idx-rows/2, 0, len(members)-rows)
 		for i := start; i < min(start+rows, len(members)); i++ {
 			lines = append(lines, memberLine(members[i], s.presence[members[i].ID], i == s.idx, width))
 		}
 	}
 
-	footer := append([]string{warningStyle.Render(matrix.OneLine(m.status))}, wrap(subtleStyle.Render(strings.Join(keys, "  ")), width)...)
+	footer := []string{warningStyle.Render(matrix.OneLine(m.status))}
+	for _, l := range flow(keys, width) {
+		footer = append(footer, subtleStyle.Render(l))
+	}
 	body := max(height-len(footer), 0)
 	for len(lines) < body {
 		lines = append(lines, "")

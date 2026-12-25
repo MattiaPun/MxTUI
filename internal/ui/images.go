@@ -9,11 +9,10 @@ import (
 	"strings"
 	"time"
 
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/MattiaPun/MxTUI/internal/config"
 	"github.com/MattiaPun/MxTUI/internal/matrix"
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
-	"github.com/muesli/termenv"
 	"golang.org/x/image/draw"
 )
 
@@ -69,12 +68,16 @@ type artWant struct {
 	media *matrix.Media // Nil for an avatar
 }
 
+// hasColor is false until the terminal reports what it can show: pictures are
+// nothing but colors.
+var hasColor bool
+
 func imagesOn() bool {
-	return config.AppConfig.Theme.DisplayImages && lipgloss.ColorProfile() != termenv.Ascii
+	return config.AppConfig.Theme.DisplayImages && hasColor
 }
 
 func avatarsOn() bool {
-	return config.AppConfig.Theme.DisplayAvatars && lipgloss.ColorProfile() != termenv.Ascii
+	return config.AppConfig.Theme.DisplayAvatars && hasColor
 }
 
 func loadArtCmd(client *matrix.Client, store *artStore, want artWant) tea.Cmd {

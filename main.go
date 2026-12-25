@@ -9,9 +9,9 @@ import (
 	"path/filepath"
 	"syscall"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/MattiaPun/MxTUI/internal/config"
 	"github.com/MattiaPun/MxTUI/internal/ui"
-	tea "github.com/charmbracelet/bubbletea"
 )
 
 var (
@@ -64,10 +64,10 @@ func main() {
 	}
 	defer release()
 
-	ui.InitStyles()
+	ui.InitStyles(true) // Until the terminal reports its background
 
 	var p *tea.Program
-	p = tea.NewProgram(ui.InitialModel(func(msg tea.Msg) { p.Send(msg) }), tea.WithAltScreen(), tea.WithReportFocus())
+	p = tea.NewProgram(ui.InitialModel(func(msg tea.Msg) { p.Send(msg) }))
 
 	if _, err := p.Run(); err != nil {
 		fmt.Println("Error while running program:", err)

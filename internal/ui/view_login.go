@@ -1,66 +1,58 @@
 package ui
 
 import (
-	"github.com/charmbracelet/lipgloss"
+	"strings"
+
+	"charm.land/lipgloss/v2"
+	"github.com/MattiaPun/MxTUI/internal/matrix"
 )
 
+// loginView draws the login box. The keys always show: a long error or
+// address is cut to the lines left over.
 func loginView(m model) string {
-	authStyle := lipgloss.NewStyle().Foreground(lipgloss.Color("212")).Bold(true)
+	width := min(popupText, m.width-loginBoxStyle.GetHorizontalFrameSize())
+	head := loginHeaderStyle.Render("Welcome to MxTUI") // With a blank line
+	hints := []string{"[tab] Next field", "[ctrl+t] Login method", "[enter] Log in"}
+	if m.browser != nil {
+		hints = []string{"[esc] Cancel"}
+	}
+	footer := []string{""}
+	for _, l := range flow(hints, width) {
+		footer = append(footer, subtleStyle.Render(l))
+	}
+	room := m.height - loginBoxStyle.GetVerticalFrameSize() - lipgloss.Height(head) - len(footer)
 
-	var body string
-	help := "[TAB] Next Field   [Ctrl+t] Change Auth   [ENTER] Login"
-
-	switch {
-	case m.browser != nil:
-		lines := []string{"Open this page in a browser and approve MxTUI:", "", highlightStyle.Render(m.browser.URL()), ""}
-		if code := m.browser.Code(); code != "" {
-			lines = append(lines, "Code: "+lipgloss.NewStyle().Bold(true).Render(code), "")
+	var body []string
+	if m.browser != nil {
+		body = append(wrap("Open this page in a browser and approve MxTUI:", width), "")
+		tail := []string{"", subtleStyle.Render("Waiting for approval...")}
+		if code := matrix.OneLine(m.browser.Code()); code != "" {
+			tail = append([]string{"", "Code: " + boldStyle.Render(code)}, tail...)
 		}
-		body = lipgloss.JoinVertical(lipgloss.Center, append(lines, subtleStyle.Render("Waiting for approval..."))...)
-		help = "[ESC] Cancel"
-
-	default:
-		method := "Auth Method: < Password >"
-		fields := []string{m.loginInputs[inputHomeserver].View(), m.loginInputs[inputUser].View(), m.loginInputs[inputPassword].View()}
-		switch m.loginType {
-		case loginOAuth:
-			method = "Auth Method: < OAuth / device code >"
-			fields = fields[:2]
-		case loginSSO:
-			method = "Auth Method: < SSO / browser >"
-			fields = fields[:2]
+		url := matrix.OneLine(m.browser.URL())
+		link := wrap(highlightStyle.Hyperlink(url).Render(url), width)
+		body = append(body, clip(link, max(room-len(body)-len(tail), 1))...)
+		body = append(body, tail...)
+	} else {
+		method := map[int]string{
+			loginPassword: "Password", loginOAuth: "OAuth / device code", loginSSO: "SSO / browser",
+		}[m.loginType]
+		body = []string{highlightStyle.Bold(true).Render("Login method: < " + method + " >"), ""}
+		for _, in := range m.loginInputs[:m.loginFields()] {
+			body = append(body, in.View())
 		}
-		body = lipgloss.JoinVertical(lipgloss.Left,
-			authStyle.Render(method),
-			"",
-			lipgloss.JoinVertical(lipgloss.Left, fields...),
-		)
 		if m.loading {
-			body = lipgloss.JoinVertical(lipgloss.Left, body, "", subtleStyle.Render("Connecting..."))
+			body = append(body, "", subtleStyle.Render("Connecting..."))
+		}
+		if m.loginErr != "" {
+			failed := wrap(errorStyle.Render(matrix.OneLine(m.loginErr)), width)
+			body = append(body, "")
+			body = append(body, clip(failed, max(room-len(body), 1))...)
 		}
 	}
 
-	errorDisplay := ""
-	if m.loginErr != "" {
-		errorDisplay = errorStyle.Width(60).Render(m.loginErr)
-	}
-
-	content := lipgloss.JoinVertical(lipgloss.Center,
-		loginHeaderStyle.Render("Welcome to MxTUI"),
-		"",
-		body,
-		"",
-		errorDisplay,
-		loginHelpStyle.Render(help),
-	)
-
-	return lipgloss.Place(
-		m.width,
-		m.height,
-		lipgloss.Center,
-		lipgloss.Center,
-		loginBoxStyle.Render(content),
-		lipgloss.WithWhitespaceChars(" "),
-		lipgloss.WithWhitespaceForeground(lipgloss.NoColor{}),
-	)
+	// One left aligned block, so the fields stay in a column
+	content := lipgloss.JoinVertical(lipgloss.Center, append([]string{head,
+		lipgloss.NewStyle().Align(lipgloss.Left).Render(strings.Join(body, "\n"))}, footer...)...)
+	return lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center, loginBoxStyle.Render(content))
 }

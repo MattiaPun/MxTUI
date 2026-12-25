@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"image"
 	"os"
+	"regexp"
 	"strings"
 	"sync/atomic"
 
@@ -28,6 +29,9 @@ const (
 var kittyID atomic.Uint32
 
 func init() { kittyID.Store(uint32(os.Getpid()%0xfe+1) << 16) }
+
+// kittyCell matches the text of one cell of a picture.
+var kittyCell = regexp.MustCompile(string(kitty.Placeholder) + `\p{M}*`)
 
 func kittyOn() bool { return config.AppConfig.Theme.ImageProtocol == "kitty" }
 

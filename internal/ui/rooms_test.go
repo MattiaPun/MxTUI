@@ -5,9 +5,9 @@ import (
 	"strings"
 	"testing"
 
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/MattiaPun/MxTUI/internal/matrix"
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 )
 
@@ -41,7 +41,7 @@ func TestSectionsAndSpaces(t *testing.T) {
 	if got := ids(m.roomList()); got != "!inv !fav !bob !dev !low" {
 		t.Fatalf("home: %s", got)
 	}
-	view := ansi.Strip(m.View())
+	view := ansi.Strip(m.render())
 	for _, want := range []string{"INVITES", "FAVOURITES", "DIRECT", "ROOMS", "LOW PRIORITY", "W•"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("view lacks %q", want)
@@ -52,7 +52,7 @@ func TestSectionsAndSpaces(t *testing.T) {
 	if got := ids(m.roomList()); m.rs.space != "!work" || got != "!dev" {
 		t.Fatalf("space %q shows %s", m.rs.space, got)
 	}
-	if strings.Contains(ansi.Strip(m.View()), "DIRECT") {
+	if strings.Contains(ansi.Strip(m.render()), "DIRECT") {
 		t.Error("a single section needs no header")
 	}
 
@@ -140,9 +140,9 @@ func TestCreateFormRows(t *testing.T) {
 	}
 	m, _ = press(t, m, "x")
 	for range 3 { // Name, topic, space, public
-		m = feed(m, tea.KeyMsg{Type: tea.KeyTab})
+		m = feed(m, tea.KeyPressMsg{Code: tea.KeyTab})
 	}
-	m = feed(m, tea.KeyMsg{Type: tea.KeySpace, Runes: []rune(" ")})
+	m = feed(m, tea.KeyPressMsg{Code: tea.KeySpace, Text: " "})
 	if !m.rs.create.Public || m.rs.create.Encrypted || !slices.Contains(m.rs.createRows(), rowAlias) {
 		t.Errorf("public: %+v rows=%v", m.rs.create, m.rs.createRows())
 	}
@@ -158,7 +158,7 @@ func TestMemberActionsFollowPower(t *testing.T) {
 	if m, _ = press(t, m, "x"); m.rs.popup != ropNone {
 		t.Error("cannot remove someone with more power")
 	}
-	if view := ansi.Strip(m.View()); !strings.Contains(view, "admin") || strings.Contains(view, "[x] Remove") {
+	if view := ansi.Strip(m.render()); !strings.Contains(view, "admin") || strings.Contains(view, "[x] Remove") {
 		t.Error("info view shows wrong role or keys")
 	}
 	if m, _ = press(t, m, "j", "x"); m.rs.popup != ropPrompt || m.rs.user != "@bob:x" {
@@ -229,7 +229,7 @@ func TestRoomViewsFitSmallTerminal(t *testing.T) {
 		base = feed(base, tea.WindowSizeMsg{Width: size[0], Height: size[1]})
 		check := func(name string, m model) {
 			t.Helper()
-			lines := strings.Split(m.View(), "\n")
+			lines := strings.Split(m.render(), "\n")
 			if len(lines) > size[1] {
 				t.Errorf("%s at %v: %d lines", name, size, len(lines))
 			}
@@ -261,7 +261,7 @@ func TestRoomViewsFitSmallTerminal(t *testing.T) {
 		info = feed(info, roomInfoMsg{room: "!r", info: matrix.RoomInfo{Members: members, MyPower: 100, CanInvite: true, CanKick: true, CanBan: true}})
 		info, _ = press(t, info, "G")
 		check("info", info)
-		if view := ansi.Strip(info.View()); !strings.Contains(view, "[b] Ban") || !strings.Contains(view, "> ") {
+		if view := ansi.Strip(info.render()); !strings.Contains(view, "[b] Ban") || !strings.Contains(view, "> ") {
 			t.Errorf("info at %v lacks the last key or the cursor", size)
 		}
 	}

@@ -2,11 +2,9 @@ package ui
 
 import (
 	"fmt"
-	"strings"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/MattiaPun/MxTUI/internal/config"
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
 )
 
 func (m model) confirmDeleteKeys(key string) (tea.Model, tea.Cmd) {
@@ -21,20 +19,20 @@ func (m model) confirmDeleteKeys(key string) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-func deletePopup() string {
-	return popupStyle.Render(lipgloss.JoinVertical(lipgloss.Center,
-		lipgloss.NewStyle().Bold(true).Render("Delete message?"),
-		"",
-		"Everyone in the room sees it as deleted.",
-		"",
-		subtleStyle.Render("[y] Delete   [n] Cancel"),
-	))
+func (m model) deletePopup() string {
+	return m.popup(popupText, boldStyle.Render("Delete message?"),
+		[]string{"Everyone in the room sees it as deleted."}, "[y] Delete", "[n] Cancel")
+}
+
+func (m model) logoutPopup() string {
+	return m.popup(popupText, boldStyle.Render("Log out?"),
+		[]string{"This signs out this session and wipes local state."}, "[y] Log out", "[n] Cancel")
 }
 
 // reactKeys: 1-9 pick a recent emoji, or type one (or a :shortcode:) and
 // press enter.
-func (m model) reactKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	key := msg.String()
+func (m model) reactKeys(msg tea.Msg) (tea.Model, tea.Cmd) {
+	key := keyOf(msg)
 	pick := ""
 	switch {
 	case keyMatches(key, config.AppConfig.Keybinds.Global.Back):
@@ -64,13 +62,6 @@ func (m model) reactPopup() string {
 	for i, e := range m.recentEmoji {
 		recent = append(recent, fmt.Sprintf("%s %s", subtleStyle.Render(fmt.Sprint(i+1)), e))
 	}
-	return popupStyle.Render(lipgloss.JoinVertical(lipgloss.Left,
-		lipgloss.NewStyle().Bold(true).Render("React"),
-		"",
-		strings.Join(recent, "  "),
-		"",
-		m.reactInput.View(),
-		"",
-		subtleStyle.Render("[1-9] Pick   [enter] Send typed   [esc] Cancel"),
-	))
+	body := append(flow(recent, m.popupWidth(popupText)), "", m.reactInput.View())
+	return m.popup(popupText, boldStyle.Render("React"), body, "[1-9] Pick", "[enter] Send typed", "[esc] Cancel")
 }

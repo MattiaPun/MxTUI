@@ -6,7 +6,7 @@ import (
 	"os/exec"
 	"strings"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 )
 
 // editorMsg brings the text back from the external editor.
@@ -51,7 +51,6 @@ func (m *model) handleEditor(msg editorMsg) tea.Cmd {
 	default:
 		text := strings.TrimSuffix(strings.ReplaceAll(msg.text, "\r\n", "\n"), "\n")
 		m.composer.SetValue(text)
-		m.composer.SetHeight(m.composerRows())
 	}
 	return m.markRead()
 }

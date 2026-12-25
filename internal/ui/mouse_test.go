@@ -3,13 +3,18 @@ package ui
 import (
 	"testing"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/MattiaPun/MxTUI/internal/matrix"
-	tea "github.com/charmbracelet/bubbletea"
 )
 
 func click(t *testing.T, m model, button tea.MouseButton, x, y int) model {
 	t.Helper()
-	m, _ = sendMsg(t, m, tea.MouseMsg{Button: button, Action: tea.MouseActionPress, X: x, Y: y})
+	mouse := tea.Mouse{Button: button, X: x, Y: y}
+	if button == tea.MouseLeft {
+		m, _ = sendMsg(t, m, tea.MouseClickMsg(mouse))
+	} else {
+		m, _ = sendMsg(t, m, tea.MouseWheelMsg(mouse))
+	}
 	return m
 }
 
@@ -21,36 +26,36 @@ func TestMouse(t *testing.T) {
 	m := roomWithTimeline(t, msgs...) // 140x40 with a rail and one line per message
 	bottom := m.layout().timelineH    // Last line of the timeline
 
-	m = click(t, m, tea.MouseButtonLeft, 60, bottom-3)
+	m = click(t, m, tea.MouseLeft, 60, bottom-3)
 	if got := m.cursorIndex(); got != 76 || m.focus != focusTimeline {
 		t.Errorf("click selected message %d, focus %d", got, m.focus)
 	}
-	m = click(t, m, tea.MouseButtonWheelUp, 60, 10)
+	m = click(t, m, tea.MouseWheelUp, 60, 10)
 	if m.scroll != wheelLines {
 		t.Errorf("scroll=%d", m.scroll)
 	}
-	m = click(t, m, tea.MouseButtonWheelDown, 60, 10)
-	m = click(t, m, tea.MouseButtonWheelDown, 60, 10)
+	m = click(t, m, tea.MouseWheelDown, 60, 10)
+	m = click(t, m, tea.MouseWheelDown, 60, 10)
 	if m.scroll != 0 {
 		t.Errorf("scroll=%d past the bottom", m.scroll)
 	}
-	m = click(t, m, tea.MouseButtonLeft, 60, 37)
+	m = click(t, m, tea.MouseLeft, 60, 37)
 	if m.focus != focusComposer {
 		t.Errorf("focus=%d, want the composer", m.focus)
 	}
-	m = click(t, m, tea.MouseButtonLeft, 10, 5) // Second room
+	m = click(t, m, tea.MouseLeft, 10, 5) // Second room
 	if m.openRoom != "!b" {
 		t.Errorf("open=%q", m.openRoom)
 	}
 	m.showHelp = true
-	if m = click(t, m, tea.MouseButtonLeft, 10, 4); m.openRoom != "!b" {
+	if m = click(t, m, tea.MouseLeft, 10, 4); m.openRoom != "!b" {
 		t.Error("a click went through a popup")
 	}
 	for x := -1; x < 145; x += 3 { // No click may panic
 		for y := -1; y < 45; y++ {
 			m.showHelp = false
-			m = click(t, m, tea.MouseButtonLeft, x, y)
-			m = click(t, m, tea.MouseButtonWheelUp, x, y)
+			m = click(t, m, tea.MouseLeft, x, y)
+			m = click(t, m, tea.MouseWheelUp, x, y)
 		}
 	}
 }

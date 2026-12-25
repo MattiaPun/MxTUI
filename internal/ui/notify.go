@@ -5,8 +5,8 @@ import (
 	"runtime"
 	"strings"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/MattiaPun/MxTUI/internal/config"
-	tea "github.com/charmbracelet/bubbletea"
 )
 
 // notifyCmd shows a desktop notification when desktop_notifications is on.

@@ -3,10 +3,10 @@ package ui
 import (
 	"log"
 
+	"charm.land/bubbles/v2/textinput"
+	tea "charm.land/bubbletea/v2"
 	"github.com/MattiaPun/MxTUI/internal/config"
 	"github.com/MattiaPun/MxTUI/internal/matrix"
-	"github.com/charmbracelet/bubbles/textinput"
-	tea "github.com/charmbracelet/bubbletea"
 )
 
 // InitialModel builds the model. send delivers messages from background
@@ -54,17 +54,11 @@ func (m *model) startClient(acc config.Account) error {
 }
 
 func (m model) Init() tea.Cmd {
-	cmds := []tea.Cmd{textinput.Blink}
-
 	if m.client != nil {
 		m.client.Start()
 	}
 
-	if config.AppConfig.App.MouseSupport {
-		cmds = append(cmds, tea.EnableMouseCellMotion)
-	}
-
-	return tea.Batch(cmds...)
+	return tea.Batch(textinput.Blink, tea.RequestBackgroundColor)
 }
 
 func initialLoginInputs() []textinput.Model {
@@ -72,19 +66,16 @@ func initialLoginInputs() []textinput.Model {
 
 	inputs[inputHomeserver] = textinput.New()
 	inputs[inputHomeserver].Placeholder = "optional, found from user ID"
-	inputs[inputHomeserver].Width = 30
 	inputs[inputHomeserver].Prompt = "Homeserver: "
 
 	inputs[inputUser] = textinput.New()
 	inputs[inputUser].Placeholder = "@user:example.org"
-	inputs[inputUser].Width = 30
 	inputs[inputUser].Prompt = "User:       "
 	inputs[inputUser].Focus()
 
 	inputs[inputPassword] = textinput.New()
 	inputs[inputPassword].Placeholder = "password"
 	inputs[inputPassword].EchoMode = textinput.EchoPassword
-	inputs[inputPassword].Width = 30
 	inputs[inputPassword].Prompt = "Password:   "
 
 	if config.AppCredentials.Account.Homeserver != "" {

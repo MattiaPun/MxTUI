@@ -10,19 +10,18 @@ import (
 	"testing"
 	"time"
 
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/MattiaPun/MxTUI/internal/config"
 	"github.com/MattiaPun/MxTUI/internal/matrix"
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/muesli/termenv"
 )
 
 func trueColor(t *testing.T) {
 	t.Helper()
-	old := lipgloss.ColorProfile()
-	lipgloss.SetColorProfile(termenv.TrueColor)
-	t.Cleanup(func() { lipgloss.SetColorProfile(old) })
+	old := hasColor
+	hasColor = true
+	t.Cleanup(func() { hasColor = old })
 }
 
 func TestDrawImage(t *testing.T) {
@@ -175,7 +174,7 @@ func threadModel(t *testing.T, width int) model {
 
 func TestThreadPanes(t *testing.T) {
 	m := threadModel(t, 160)
-	if !strings.Contains(ansi.Strip(m.View()), "↳ 2 replies in thread · Al: last") {
+	if !strings.Contains(ansi.Strip(m.render()), "↳ 2 replies in thread · Al: last") {
 		t.Error("no summary under the root")
 	}
 	m, cmd := update(t, m, "enter") // On the note
@@ -183,7 +182,7 @@ func TestThreadPanes(t *testing.T) {
 		t.Fatalf("root=%q inThread=%v", m.threadRoot, m.inThread)
 	}
 	m.timeline = []matrix.Message{{ID: "$root", Body: "topic"}, {ID: "$reply", Body: "last", ThreadRoot: "$root"}}
-	if view := ansi.Strip(m.View()); !strings.Contains(view, "THREAD") || !strings.Contains(view, "hello") {
+	if view := ansi.Strip(m.render()); !strings.Contains(view, "THREAD") || !strings.Contains(view, "hello") {
 		t.Error("wide terminals show the room and the thread")
 	}
 
@@ -203,7 +202,7 @@ func TestThreadPanes(t *testing.T) {
 	// Too narrow for both: the thread takes over
 	next, _ := m.Update(tea.WindowSizeMsg{Width: 100, Height: 40})
 	m = next.(model)
-	if !m.inThread || strings.Contains(ansi.Strip(m.View()), "hello") {
+	if !m.inThread || strings.Contains(ansi.Strip(m.render()), "hello") {
 		t.Error("a narrow terminal still shows the room")
 	}
 	m, _ = update(t, m, "esc")
@@ -223,7 +222,7 @@ func TestResizeKeepsTextOnScreen(t *testing.T) {
 	m := roomWithTimeline(t, bobMsg, myMsg)
 	m.scroll = 500
 	next, _ := m.Update(tea.WindowSizeMsg{Width: 200, Height: 60})
-	if !strings.Contains(ansi.Strip(next.View()), "hello") {
+	if !strings.Contains(ansi.Strip(next.(model).render()), "hello") {
 		t.Error("scrolled past the text")
 	}
 }
@@ -279,7 +278,7 @@ func TestDaysAndSpoilers(t *testing.T) {
 	m := roomWithTimeline(t,
 		matrix.Message{ID: "$1", Sender: "@bob:example.org", SenderName: "Bob", Body: "late", Time: day},
 		matrix.Message{ID: "$2", Sender: "@bob:example.org", SenderName: "Bob", Body: "x", HTML: "a <span data-mx-spoiler>secret</span>", Time: day.Add(2 * time.Minute)})
-	view := ansi.Strip(m.View())
+	view := ansi.Strip(m.render())
 	if !strings.Contains(view, "Sun, 1 Mar 2026") || !strings.Contains(view, "Mon, 2 Mar 2026") || strings.Count(view, "Bob ") != 2 {
 		t.Error("a new day needs a line and a new header")
 	}
@@ -289,7 +288,7 @@ func TestDaysAndSpoilers(t *testing.T) {
 		t.Error("enter does not reveal the spoiler")
 	}
 	config.AppConfig.App.DateFormat = ""
-	if strings.Contains(ansi.Strip(m.View()), "2026") {
+	if strings.Contains(ansi.Strip(m.render()), "2026") {
 		t.Error("an empty date format hides the line")
 	}
 }
@@ -301,7 +300,7 @@ func TestViewFitsWithThread(t *testing.T) {
 		m, _ = update(t, m, "enter")
 		next, _ := m.Update(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
 		m = next.(model)
-		lines := strings.Split(m.View(), "\n")
+		lines := strings.Split(m.render(), "\n")
 		if len(lines) != size[1] {
 			t.Errorf("%v: %d lines", size, len(lines))
 		}

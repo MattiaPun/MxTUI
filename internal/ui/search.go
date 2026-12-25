@@ -6,10 +6,10 @@ import (
 	"strings"
 	"time"
 
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/MattiaPun/MxTUI/internal/config"
 	"github.com/MattiaPun/MxTUI/internal/matrix"
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 )
 
@@ -116,9 +116,9 @@ func (m *model) handleSearch(msg searchMsg) tea.Cmd {
 }
 
 // searchKeys: enter searches changed words, or opens the selected result.
-func (m *model) searchKeys(msg tea.KeyMsg) tea.Cmd {
+func (m *model) searchKeys(msg tea.Msg) tea.Cmd {
 	s := &m.search
-	key := msg.String()
+	key := keyOf(msg)
 	switch {
 	case keyMatches(key, config.AppConfig.Keybinds.Global.Back):
 		m.closeSearch()
@@ -218,7 +218,8 @@ func (s searchState) row(i int) (first, second string) {
 	switch s.mode {
 	case searchMessages:
 		h := s.hits[i]
-		return h.RoomName, shortDate(h.Msg.Time.Local(), time.Now()) + " " + matrix.OneLine(h.Msg.SenderName+": "+preview(&h.Msg))
+		// The text has a line of its own: the list is narrow and names are long
+		return shortDate(h.Msg.Time.Local(), time.Now()) + " " + h.RoomName + " · " + matrix.OneLine(h.Msg.SenderName), matrix.OneLine(preview(&h.Msg))
 	case searchPeople:
 		p := s.people[i]
 		if p.Name == "" {

@@ -31,8 +31,8 @@ A lightweight, keyboard-first Matrix client for the terminal. It reuses SubTUI's
 | Concern | Choice | Why |
 |---|---|---|
 | Language | Go 1.26 | mautrix v0.34 requires it (SubTUI uses 1.25) |
-| TUI | `bubbletea`, `bubbles` (textinput, textarea, viewport), `lipgloss` | Same as SubTUI |
-| Overlays | `rmhubbert/bubbletea-overlay` | Same popup system as SubTUI |
+| TUI | Bubble Tea v2: `charm.land/bubbletea/v2`, `charm.land/bubbles/v2` (textinput, textarea), `charm.land/lipgloss/v2` | SubTUI is still on v1 |
+| Overlays | `lipgloss/v2` compositor, see `modal.go` | No extra dependency; every popup fits the terminal |
 | Mouse | `lrstanley/bubblezone` | Same as SubTUI |
 | Images | `charmbracelet/x/mosaic` + `golang.org/x/image/webp` | Same pixel-art rendering as SubTUI cover art |
 | Config | `pelletier/go-toml/v2`, embedded defaults | Same as SubTUI |
@@ -191,7 +191,7 @@ Reference: Draft C on the layout canvas (https://claude.ai/artifact/DYyiGTfQtUC8
 - **Overlays** (centered `popupStyle` over a dimmed background): verification (as in Draft C), help, emoji picker, confirm dialogs, room directory, create room, device list, recovery key.
 - **Full-screen view** (like SubTUI's media player): room info and members.
 - Focus moves with `tab` / `shift+tab`: rail, room list, timeline, composer, thread. The focused pane gets `activeBorderStyle`.
-- **Narrow terminals**: below ~140 cols the thread panel replaces the timeline instead of sitting beside it. Below ~100 cols the spaces rail collapses into the room list header (`< Home >` selector). Below 50×25: SubTUI's "too small" screen.
+- **Narrow terminals**: below ~140 cols the thread panel replaces the timeline instead of sitting beside it. Below ~100 cols the spaces rail collapses into the room list header (`< Home >` selector). Below 50×24: SubTUI's "too small" screen.
 
 ---
 

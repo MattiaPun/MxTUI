@@ -4,7 +4,9 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
+	"github.com/charmbracelet/x/ansi"
 	"go.mau.fi/util/emojishortcodes"
 	"go.mau.fi/util/variationselector"
 )
@@ -48,4 +50,28 @@ func useEmoji(recent []string, e string) []string {
 		}
 	}
 	return out
+}
+
+// joinsEmoji is true once the terminal reports that it draws an emoji of
+// several code points, such as a family or a skin tone, as one (mode 2027).
+// tmux does not.
+var joinsEmoji bool
+
+// splitEmoji is for the other terminals. They count every code point of such
+// an emoji, so the rest of the line would move and lose its border: only the
+// first one stays, padded to the width the layout counted.
+func splitEmoji(s string) string {
+	var out strings.Builder
+	var state byte
+	for len(s) > 0 {
+		seq, width, n, next := ansi.DecodeSequence(s, state, nil)
+		if width > 0 && n > 1 && ansi.StringWidthWc(seq) != width {
+			r, _ := utf8.DecodeRuneInString(seq)
+			seq = string(r)
+			seq += strings.Repeat(" ", max(width-ansi.StringWidthWc(seq), 0))
+		}
+		out.WriteString(seq)
+		s, state = s[n:], next
+	}
+	return out.String()
 }

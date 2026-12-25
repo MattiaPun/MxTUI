@@ -8,10 +8,10 @@ import (
 	"strings"
 	"time"
 
+	"charm.land/lipgloss/v2"
 	"github.com/MattiaPun/MxTUI/internal/config"
 	"github.com/MattiaPun/MxTUI/internal/format"
 	"github.com/MattiaPun/MxTUI/internal/matrix"
-	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 )
 
@@ -27,14 +27,15 @@ func (m model) timelineContent() string {
 	}
 	room := m.openRoomData()
 	if room == nil {
-		hint := subtleStyle.Render("Select a room with enter.")
+		kb := config.AppConfig.Keybinds
+		hint := strings.Join(wrap(subtleStyle.Render("Select a room with "+join(kb.Navigation.Select)+". Press "+join(kb.Global.Help)+" for all keys."), width), "\n")
 		if m.syncErr != "" {
-			hint = warningStyle.Render(matrix.OneLine(m.syncErr))
+			hint = strings.Join(wrap(warningStyle.Render(matrix.OneLine(m.syncErr)), width), "\n")
 		}
-		return header + "\n\n" + hint
+		return header + "\n" + hint
 	}
 	if room.Invite {
-		return header + "\n\n" + subtleStyle.Render("You are invited to this room.")
+		return header + "\n" + subtleStyle.Render("You are invited to this room.")
 	}
 
 	lines, owner := m.timelineRows()
@@ -49,14 +50,6 @@ func (m model) timelineContent() string {
 		visible = append(visible, gutter+lines[i])
 	}
 
-	if start == 0 && (m.inThread && m.threadLoading || !m.inThread && m.paginating) {
-		what := "Loading history..."
-		if m.inThread {
-			what = "Loading thread..."
-		}
-		visible = append([]string{" " + subtleStyle.Render(what)}, visible...)
-	}
-
 	// Chat sticks to the bottom: pad short timelines on top
 	for len(visible) < height {
 		visible = append([]string{""}, visible...)
@@ -65,49 +58,69 @@ func (m model) timelineContent() string {
 		visible = visible[len(visible)-height:]
 	}
 
-	return header + "\n\n" + strings.Join(visible, "\n")
+	return header + "\n" + strings.Join(visible, "\n")
 }
 
-// threadHeader also shows the status when the thread hides the room header.
+// threadHeader is two lines too. The second one is the status when the thread
+// hides the room header.
 func (m model) threadHeader(width int) string {
 	right := subtleStyle.Render(join(config.AppConfig.Keybinds.Global.Back) + " close")
-	if m.status != "" && m.layout().threadW == 0 {
-		right = warningStyle.Render(ansi.Truncate(matrix.OneLine(m.status), width*2/3, "…"))
+	status := ""
+	if m.threadLoading {
+		status = "Loading thread..."
 	}
-	return headerLine(lipgloss.NewStyle().Bold(true).Render("THREAD"), right, width)
+	if m.layout().threadW > 0 {
+		return headerLine(boldStyle.Render("THREAD"), right, width) + "\n" + subtleStyle.Render(status)
+	}
+	return headerLine(boldStyle.Render("THREAD"), right, width) + "\n" + m.statusLine(status, width)
 }
 
+// timelineHeader is two lines: the room with its state, then the last status.
 func (m model) timelineHeader(width int) string {
-	left := lipgloss.NewStyle().Bold(true).Render("MxTUI")
+	left := boldStyle.Render("MxTUI")
+	var right []string // Most important first: the last ones go when space is short
 	if room := m.openRoomData(); room != nil {
-		left = lipgloss.NewStyle().Bold(true).Render(room.Name)
+		left = boldStyle.Render(room.Name)
 		if room.Topic != "" {
-			left += subtleStyle.Render(" · " + firstLine(room.Topic))
+			left += subtleStyle.Render(" · " + matrix.OneLine(room.Topic))
+		}
+		if room.Encrypted {
+			right = append(right, m.trustLabel(room.ID))
 		}
 	}
-
-	var right []string
-	if room := m.openRoomData(); room != nil && room.Encrypted {
-		right = append(right, m.trustLabel(room.ID))
+	sync := subtleStyle.Render(m.syncMode)
+	if m.syncMode == matrix.ModeOffline {
+		sync = warningStyle.Render(m.syncMode)
+		right = append([]string{sync}, right...)
 	}
 	if st := m.e2ee.status; st.CrossSigning && !st.Verified {
 		right = append(right, warningStyle.Render("unverified session ("+join(config.AppConfig.Keybinds.Other.VerifySession)+")"))
 	}
-	if m.status != "" {
-		right = append(right, warningStyle.Render(ansi.Truncate(matrix.OneLine(m.status), width/2, "…")))
+	if m.syncMode != matrix.ModeOffline && lipgloss.Width(sync) <= width/2 {
+		right = append(right, sync)
 	}
-	switch m.syncMode {
-	case matrix.ModeOffline:
-		right = append(right, warningStyle.Render(m.syncMode))
-	default:
-		right = append(right, subtleStyle.Render(m.syncMode))
+	for len(right) > 1 && lipgloss.Width(strings.Join(right, "  ")) > width/2 {
+		right = right[:len(right)-1]
 	}
-	return headerLine(left, strings.Join(right, "  "), width)
+	rightText := ansi.Truncate(strings.Join(right, "  "), max(width/2, 1), "…")
+
+	status := ""
+	if m.paginating {
+		status = "Loading history..."
+	}
+	return headerLine(left, rightText, width) + "\n" + m.statusLine(status, width)
+}
+
+// statusLine shows the last status, or else what runs in the background.
+func (m model) statusLine(background string, width int) string {
+	if m.status == "" {
+		return subtleStyle.Render(background)
+	}
+	return warningStyle.Render(ansi.Truncate(matrix.OneLine(m.status), width, "…"))
 }
 
 func headerLine(left, right string, width int) string {
-	leftWidth := max(width-lipgloss.Width(right)-1, 1)
-	left = lipgloss.NewStyle().MaxWidth(leftWidth).Render(left)
+	left = ansi.Truncate(left, max(width-lipgloss.Width(right)-1, 1), "…")
 	gap := strings.Repeat(" ", max(width-lipgloss.Width(left)-lipgloss.Width(right), 1))
 	return left + gap + right
 }
@@ -200,7 +213,7 @@ func (m model) timelineRows() (lines []string, owner []int) {
 		}
 		avatar := m.avatarLines(msg.Avatar, msg.Sender)
 		stamp := subtleStyle.Render(msg.Time.Local().Format(config.AppConfig.App.TimestampFormat))
-		add(i, avatar[0]+" "+nickStyle(msg.Sender).Bold(true).Render(msg.SenderName)+" "+stamp)
+		add(i, avatar[0]+" "+nickStyle(msg.Sender).Bold(true).Render(ansi.Truncate(msg.SenderName, max(bodyWidth-lipgloss.Width(stamp)-1, 1), "…"))+" "+stamp)
 		for j, l := range body {
 			if j == 0 {
 				add(i, avatar[1]+" "+l)

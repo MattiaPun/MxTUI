@@ -29,7 +29,7 @@ const (
 // Layout breakpoints from PLAN.md section 4.
 const (
 	minWidth         = 50
-	minHeight        = 25
+	minHeight        = 24 // The usual 80x24 terminal fits
 	railBreakpoint   = 100
 	railWidth        = 4   // Box width with padding, 6 columns with borders
 	threadBreakpoint = 140 // From here a thread gets its own column
@@ -37,7 +37,6 @@ const (
 	avatarH          = 2
 	infoAvatarW      = 12
 	infoAvatarH      = 6
-	composerInner    = 2 // Typing line plus one input line
 	composerMaxRows  = 5
 	groupingMinutes  = 5
 )

@@ -4,11 +4,20 @@ import (
 	"slices"
 	"strings"
 
+	"charm.land/bubbles/v2/textinput"
+	tea "charm.land/bubbletea/v2"
 	"github.com/MattiaPun/MxTUI/internal/config"
 	"github.com/MattiaPun/MxTUI/internal/matrix"
-	"github.com/charmbracelet/bubbles/textinput"
-	tea "github.com/charmbracelet/bubbletea"
 )
+
+// keyOf names a pressed key. It is empty for other messages: a paste runs
+// through the key handlers too, matches no binding and ends in the input.
+func keyOf(msg tea.Msg) string {
+	if k, ok := msg.(tea.KeyPressMsg); ok {
+		return k.String()
+	}
+	return ""
+}
 
 func keyMatches(key string, bindings []string) bool {
 	for _, k := range bindings {
@@ -36,9 +45,12 @@ func clamp(v, lo, hi int) int {
 	return max(lo, min(v, hi))
 }
 
-func (m model) handleKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	key := msg.String()
+func (m model) handleKeys(msg tea.Msg) (tea.Model, tea.Cmd) {
+	key := keyOf(msg)
 	kb := config.AppConfig.Keybinds
+	if key != "" && m.focus != focusComposer {
+		m.status = "" // Seen: the next key clears it
+	}
 
 	if keyMatches(key, kb.Global.HardQuit) {
 		if m.client != nil {
@@ -89,6 +101,10 @@ func (m model) handleKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	}
 	if m.focus == focusComposer {
 		return m.composerKeys(msg)
+	}
+
+	if key == "" {
+		return m, nil // Pasted with no input focused
 	}
 
 	if keyMatches(key, kb.Global.Help) {
@@ -239,7 +255,6 @@ func (m *model) showRoom(room matrix.Room) tea.Cmd {
 		clear(m.revealed)
 		m.replyTo, m.editing, m.cursorMsg, m.anchor = "", "", "", ""
 		m.composer.Reset()
-		m.composer.SetHeight(1)
 	}
 	m.openRoom = room.ID
 	m.scroll = 0
@@ -324,8 +339,8 @@ func (m model) loginFields() int {
 	return 3
 }
 
-func (m model) loginKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	key := msg.String()
+func (m model) loginKeys(msg tea.Msg) (tea.Model, tea.Cmd) {
+	key := keyOf(msg)
 
 	// Waiting for the browser approval: only cancel works
 	if m.browser != nil || m.loading {

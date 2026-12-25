@@ -2,17 +2,17 @@ package ui
 
 import (
 	"fmt"
+	"math"
 	"sort"
 	"strings"
 	"time"
 	"unicode/utf8"
 
+	"charm.land/bubbles/v2/textarea"
+	"charm.land/bubbles/v2/textinput"
+	tea "charm.land/bubbletea/v2"
 	"github.com/MattiaPun/MxTUI/internal/config"
 	"github.com/MattiaPun/MxTUI/internal/matrix"
-	"github.com/charmbracelet/bubbles/textarea"
-	"github.com/charmbracelet/bubbles/textinput"
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
 )
 
 var commands = []string{"/dm", "/html", "/invite", "/join", "/leave", "/me", "/nick", "/plain", "/react", "/shrug", "/topic", "/upload"}
@@ -27,24 +27,25 @@ func newComposer() textarea.Model {
 	ta.Prompt = "> "
 	ta.ShowLineNumbers = false
 	ta.CharLimit = 0
-	ta.MaxHeight = 0
-	ta.SetHeight(1)
-	ta.FocusedStyle.CursorLine = lipgloss.NewStyle()
-	ta.FocusedStyle.Placeholder = subtleStyle
-	ta.BlurredStyle.Placeholder = subtleStyle
+	ta.DynamicHeight = true // Grows with the wrapped text
+	ta.MaxHeight = composerMaxRows
+	ta.MaxContentHeight = math.MaxInt32 // Or MaxHeight would limit the text itself
+	ta.SetStyles(composerStyles())
 	ta.KeyMap.InsertNewline.SetEnabled(false) // Our own newline binding inserts it
 	return ta
+}
+
+func composerStyles() textarea.Styles {
+	st := textarea.DefaultDarkStyles()
+	plain := textarea.StyleState{Placeholder: subtleStyle}
+	st.Focused, st.Blurred = plain, plain
+	return st
 }
 
 func newInput(prompt string) textinput.Model {
 	in := textinput.New()
 	in.Prompt = prompt
 	return in
-}
-
-// composerRows is the input height: it grows with the text up to a limit.
-func (m model) composerRows() int {
-	return clamp(m.composer.LineCount(), 1, composerMaxRows)
 }
 
 func (m *model) focusComposer() tea.Cmd {
@@ -63,8 +64,8 @@ func (m *model) leaveComposer() {
 	}
 }
 
-func (m model) composerKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	key := msg.String()
+func (m model) composerKeys(msg tea.Msg) (tea.Model, tea.Cmd) {
+	key := keyOf(msg)
 	kb := config.AppConfig.Keybinds.Composer
 
 	if m.openRoom == "" {
@@ -102,10 +103,8 @@ func (m model) composerKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	default:
 		var cmd tea.Cmd
 		m.composer, cmd = m.composer.Update(msg)
-		m.composer.SetHeight(m.composerRows())
 		return m, tea.Batch(cmd, m.typing())
 	}
-	m.composer.SetHeight(m.composerRows())
 	return m, nil
 }
 
@@ -150,7 +149,6 @@ func (m model) submit() (tea.Model, tea.Cmd) {
 		}
 		if d == nil {
 			m.composer.Reset()
-			m.composer.SetHeight(1)
 			return m, tea.Batch(stop, cmd)
 		}
 		draft = *d
@@ -164,7 +162,6 @@ func (m model) submit() (tea.Model, tea.Cmd) {
 	}
 	m.replyTo, m.editing = "", ""
 	m.composer.Reset()
-	m.composer.SetHeight(1)
 	m.cursorMsg, m.scroll = "", 0 // Jump to the newest message
 	return m, tea.Batch(stop, sendCmd(m.client, m.openRoom, draft, text))
 }
@@ -267,7 +264,7 @@ func (m *model) complete() {
 	for m.composer.Line() > row {
 		m.composer.CursorUp()
 	}
-	m.composer.SetCursor(col)
+	m.composer.SetCursorColumn(col)
 }
 
 // cursorIndex is the byte offset of the cursor in the textarea's value.

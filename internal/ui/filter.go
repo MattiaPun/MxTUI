@@ -4,9 +4,9 @@ import (
 	"slices"
 	"strings"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/MattiaPun/MxTUI/internal/config"
 	"github.com/MattiaPun/MxTUI/internal/matrix"
-	tea "github.com/charmbracelet/bubbletea"
 )
 
 // roomList is what the room list shows: the rooms of the selected space
@@ -29,10 +29,9 @@ func (m model) roomList() []matrix.Room {
 // filterKeys edits the filter line. Every key filters at once: it is local,
 // so it needs no debounce. The first key loads every room into the client.
 // enter keeps the filter, esc clears it.
-func (m model) filterKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	key := msg.String()
+func (m model) filterKeys(msg tea.Msg) (tea.Model, tea.Cmd) {
+	key := keyOf(msg)
 	kb := config.AppConfig.Keybinds
-	m.filter.Width = max(m.layout().listW-2-3, 1) // Prompt and cursor
 	switch {
 	case keyMatches(key, kb.Search.FilterNext), keyMatches(key, kb.Search.FilterPrev):
 		if keyMatches(key, kb.Search.FilterNext) {

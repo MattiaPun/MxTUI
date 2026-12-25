@@ -1,22 +1,14 @@
 package ui
 
 import (
+	"fmt"
 	"reflect"
 	"strings"
 
+	"charm.land/lipgloss/v2"
 	"github.com/MattiaPun/MxTUI/internal/config"
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 )
-
-func (m ContentModel) Init() tea.Cmd                           { return nil }
-func (m ContentModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) { return m, nil }
-func (m ContentModel) View() string                            { return m.Content }
-
-func (m BackgroundWrapper) Init() tea.Cmd                           { return nil }
-func (m BackgroundWrapper) Update(msg tea.Msg) (tea.Model, tea.Cmd) { return m, nil }
-func (m BackgroundWrapper) View() string                            { return m.RenderedView }
 
 const (
 	helpLabel  = 22
@@ -32,7 +24,7 @@ func helpSections(width int) [][]string {
 	var out [][]string
 	kb := reflect.ValueOf(config.AppConfig.Keybinds)
 	for i := range kb.NumField() {
-		block := []string{lipgloss.NewStyle().Bold(true).Render(title(kb.Type().Field(i).Tag.Get("toml")))}
+		block := []string{boldStyle.Render(title(kb.Type().Field(i).Tag.Get("toml")))}
 		for j := range kb.Field(i).NumField() {
 			keys, _ := kb.Field(i).Field(j).Interface().([]string)
 			text := "not set"
@@ -72,12 +64,14 @@ func fillColumns(blocks [][]string, n int) [][]string {
 	}
 }
 
-// helpLines is the whole help text, and the number of lines that fit.
+const helpWidth = 3*helpColumn + 2*2
+
+// helpLines is the whole help text, and the number of lines that fit: the
+// title, the hints and the blank lines around them take four.
 func (m model) helpLines() ([]string, int) {
-	inner := m.width - 6 // Border and padding of the popup
-	n := clamp((inner+2)/(helpColumn+2), 1, 3)
+	inner := m.popupWidth(helpWidth)
 	width := min(helpColumn, inner)
-	cols := fillColumns(helpSections(width), n)
+	cols := fillColumns(helpSections(width), max((inner+2)/(helpColumn+2), 1))
 	parts := make([]string, 0, 2*len(cols))
 	for i, col := range cols {
 		if i > 0 {
@@ -85,7 +79,7 @@ func (m model) helpLines() ([]string, int) {
 		}
 		parts = append(parts, lipgloss.NewStyle().Width(width).Render(strings.Join(col, "\n")))
 	}
-	return strings.Split(lipgloss.JoinHorizontal(lipgloss.Top, parts...), "\n"), max(m.height-4-4, 1) // Popup edges, title and footer
+	return strings.Split(lipgloss.JoinHorizontal(lipgloss.Top, parts...), "\n"), max(m.popupHeight()-4, 1)
 }
 
 func (m *model) scrollHelp(key string) {
@@ -108,14 +102,13 @@ func (m *model) scrollHelp(key string) {
 
 func (m model) helpPopup() string {
 	lines, height := m.helpLines()
-	footer := "[" + join(config.AppConfig.Keybinds.Global.Back) + "] Close"
+	hints := []string{"[esc] Close"}
 	if len(lines) > height {
 		start := clamp(m.helpScroll, 0, len(lines)-height) // The terminal may have grown
+		hints = append(hints, "[up/down] Scroll", fmt.Sprintf("%d-%d/%d", start+1, start+height, len(lines)))
 		lines = lines[start : start+height]
-		footer += "   [" + ansi.Truncate(join(config.AppConfig.Keybinds.Navigation.Down), 10, "…") + "] Scroll"
 	}
-	return popupStyle.Render(lipgloss.NewStyle().Bold(true).Render("Keybinds") + "\n\n" +
-		strings.Join(lines, "\n") + "\n\n" + subtleStyle.Render(footer))
+	return m.popup(helpWidth, boldStyle.Render("Keybinds"), lines, hints...)
 }
 
 func join(keys []string) string { return strings.Join(keys, ", ") }

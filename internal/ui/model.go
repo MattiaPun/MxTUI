@@ -7,9 +7,9 @@ import (
 	"github.com/MattiaPun/MxTUI/internal/matrix"
 	"time"
 
-	"github.com/charmbracelet/bubbles/textarea"
-	"github.com/charmbracelet/bubbles/textinput"
-	tea "github.com/charmbracelet/bubbletea"
+	"charm.land/bubbles/v2/textarea"
+	"charm.land/bubbles/v2/textinput"
+	tea "charm.land/bubbletea/v2"
 )
 
 // --- MODEL ---
@@ -96,15 +96,6 @@ type model struct {
 	search  searchState // Results that replace the room list, see search.go
 	jump    jumpState   // Message to show once its history is loaded, see jump.go
 }
-
-type ContentModel struct {
-	Content string
-}
-
-type BackgroundWrapper struct {
-	RenderedView string
-}
-
 type loginResultMsg struct {
 	acc config.Account
 	err error

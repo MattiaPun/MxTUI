@@ -1,7 +1,7 @@
 package ui
 
 import (
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 )
 
 const wheelLines = 3
@@ -10,21 +10,23 @@ const wheelLines = 3
 // message or a space, or opens a room. A second click on a message opens its
 // thread. Popups and the full-screen views only take keys.
 func (m model) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
-	wheel := 0
+	mouse, wheel := msg.Mouse(), 0
+	_, click := msg.(tea.MouseClickMsg)
 	switch {
-	case msg.Button == tea.MouseButtonWheelUp:
+	case mouse.Button == tea.MouseWheelUp:
 		wheel = -1
-	case msg.Button == tea.MouseButtonWheelDown:
+	case mouse.Button == tea.MouseWheelDown:
 		wheel = 1
-	case msg.Button != tea.MouseButtonLeft || msg.Action != tea.MouseActionPress:
+	case mouse.Button != tea.MouseLeft || !click:
 		return m, nil
 	}
-	if m.viewMode != viewMain || m.width < minWidth || m.height < minHeight || m.popupShown() {
+	if m.viewMode != viewMain || m.width < minWidth || m.height < minHeight ||
+		m.rs.info != nil || m.activePopup() != "" {
 		return m, nil
 	}
 
 	l := m.layout()
-	x, y := msg.X, msg.Y-1 // Line inside the borders
+	x, y := mouse.X, mouse.Y-1 // Line inside the borders
 	if y < 0 || y >= l.listH {
 		return m, nil
 	}
@@ -135,10 +137,4 @@ func (m model) mouseRooms(y, wheel int) (tea.Model, tea.Cmd) {
 	m.focus = focusRooms
 	m.cursorRooms = rows[i]
 	return m.openSelectedRoom()
-}
-
-// popupShown reports whether something covers the panes.
-func (m model) popupShown() bool {
-	return m.e2eeShown() || m.confirmLogout || m.confirmDelete != "" || m.reacting ||
-		m.rs.popup != ropNone || m.showHelp || m.rs.info != nil
 }
