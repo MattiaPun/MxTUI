@@ -2,9 +2,11 @@ package matrix
 
 import (
 	"context"
+	"errors"
 	"iter"
 	"maps"
 	"slices"
+	"time"
 
 	"maunium.net/go/mautrix"
 	"maunium.net/go/mautrix/event"
@@ -254,6 +256,49 @@ func (c *Client) receive(r *roomData, evt *event.Event) (*event.Event, Message, 
 		msg.Body = utdBody(utdErr)
 	}
 	return evt, msg, ok
+}
+
+// FetchMessage returns one message of a joined room, from the server when it
+// is not loaded.
+func (c *Client) FetchMessage(ctx context.Context, roomID, eventID string) (Message, error) {
+	rid := id.RoomID(roomID)
+	c.mu.Lock()
+	r := c.rooms[rid]
+	if r == nil || r.Left {
+		c.mu.Unlock()
+		return Message{}, errors.New("not in this room anymore")
+	}
+	if msg := r.find(eventID); msg != nil {
+		defer c.mu.Unlock()
+		return c.show(r, *msg), nil
+	}
+	c.mu.Unlock()
+
+	evt, err := c.cli.GetEvent(ctx, rid, id.EventID(eventID))
+	if err != nil {
+		return Message{}, err
+	}
+	evts := []*event.Event{evt}
+	edit := evt.Unsigned.Relations.GetLatestEdit()
+	if edit != nil {
+		evts = append(evts, edit)
+	}
+	c.fetchSenderDevices(ctx, rid, evts)
+
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	_, msg, ok := c.receive(r, evt)
+	if !ok {
+		return Message{}, errors.New("this event is not a message")
+	}
+	if edit != nil && edit.Sender == evt.Sender && msg.Kind != KindRedacted && msg.Kind != KindEncrypted {
+		edit, _, _ = c.receive(r, edit)
+		if content := edit.Content.AsMessage(); content.NewContent != nil {
+			fillContent(&msg, content.NewContent)
+			msg.Edited, msg.EditedAt = true, time.UnixMilli(edit.Timestamp)
+		}
+	}
+	return c.show(r, msg), nil
 }
 
 // Pages of a thread to load: 1000 events, reactions and edits included.

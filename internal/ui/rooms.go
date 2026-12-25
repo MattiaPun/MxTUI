@@ -24,6 +24,7 @@ const (
 	ropCreate    // Create a room or space
 	ropPrompt    // One line of text, see the prompt consts
 	ropNotify    // Notification level of a room
+	ropJoin      // Confirm joining a room that is not in the list, see askJoin
 )
 
 // What a prompt is for.
@@ -51,9 +52,10 @@ type roomState struct {
 	info     *infoState
 
 	popup  int
-	opened int    // Counts the popups, to know whose result comes in
-	room   string // Room the popup is about
-	user   string // Member the prompt is about
+	opened int      // Counts the popups, to know whose result comes in
+	room   string   // Room the popup is about
+	via    []string // Servers to join it through, for ropJoin
+	user   string   // Member the prompt is about
 	err    string
 	busy   bool
 	prompt int
@@ -122,6 +124,13 @@ func (s *roomState) ask(prompt int, room, user string) tea.Cmd {
 	}
 	s.input = newInput(label)
 	return s.input.Focus()
+}
+
+// askJoin asks before joining a room that something else named, such as a
+// link. address is an alias or a room ID, via the servers that know it.
+func (s *roomState) askJoin(address string, via []string) {
+	s.open(ropJoin, address)
+	s.via = via
 }
 
 // --- COMMANDS ---
@@ -565,6 +574,15 @@ func (m model) popupKeys(msg tea.Msg) (model, tea.Cmd) {
 		case "n":
 			s.busy = true
 			return m, memberCmd("invite declined", func(ctx context.Context) error { return client.Leave(ctx, room) })
+		}
+
+	case ropJoin:
+		switch key {
+		case "y", "enter":
+			s.busy = true
+			return m, joinCmd(client, room, s.via...)
+		case "n":
+			s.open(ropNone, "")
 		}
 
 	case ropLeave:

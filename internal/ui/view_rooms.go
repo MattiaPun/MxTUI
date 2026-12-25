@@ -83,6 +83,11 @@ func (m model) roomPopup() string {
 		}
 		hints = []string{"[y] Join", "[n] Decline", "[esc] Later"}
 
+	case ropJoin:
+		title = "Join this room?"
+		body = []string{highlightStyle.Render(ansi.Truncate(matrix.OneLine(s.room), 2*width, "…")), "", "You are not in this room yet."}
+		hints = []string{"[y] Join", "[n] Cancel"}
+
 	case ropLeave:
 		title = "Leave " + name + "?"
 		body = []string{"You may need a new invite to come back. Forgetting it also removes its history from your account."}

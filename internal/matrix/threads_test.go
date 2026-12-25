@@ -185,3 +185,36 @@ func TestReplyInThread(t *testing.T) {
 		t.Errorf("reply: %+v", rel)
 	}
 }
+
+func TestFetchMessage(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasSuffix(r.URL.Path, "/event/$old") {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = fmt.Fprint(w, strings.TrimSuffix(textEvent("$old", "bob", 1000, "first", inThread("$root")), "}")+
+			`,"unsigned":{"m.relations":{"m.replace":{"type":"m.room.message","event_id":"$e","sender":"@bob:example.org","origin_server_ts":2000,"content":{"msgtype":"m.text","body":"* fixed","m.new_content":{"msgtype":"m.text","body":"fixed"},"m.relates_to":{"rel_type":"m.replace","event_id":"$old"}}}}}}`)
+	}))
+	defer srv.Close()
+	c, err := New(config.Account{Homeserver: srv.URL, UserID: "@me:example.org", AccessToken: "x"}, func(any) {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.applyRoom(roomID, roomUpdate{Timeline: events(t, textEvent("$new", "bob", 3000, "new", ""))})
+	ctx := context.Background()
+	if msg, err := c.FetchMessage(ctx, roomID.String(), "$new"); err != nil || msg.Body != "new" {
+		t.Errorf("loaded: %+v %v", msg, err)
+	}
+	if msg, err := c.FetchMessage(ctx, roomID.String(), "$old"); err != nil || msg.Body != "fixed" || !msg.Edited || msg.ThreadRoot != "$root" {
+		t.Errorf("from the server: %+v %v", msg, err)
+	}
+	if got := timelineIDs(c.Timeline(roomID.String())); got != "$new" {
+		t.Errorf("timeline %q: the message leaked in", got)
+	}
+	if _, err := c.FetchMessage(ctx, roomID.String(), "$none"); err == nil {
+		t.Error("no error for an unknown message")
+	}
+	if _, err := c.FetchMessage(ctx, "!gone:example.org", "$new"); err == nil {
+		t.Error("no error for an unknown room")
+	}
+}

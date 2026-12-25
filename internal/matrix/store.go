@@ -30,7 +30,7 @@ const (
 // stateVersion grows when sync asks for more room state than before. Older
 // files keep their rooms, but sync starts over to fetch what they lack, and
 // the messages come again in the current form.
-const stateVersion = 3
+const stateVersion = 4
 
 // Timeline messages kept per room in the state file.
 const savedTimeline = 100
