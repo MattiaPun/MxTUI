@@ -24,6 +24,20 @@ func (s v2Syncer) OnFailedSync(_ *mautrix.RespSync, err error) (time.Duration, e
 	return 5 * time.Second, nil
 }
 
+// ProcessResponse saves the token once the batch is handled. When sync
+// stopped halfway the token stays, so the server sends the room keys again.
+func (s v2Syncer) ProcessResponse(ctx context.Context, resp *mautrix.RespSync, since string) error {
+	err := s.DefaultSyncer.ProcessResponse(ctx, resp, since)
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	// Also after an error, which is a panic: the same batch would panic again
+	s.c.mu.Lock()
+	defer s.c.mu.Unlock()
+	s.c.nextBatch, s.c.dirty = resp.NextBatch, true
+	return err
+}
+
 // setupSyncer installs the /sync v2 syncer. The crypto helper needs it even
 // under sliding sync. The client is its own sync store: next_batch is saved
 // together with the room state it belongs to.
@@ -96,12 +110,9 @@ func (c *Client) LoadFilterID(context.Context, id.UserID) (string, error) {
 	return "", nil
 }
 
-func (c *Client) SaveNextBatch(_ context.Context, _ id.UserID, token string) error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.nextBatch, c.dirty = token, true
-	return nil
-}
+// SaveNextBatch does nothing: mautrix calls it before it handles the batch.
+// See v2Syncer.ProcessResponse.
+func (c *Client) SaveNextBatch(context.Context, id.UserID, string) error { return nil }
 
 func (c *Client) LoadNextBatch(context.Context, id.UserID) (string, error) {
 	c.mu.Lock()

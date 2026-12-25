@@ -175,10 +175,16 @@ func (c *Client) saveState() error {
 	// by the file mode only, for an instant timeline after a restart. Encrypt
 	// the file with the pickle key if the data dir is not trusted.
 	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0600); err != nil {
-		return err
+	err = os.WriteFile(tmp, data, 0600)
+	if err == nil {
+		err = os.Rename(tmp, path)
 	}
-	return os.Rename(tmp, path)
+	if err != nil {
+		c.mu.Lock()
+		c.dirty = true // Try again at the next autosave
+		c.mu.Unlock()
+	}
+	return err
 }
 
 // openCrypto opens the crypto store and installs its state store on the

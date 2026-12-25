@@ -65,3 +65,29 @@ func TestSaveCredentialsMode(t *testing.T) {
 		t.Errorf("credentials mode = %v, want 0600", info.Mode().Perm())
 	}
 }
+
+// Dotfile managers link the config: keep the link, replace its target.
+func TestSaveKeepsSymlink(t *testing.T) {
+	dir := t.TempDir()
+	target, link := filepath.Join(dir, "real.toml"), filepath.Join(dir, "link.toml")
+	if err := os.WriteFile(target, []byte("old"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeFile(link, []byte("new"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Lstat(link)
+	if err != nil || info.Mode()&os.ModeSymlink == 0 {
+		t.Error("the link was replaced by a file")
+	}
+	data, _ := os.ReadFile(target)
+	if info, _ := os.Stat(target); string(data) != "new" || info.Mode().Perm() != 0600 {
+		t.Errorf("target = %q, mode %v", data, info.Mode())
+	}
+	if files, _ := os.ReadDir(dir); len(files) != 2 {
+		t.Error("temporary file left behind")
+	}
+}

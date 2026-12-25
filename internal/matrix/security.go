@@ -55,7 +55,7 @@ type IdentityWarningMsg struct {
 // resumes the key backup.
 func (c *Client) setupSecurity(ctx context.Context) {
 	c.loadCrossSigningSecrets(ctx)
-	hasKeys, _, err := c.mach.GetOwnVerificationStatus(ctx)
+	hasKeys, _, err := c.ownStatus(ctx)
 	if err != nil {
 		c.sendSecurity(SecurityMsg{Ready: true, Err: err.Error()})
 		return
@@ -66,6 +66,8 @@ func (c *Client) setupSecurity(ctx context.Context) {
 		case errors.Is(err, ErrNeedPassword):
 			c.sendSecurity(SecurityMsg{Ready: true, NeedPassword: true})
 			return
+		case key != "" && err != nil:
+			log.Printf("[CRYPTO] Setup: %v", err)
 		case err != nil:
 			c.sendSecurity(SecurityMsg{Ready: true, Err: "cross-signing setup: " + err.Error()})
 			return
@@ -87,11 +89,28 @@ func (c *Client) sendSecurity(msg SecurityMsg) {
 	c.send(msg)
 }
 
+// ownStatus reports whether the account has cross-signing keys, and whether
+// they signed this device.
+func (c *Client) ownStatus(ctx context.Context) (hasKeys, verified bool, err error) {
+	hasKeys, verified, err = c.mach.GetOwnVerificationStatus(ctx)
+	if err != nil || hasKeys {
+		return hasKeys, verified, err
+	}
+	// mautrix remembers "no keys" for the whole run, but another device may
+	// have made them since
+	keys, err := c.mach.GetCrossSigningPublicKeys(ctx, c.cli.UserID)
+	if err != nil || keys == nil {
+		return false, false, err
+	}
+	verified, err = c.mach.CryptoStore.IsKeySignedBy(ctx, c.cli.UserID, c.mach.OwnIdentity().SigningKey, c.cli.UserID, keys.SelfSigningKey)
+	return true, verified, err
+}
+
 // sendStatus reports the current state. A fresh recovery key goes out once.
 func (c *Client) sendStatus(ctx context.Context) {
 	msg := SecurityMsg{Ready: true, Backup: string(c.mach.KeyBackupVersion())}
 	var err error
-	msg.CrossSigning, msg.Verified, err = c.mach.GetOwnVerificationStatus(ctx)
+	msg.CrossSigning, msg.Verified, err = c.ownStatus(ctx)
 	if err != nil {
 		msg.Err = err.Error()
 	}
@@ -149,7 +168,8 @@ func isUIAError(err error) bool {
 
 // bootstrap creates new cross-signing keys, a new secret storage key and a
 // new key backup, and verifies this device with them. It returns the
-// recovery key, which the user must write down.
+// recovery key, which the user must write down, also when only the backup
+// failed: secret storage already uses it then.
 func (c *Client) bootstrap(ctx context.Context, password string) (string, error) {
 	// Publish first: mautrix's GenerateAndUploadCrossSigningKeys replaces
 	// secret storage before the password check, and a wrong password then
@@ -167,6 +187,21 @@ func (c *Client) bootstrap(ctx context.Context, password string) (string, error)
 	} else if err != nil {
 		return "", err
 	}
+	// The account uses the new keys from here on: keep them before a later
+	// step can fail
+	if err := c.storeCrossSigningSecrets(ctx, keys.Seeds()); err != nil {
+		return "", err
+	}
+	// Again: a key query sent before the upload makes mautrix drop them
+	if err := c.importKeys(keys.Seeds()); err != nil {
+		return "", err
+	}
+	if err := c.mach.SignOwnDevice(ctx, c.mach.OwnIdentity()); err != nil {
+		return "", fmt.Errorf("sign this device: %w", err)
+	}
+	if err := c.mach.SignOwnMasterKey(ctx); err != nil {
+		return "", fmt.Errorf("sign master key: %w", err)
+	}
 	ssssKey, err := c.mach.SSSS.GenerateAndUploadKey(ctx, "")
 	if err != nil {
 		return "", fmt.Errorf("secret storage key: %w", err)
@@ -178,23 +213,29 @@ func (c *Client) bootstrap(ctx context.Context, password string) (string, error)
 	if err := c.mach.SSSS.SetDefaultKeyID(ctx, ssssKey.ID); err != nil {
 		return "", fmt.Errorf("secret storage key: %w", err)
 	}
-	if err := c.storeCrossSigningSecrets(ctx); err != nil {
-		return "", err
-	}
-	if err := c.mach.SignOwnDevice(ctx, c.mach.OwnIdentity()); err != nil {
-		return "", fmt.Errorf("sign this device: %w", err)
-	}
-	if err := c.mach.SignOwnMasterKey(ctx); err != nil {
-		return "", fmt.Errorf("sign master key: %w", err)
-	}
 	if err := c.createBackup(ctx, ssssKey); err != nil {
-		return "", fmt.Errorf("key backup: %w", err)
+		return ssssKey.RecoveryKey(), fmt.Errorf("key backup: %w", err)
 	}
 	return ssssKey.RecoveryKey(), nil
 }
 
-// SetupCrossSigning retries the first setup with the account password.
+// SetupCrossSigning retries the first setup with the account password. It
+// may have waited for hours: another device can have done the setup since.
 func (c *Client) SetupCrossSigning(ctx context.Context, password string) error {
+	if c.refs().mach == nil {
+		return errNoCrypto
+	}
+	if _, err := c.mach.FetchKeys(ctx, []id.UserID{c.cli.UserID}, true); err != nil {
+		return err
+	}
+	keys, err := c.mach.CryptoStore.GetCrossSigningKeys(ctx, c.cli.UserID)
+	if err != nil {
+		return err
+	}
+	if len(keys) > 0 {
+		c.sendStatus(ctx)
+		return errors.New("another session set up encryption already: verify this session with it or with the recovery key")
+	}
 	return c.ResetRecovery(ctx, password)
 }
 
@@ -206,7 +247,7 @@ func (c *Client) ResetRecovery(ctx context.Context, password string) error {
 	}
 	old, _ := c.mach.GetOwnCrossSigningPublicKeys(ctx)
 	key, err := c.bootstrap(ctx, password)
-	if err != nil {
+	if key == "" {
 		return err
 	}
 	if old != nil {
@@ -222,7 +263,7 @@ func (c *Client) ResetRecovery(ctx context.Context, password string) error {
 	c.mu.Unlock()
 	c.sendStatus(ctx)
 	go c.refreshShields(context.Background())
-	return nil
+	return err
 }
 
 // ssssKey parses a recovery key or passphrase for the default secret storage key.
@@ -259,7 +300,11 @@ func (c *Client) Unlock(ctx context.Context, input string) error {
 	if err := c.mach.FetchCrossSigningKeysFromSSSS(ctx, key); err != nil {
 		return fmt.Errorf("load cross-signing keys: %w", err)
 	}
-	if err := c.storeCrossSigningSecrets(ctx); err != nil {
+	keys := c.mach.CrossSigningKeys
+	if keys == nil { // A key query of the sync loop just found newer ones
+		return errors.New("the cross-signing keys changed, try again")
+	}
+	if err := c.storeCrossSigningSecrets(ctx, keys.Seeds()); err != nil {
 		return err
 	}
 	if err := c.mach.SignOwnDevice(ctx, c.mach.OwnIdentity()); err != nil {
@@ -269,22 +314,38 @@ func (c *Client) Unlock(ctx context.Context, input string) error {
 		return fmt.Errorf("sign master key: %w", err)
 	}
 
-	raw, err := c.mach.SSSS.GetDecryptedAccountData(ctx, event.AccountDataMegolmBackupKey, key)
-	if err != nil {
-		// No backup yet: create one, the recovery key unlocks it from now on
+	err = c.unlockBackup(ctx, key)
+	c.sendStatus(ctx) // Verified, also when the backup failed
+	go c.refreshShields(context.Background())
+	return err
+}
+
+// unlockBackup restores the key backup with its key from secret storage.
+// Without one it creates a backup, which the recovery key then unlocks. Any
+// other error stops: a new backup would overwrite the key of the old one.
+func (c *Client) unlockBackup(ctx context.Context, key *ssss.Key) error {
+	var enc ssss.EncryptedAccountDataEventContent
+	err := c.cli.GetAccountData(ctx, event.AccountDataMegolmBackupKey.Type, &enc)
+	if errors.Is(err, mautrix.MNotFound) || err == nil && len(enc.Encrypted) == 0 {
 		if err := c.createBackup(ctx, key); err != nil {
 			return fmt.Errorf("key backup: %w", err)
 		}
-	} else if err := c.restoreBackup(ctx, raw); err != nil {
+		return nil
+	}
+	var raw []byte
+	if err == nil {
+		raw, err = enc.Decrypt(event.AccountDataMegolmBackupKey.Type, key)
+	}
+	if err == nil {
+		err = c.restoreBackup(ctx, raw)
+	}
+	if err != nil {
 		return fmt.Errorf("restore key backup: %w", err)
 	}
-	c.sendStatus(ctx)
-	go c.refreshShields(context.Background())
 	return nil
 }
 
-func (c *Client) storeCrossSigningSecrets(ctx context.Context) error {
-	seeds := c.mach.CrossSigningKeys.Seeds()
+func (c *Client) storeCrossSigningSecrets(ctx context.Context, seeds crypto.CrossSigningSeeds) error {
 	for name, seed := range map[id.Secret][]byte{
 		id.SecretXSMaster:      seeds.MasterKey,
 		id.SecretXSSelfSigning: seeds.SelfSigningKey,
@@ -372,10 +433,10 @@ func (c *Client) requestSecrets(ctx context.Context) {
 			return
 		}
 	}
-	err := c.importKeys(crypto.CrossSigningSeeds{MasterKey: seeds[0], SelfSigningKey: seeds[1], UserSigningKey: seeds[2]})
-	if err != nil {
+	keys := crypto.CrossSigningSeeds{MasterKey: seeds[0], SelfSigningKey: seeds[1], UserSigningKey: seeds[2]}
+	if err := c.importKeys(keys); err != nil {
 		log.Printf("[CRYPTO] Import cross-signing keys: %v", err)
-	} else if err := c.storeCrossSigningSecrets(ctx); err != nil {
+	} else if err := c.storeCrossSigningSecrets(ctx, keys); err != nil {
 		log.Printf("[CRYPTO] Store cross-signing keys: %v", err)
 	} else if err := c.mach.SignOwnDevice(ctx, c.mach.OwnIdentity()); err != nil {
 		// The other device signed us too; this only spares a key fetch

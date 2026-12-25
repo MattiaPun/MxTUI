@@ -350,11 +350,9 @@ func TestStaleCrossSigningKeysNotLoaded(t *testing.T) {
 	withMachine(t, c)
 	ctx := context.Background()
 	old, _ := c.mach.GenerateCrossSigningKeys()
-	c.mach.CrossSigningKeys = old
-	if err := c.storeCrossSigningSecrets(ctx); err != nil {
+	if err := c.storeCrossSigningSecrets(ctx, old.Seeds()); err != nil {
 		t.Fatal(err)
 	}
-	c.mach.CrossSigningKeys = nil
 	// Another device reset cross-signing: a new master key is published
 	reset, _ := c.mach.GenerateCrossSigningKeys()
 	if err := c.mach.CryptoStore.PutCrossSigningKey(ctx, c.cli.UserID, id.XSUsageMaster, reset.MasterKey.PublicKey()); err != nil {

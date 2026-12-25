@@ -220,6 +220,7 @@ func (c *Client) runSliding(ctx context.Context) error {
 		}
 		state := c.applySliding(resp)
 		c.processCrypto(ctx, resp, state)
+		c.advance(ctx, resp)
 	}
 	return nil
 }
@@ -264,7 +265,6 @@ func (c *Client) applySliding(resp *ssResponse) []*event.Event {
 
 	grew := c.slide.asked > c.slide.got
 	c.slide.got = c.slide.asked
-	c.slide.pos = resp.Pos
 	if list, ok := resp.Lists["all"]; ok {
 		c.slide.count = list.Count
 	}
@@ -326,9 +326,8 @@ func (c *Client) applySliding(resp *ssResponse) []*event.Event {
 }
 
 // processCrypto feeds the e2ee and to_device extensions to the Olm machine,
-// as the crypto helper does for /sync v2. The to_device token only moves
-// after its events are handled, so a crash replays them instead of losing
-// them. Runs on the sync goroutine, outside c.mu.
+// as the crypto helper does for /sync v2. Runs on the sync goroutine,
+// outside c.mu.
 func (c *Client) processCrypto(ctx context.Context, resp *ssResponse, state []*event.Event) {
 	if c.crypto == nil {
 		return
@@ -377,11 +376,22 @@ func (c *Client) processCrypto(ctx context.Context, resp *ssResponse, state []*e
 	}
 	mach.MarkOlmHashSavePoint(ctx)
 	c.dispatchVerification(ctx, verify)
+}
 
+// advance moves the sync tokens past a response, once all of it is handled:
+// after a crash the server sends it again. When sync stopped halfway the
+// room keys in it may not be stored, so the tokens stay.
+func (c *Client) advance(ctx context.Context, resp *ssResponse) {
+	if ctx.Err() != nil {
+		return
+	}
 	c.mu.Lock()
-	c.slide.toDeviceSince = td.NextBatch
+	defer c.mu.Unlock()
+	c.slide.pos = resp.Pos
+	if td := resp.Extensions.ToDevice; td != nil && c.crypto != nil {
+		c.slide.toDeviceSince = td.NextBatch
+	}
 	c.dirty = true
-	c.mu.Unlock()
 }
 
 // OpenRoom subscribes to the room so its timeline and members stream in.

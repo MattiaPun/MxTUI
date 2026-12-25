@@ -2,6 +2,7 @@ package config
 
 import (
 	_ "embed"
+	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -258,11 +259,26 @@ func SaveConfig(path string, data any, perms os.FileMode) error {
 	if err != nil {
 		return err
 	}
-	if err := os.WriteFile(path, tomlData, perms); err != nil {
+	return writeFile(path, tomlData, perms)
+}
+
+// writeFile replaces a file in one step: a crash halfway must not lose the
+// login. A symlink stays, the file it points to is replaced.
+func writeFile(path string, data []byte, perms os.FileMode) error {
+	if target, err := filepath.EvalSymlinks(path); err == nil {
+		path = target
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".tmp*")
+	if err != nil {
 		return err
 	}
-	// WriteFile keeps the mode of an existing file: enforce it for secrets
-	return os.Chmod(path, perms)
+	defer func() { _ = os.Remove(tmp.Name()) }() // Gone already after the rename
+	_, err = tmp.Write(data)
+	err = errors.Join(err, tmp.Chmod(perms), tmp.Sync(), tmp.Close())
+	if err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), path)
 }
 
 // DataDir returns <user data dir>/mxtui, creating it if needed.
