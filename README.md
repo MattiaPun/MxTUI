@@ -29,7 +29,13 @@ A lightweight, keyboard-first [Matrix](https://matrix.org) client for the termin
 
 ## Install
 
-Download an archive for Linux, macOS or FreeBSD (amd64 or arm64), or a `.deb`, `.rpm` or `.apk` package, from the [releases page](https://git.punjwani.pm/Mattia/MxTUI/releases), and check it against `checksums.txt`:
+On Arch Linux, from the [AUR](https://aur.archlinux.org/packages/mxtui-git):
+
+```sh
+yay -S mxtui-git
+```
+
+Or download an archive for Linux, macOS or FreeBSD (amd64 or arm64), or a `.deb`, `.rpm` or `.apk` package, from the [releases page](https://git.punjwani.pm/Mattia/MxTUI/releases), and check it against `checksums.txt`:
 
 ```sh
 sha256sum --check --ignore-missing checksums.txt
