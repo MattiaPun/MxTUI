@@ -111,12 +111,17 @@ func (m model) timelineHeader(width int) string {
 	return headerLine(left, rightText, width) + "\n" + m.statusLine(status, width)
 }
 
-// statusLine shows the last status, or else what runs in the background.
+// statusLine shows the last status, or else which popup waits for the user,
+// or else what runs in the background.
 func (m model) statusLine(background string, width int) string {
-	if m.status == "" {
+	text := m.status
+	if notice, _ := m.e2ee.waiting(); text == "" && notice != "" {
+		text = notice + ": press " + join(config.AppConfig.Keybinds.Other.VerifySession)
+	}
+	if text == "" {
 		return subtleStyle.Render(background)
 	}
-	return warningStyle.Render(ansi.Truncate(matrix.OneLine(m.status), width, "…"))
+	return warningStyle.Render(ansi.Truncate(matrix.OneLine(text), width, "…"))
 }
 
 func headerLine(left, right string, width int) string {

@@ -107,10 +107,10 @@ Grouped by phase. Each phase is shippable.
 - Show "Unable to decrypt" placeholders. Retry when keys arrive.
 - Cross-signing bootstrap on first login (master, self-signing, user-signing keys), stored in SSSS.
 - **Verification** (built on mautrix `verificationhelper`, rendered as popups like Draft C):
-  - Unverified new session on startup: a banner, then a popup with three choices: verify with another device, enter the recovery key or passphrase, or skip.
+  - Unverified new session on startup: a notice in the header; `ctrl+v` opens a popup with three choices: verify with another device, enter the recovery key or passphrase, or skip.
   - SAS emoji: start or accept from either side. Show the 7 emoji with names (names matter: not every terminal draws every emoji). Fall back to the decimal form if the other client asks for it.
   - QR: show our QR code in the terminal (Unicode half blocks) for a phone to scan, then confirm "they scanned it". A TUI cannot scan, so we never scan.
-  - Incoming requests (to-device for own devices, in-room `m.key.verification.request` for other users) open a popup from any screen and show a desktop notification.
+  - Incoming requests (to-device for own devices, in-room `m.key.verification.request` for other users) show a notice in the header (`ctrl+v` opens the popup) and a desktop notification. No popup opens by itself, so it cannot take a key meant for something else.
   - Verify other users from the member list or the room info view. Trust spreads through cross-signing.
   - Cancel, timeout (10 minutes) and mismatch all end with a clear message and send `m.key.verification.cancel`.
   - Trust shown everywhere: room header (`E2E verified` / `unverified sessions`), per-message shield, member list markers, device list.

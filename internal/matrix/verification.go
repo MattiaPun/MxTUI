@@ -205,6 +205,10 @@ func (c *Client) holdVerification(evt *event.Event) bool {
 	if t, ok := evt.Content.Parsed.(event.VerificationTransactionable); ok && txn == "" {
 		txn = t.GetTransactionID()
 	}
+	if evt.Type == event.ToDeviceVerificationCancel || evt.Type == event.InRoomVerificationCancel {
+		delete(c.heldVerify, txn) // Nothing left to confirm
+		return false
+	}
 	isMAC := evt.Type == event.ToDeviceVerificationMAC || evt.Type == event.InRoomVerificationMAC
 	if len(c.heldVerify[txn]) == 0 && (!isMAC || c.confirmedSAS[txn]) {
 		return false

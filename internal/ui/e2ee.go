@@ -15,12 +15,13 @@ import (
 
 // E2EE popups: the security menu (ctrl+v), recovery key entry and display,
 // password prompts, the device list, user verification and key warnings.
-// The verification popup itself (verifyState) wins over all of them, so an
-// incoming request shows from any screen.
+// The verification popup itself (verifyState) wins over all of them. None
+// opens by itself, or a key meant for something else could answer it: the
+// header says what waits, and ctrl+v opens it. See waiting.
 
 const (
 	popupNone      = iota
-	popupSecurity  // Status and actions; opens by itself for an unverified session
+	popupSecurity  // Status and actions
 	popupRecovery  // Enter the recovery key or passphrase
 	popupKey       // Show a new recovery key once
 	popupPassword  // Account password for cross-signing setup, reset or sign-out
@@ -49,9 +50,9 @@ type e2eeState struct {
 	busy     bool
 	pwFor    int
 	target   string // Device of a rename or sign-out
-	asked    bool   // The unverified-session popup opened once already
-	deferred bool   // Opened by itself while the user typed: waits until the composer is left
-	key      string // Recovery key on show
+	asked    bool   // ask was set already, once is enough
+	ask      int    // Popup to propose: verify this session, or finish the setup
+	key      string // Recovery key to show
 	url      string // Page to approve on
 	copied   string // Copy result
 	devices  []matrix.Device
@@ -60,6 +61,7 @@ type e2eeState struct {
 
 	verify  *verifyState
 	pending []matrix.VerifyMsg // Requests that came in while another verification ran
+	ended   map[string]bool    // Transactions we are done with: late news of them does not count
 }
 
 type verifyState struct {
@@ -68,6 +70,8 @@ type verifyState struct {
 	device    string
 	showQR    bool
 	confirmed bool // We pressed "match" and wait for the other side
+	waits     bool // An incoming request that the user did not open yet
+	busy      bool // An answer is on its way
 }
 
 // e2eeResultMsg ends a background security action.
@@ -75,8 +79,8 @@ type e2eeResultMsg struct {
 	action  string
 	err     error
 	devices []matrix.Device
+	verify  *verifyState // The verification it belongs to
 	txnID   string
-	user    string
 }
 
 type roomTrustMsg struct {
@@ -85,7 +89,7 @@ type roomTrustMsg struct {
 }
 
 func (s *e2eeState) open(popup int, prompt, value string, hidden bool) tea.Cmd {
-	s.popup, s.err, s.busy, s.deferred = popup, "", false, false
+	s.popup, s.err, s.busy = popup, "", false
 	if prompt == "" {
 		return nil
 	}
@@ -98,22 +102,64 @@ func (s *e2eeState) open(popup int, prompt, value string, hidden bool) tea.Cmd {
 	return textinput.Blink
 }
 
-// active reports whether a popup is open.
-func (s *e2eeState) active() bool { return s.verify != nil || s.popup != popupNone }
+// verifying reports whether the verification popup is open.
+func (s *e2eeState) verifying() bool { return s.verify != nil && !s.verify.waits }
 
-// e2eeShown reports whether a popup shows and takes the keys. One that
-// opened by itself waits while the composer has the focus, so it cannot
-// eat what the user types.
-func (m model) e2eeShown() bool {
-	return m.e2ee.active() && (!m.e2ee.deferred || m.focus != focusComposer)
+// active reports whether a popup is open: it shows and takes the keys.
+func (s *e2eeState) active() bool { return s.verifying() || s.popup != popupNone }
+
+// waiting is what the user should look at next: a notice for the header, or
+// "", and the popup that ctrl+v opens for it. popupNone is the verification.
+func (s *e2eeState) waiting() (notice string, popup int) {
+	switch {
+	case s.verify != nil && s.verify.waits:
+		return "verification request from " + s.verify.user, popupNone
+	case s.key != "" && s.popup != popupKey:
+		return "new recovery key", popupKey
+	case len(s.warnings) > 0 && s.popup != popupWarnings:
+		return "encryption warning", popupWarnings
+	case s.ask == popupPassword:
+		return "encryption setup needs your password", s.ask
+	case s.ask == popupSecurity:
+		return "verify this session", s.ask
+	}
+	return "", popupSecurity
 }
 
-// deferPopup holds back a popup that just opened by itself if the user is
-// typing, with a notice in the header instead.
-func (m *model) deferPopup(notice string) {
-	if m.focus == focusComposer {
-		m.e2ee.deferred = true
-		m.status = notice + ": press esc to see it"
+// openWaiting opens what waits, or the security menu.
+func (s *e2eeState) openWaiting() tea.Cmd {
+	_, popup := s.waiting()
+	if popup == popupNone {
+		s.verify.waits = false
+		return nil
+	}
+	if popup == s.ask {
+		s.ask = popupNone
+	}
+	if popup == popupPassword {
+		s.pwFor = pwSetup
+		return s.open(popup, "Password: ", "", true)
+	}
+	return s.open(popup, "", "", false)
+}
+
+// startVerify opens the popup of a verification that the user asks for. A
+// request that waited gets its turn after it.
+func (s *e2eeState) startVerify(user, device string) *verifyState {
+	if s.verify != nil {
+		s.pending = append([]matrix.VerifyMsg{s.verify.VerifyMsg}, s.pending...)
+	}
+	s.verify = &verifyState{VerifyMsg: matrix.VerifyMsg{Step: matrix.VerifyWaiting}, user: user, device: device}
+	return s.verify
+}
+
+// verifyCmd runs an answer in a verification.
+func verifyCmd(v *verifyState, action string, f func(ctx context.Context) error) tea.Cmd {
+	v.busy = true
+	return func() tea.Msg {
+		msg := e2eeCmd(action, f)().(e2eeResultMsg)
+		msg.verify = v
+		return msg
 	}
 }
 
@@ -150,7 +196,7 @@ func devicesCmd(client *matrix.Client) tea.Cmd {
 }
 
 // startVerifyCmd asks a user, or with device set only that device of ours.
-func startVerifyCmd(client *matrix.Client, user, roomID, device string) tea.Cmd {
+func startVerifyCmd(client *matrix.Client, v *verifyState, user, roomID, device string) tea.Cmd {
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), requestTimeout)
 		defer cancel()
@@ -161,43 +207,44 @@ func startVerifyCmd(client *matrix.Client, user, roomID, device string) tea.Cmd 
 		} else {
 			txn, err = client.StartVerification(ctx, user, roomID)
 		}
-		return e2eeResultMsg{action: "start", txnID: txn, user: user, err: err}
+		return e2eeResultMsg{action: "start", txnID: txn, verify: v, err: err}
 	}
 }
 
 // handleE2EEMsg handles the messages of this file. ok is false for others.
 func (m model) handleE2EEMsg(msg tea.Msg) (model, tea.Cmd, bool) {
 	s := &m.e2ee
+	if m.client == nil { // Late news after logout
+		switch msg.(type) {
+		case matrix.SecurityMsg, matrix.VerifyMsg, matrix.IdentityWarningMsg, roomTrustMsg, e2eeResultMsg:
+			return m, nil, true
+		}
+		return m, nil, false
+	}
 	switch msg := msg.(type) {
 	case matrix.SecurityMsg:
 		s.status = msg
-		var cmd tea.Cmd
-		switch {
-		case msg.RecoveryKey != "":
-			s.key, s.copied = msg.RecoveryKey, ""
-			s.open(popupKey, "", "", false)
-			m.deferPopup("new recovery key")
-		case msg.NeedPassword && !s.asked:
-			s.asked = true
-			s.pwFor = pwSetup
-			cmd = s.open(popupPassword, "Password: ", "", true)
-			m.deferPopup("encryption setup needs your password")
-		case msg.CrossSigning && !msg.Verified && !s.asked && s.popup == popupNone:
-			s.asked = true
-			s.open(popupSecurity, "", "", false)
-			m.deferPopup("verify this session")
+		if msg.Verified {
+			s.ask = popupNone
 		}
-		return m, tea.Batch(cmd, roomTrustCmd(m.client, m.openRoom)), true
+		if msg.RecoveryKey != "" {
+			s.key, s.copied = msg.RecoveryKey, ""
+			if s.busy { // The user asked for it and waits
+				s.open(popupKey, "", "", false)
+			}
+		}
+		if !s.asked && msg.NeedPassword {
+			s.asked, s.ask = true, popupPassword
+		} else if !s.asked && msg.CrossSigning && !msg.Verified {
+			s.asked, s.ask = true, popupSecurity
+		}
+		return m, roomTrustCmd(m.client, m.openRoom), true
 
 	case matrix.VerifyMsg:
 		return m, m.handleVerify(msg), true
 
 	case matrix.IdentityWarningMsg:
 		s.warnings = append(s.warnings, msg.Text)
-		if s.popup == popupNone {
-			s.open(popupWarnings, "", "", false)
-			m.deferPopup("encryption warning")
-		}
 		return m, roomTrustCmd(m.client, m.openRoom), true
 
 	case roomTrustMsg:
@@ -213,8 +260,46 @@ func (m model) handleE2EEMsg(msg tea.Msg) (model, tea.Cmd, bool) {
 	return m, nil, false
 }
 
+// handleVerifyResult ends an answer in a verification. The popup may show
+// another one by now, which the result says nothing about.
+func (m *model) handleVerifyResult(msg e2eeResultMsg) tea.Cmd {
+	s, v := &m.e2ee, msg.verify
+	v.busy = false
+	if msg.err != nil {
+		log.Printf("[CRYPTO] %s: %v", msg.action, msg.err)
+		if v == s.verify {
+			v.Step, v.Reason = matrix.VerifyCancelled, msg.err.Error()
+		}
+		return nil
+	}
+	if msg.action != "start" {
+		return nil
+	}
+	if v.TxnID == "" {
+		v.TxnID = msg.txnID
+	}
+	if v == s.verify {
+		return nil
+	}
+	// Closed before the request was out: take it back
+	client := m.client
+	s.end(v.TxnID)
+	return verifyCmd(v, "cancel", func(ctx context.Context) error { return client.CancelVerification(ctx, v.TxnID, false) })
+}
+
 func (m *model) handleE2EEResult(msg e2eeResultMsg) tea.Cmd {
 	s := &m.e2ee
+	if msg.verify != nil {
+		return m.handleVerifyResult(msg)
+	}
+	if msg.action == "devices" { // Not asked by the open popup, which may be busy
+		s.devices = msg.devices
+		s.devIdx = clamp(s.devIdx, 0, len(s.devices)-1)
+		if msg.err != nil && s.popup == popupDevices {
+			s.err = msg.err.Error()
+		}
+		return nil
+	}
 	s.busy = false
 	if errors.Is(msg.err, matrix.ErrNeedPassword) {
 		// pwFor still says what the prompt was for: setup, reset or sign-out
@@ -234,10 +319,6 @@ func (m *model) handleE2EEResult(msg e2eeResultMsg) tea.Cmd {
 	}
 	if msg.err != nil {
 		log.Printf("[CRYPTO] %s: %v", msg.action, msg.err)
-		if s.verify != nil && msg.action != "devices" {
-			s.verify.Step, s.verify.Reason = matrix.VerifyCancelled, msg.err.Error()
-			return nil
-		}
 		if s.popup == popupNone {
 			m.status = msg.action + ": " + msg.err.Error()
 		}
@@ -246,16 +327,6 @@ func (m *model) handleE2EEResult(msg e2eeResultMsg) tea.Cmd {
 	}
 
 	switch msg.action {
-	case "start":
-		switch {
-		case s.verify == nil:
-			s.verify = &verifyState{VerifyMsg: matrix.VerifyMsg{TxnID: msg.txnID, Step: matrix.VerifyWaiting}, user: msg.user}
-		case s.verify.TxnID == "":
-			s.verify.TxnID = msg.txnID // Keeps the device we asked
-		}
-	case "devices":
-		s.devices = msg.devices
-		s.devIdx = clamp(s.devIdx, 0, len(s.devices)-1)
 	case "unlock", "setup":
 		if s.popup != popupKey { // The new recovery key may arrive first
 			s.open(popupNone, "", "", false)
@@ -271,17 +342,19 @@ func (m *model) handleE2EEResult(msg e2eeResultMsg) tea.Cmd {
 // handleVerify moves the verification popup to the step the helper reports.
 func (m *model) handleVerify(msg matrix.VerifyMsg) tea.Cmd {
 	s := &m.e2ee
+	if s.ended[msg.TxnID] {
+		return nil
+	}
 	if msg.Step == matrix.VerifyRequested {
 		notify := notifyCmd("Verification request", msg.UserID+" wants to verify a session with you.")
 		if msg.Self(m.client.UserID()) {
 			notify = notifyCmd("Verification request", "Your session "+msg.DeviceID+" wants to verify this one.")
 		}
-		if s.verify != nil && s.verify.Step < matrix.VerifyDone && s.verify.TxnID != msg.TxnID {
+		if s.verify != nil && s.verify.TxnID != msg.TxnID {
 			s.pending = append(s.pending, msg)
 			return notify
 		}
-		s.verify = &verifyState{VerifyMsg: msg, user: msg.UserID, device: msg.DeviceID}
-		m.deferPopup("verification request from " + msg.UserID)
+		s.verify = &verifyState{VerifyMsg: msg, user: msg.UserID, device: msg.DeviceID, waits: true}
 		return notify
 	}
 	if s.verify == nil || (s.verify.TxnID != "" && s.verify.TxnID != msg.TxnID) {
@@ -295,7 +368,13 @@ func (m *model) handleVerify(msg matrix.VerifyMsg) tea.Cmd {
 		return nil
 	}
 	v := s.verify
+	if v.waits && msg.Step == matrix.VerifyCancelled { // Nobody looked at it yet
+		m.status = msg.Reason
+		s.closeVerify()
+		return nil
+	}
 	user, device, qr := v.user, v.device, v.QR
+	v.busy = false
 	v.VerifyMsg = msg
 	v.user = user
 	if msg.DeviceID != "" {
@@ -312,20 +391,31 @@ func (m *model) handleVerify(msg matrix.VerifyMsg) tea.Cmd {
 	return nil
 }
 
-// closeVerify dismisses the verification popup and shows the next request.
+// closeVerify dismisses the verification popup. The next request waits.
 func (s *e2eeState) closeVerify() {
+	s.end(s.verify.TxnID)
 	s.verify = nil
 	if len(s.pending) > 0 {
 		next := s.pending[0]
 		s.pending = s.pending[1:]
-		s.verify = &verifyState{VerifyMsg: next, user: next.UserID, device: next.DeviceID}
+		s.verify = &verifyState{VerifyMsg: next, user: next.UserID, device: next.DeviceID, waits: true}
 	}
+}
+
+func (s *e2eeState) end(txnID string) {
+	if txnID == "" {
+		return // Not known yet, see handleVerifyResult
+	}
+	if s.ended == nil {
+		s.ended = make(map[string]bool)
+	}
+	s.ended[txnID] = true
 }
 
 // e2eeKeys handles keys while a popup is open.
 func (m model) e2eeKeys(msg tea.Msg) (tea.Model, tea.Cmd) {
 	s := &m.e2ee
-	if s.verify != nil {
+	if s.verifying() {
 		return m, m.verifyKeys(keyOf(msg))
 	}
 	key := keyOf(msg)
@@ -423,8 +513,7 @@ func (m *model) securityKeys(key string, back bool) tea.Cmd {
 		s.open(popupNone, "", "", false)
 	case key == "v":
 		s.open(popupNone, "", "", false)
-		s.verify = &verifyState{VerifyMsg: matrix.VerifyMsg{Step: matrix.VerifyWaiting}, user: client.UserID()}
-		return startVerifyCmd(client, "", "", "")
+		return startVerifyCmd(client, s.startVerify(client.UserID(), ""), "", "", "")
 	case key == "r":
 		return s.open(popupRecovery, "Key: ", "", false)
 	case key == "u":
@@ -463,8 +552,7 @@ func (m *model) deviceKeys(key string, back bool) tea.Cmd {
 			return nil
 		}
 		s.open(popupNone, "", "", false)
-		s.verify = &verifyState{VerifyMsg: matrix.VerifyMsg{Step: matrix.VerifyWaiting}, user: m.client.UserID(), device: dev.ID}
-		return startVerifyCmd(m.client, "", "", dev.ID)
+		return startVerifyCmd(m.client, s.startVerify(m.client.UserID(), dev.ID), "", "", dev.ID)
 	case "x":
 		if dev.Current {
 			s.err = "Use the log out key to sign out this session"
@@ -523,8 +611,7 @@ func (m *model) verifyUser(user, roomID string) tea.Cmd {
 		roomID = ""
 	}
 	m.e2ee.open(popupNone, "", "", false)
-	m.e2ee.verify = &verifyState{VerifyMsg: matrix.VerifyMsg{Step: matrix.VerifyWaiting}, user: user}
-	return startVerifyCmd(m.client, user, roomID, "")
+	return startVerifyCmd(m.client, m.e2ee.startVerify(user, ""), user, roomID, "")
 }
 
 // verifyKeys drives the verification popup.
@@ -544,20 +631,23 @@ func (m *model) verifyKeys(key string) tea.Cmd {
 	if back || (key == "n" && v.Step == matrix.VerifyRequested) {
 		s.closeVerify()
 		if txn == "" {
-			return nil // The request is not out yet; the helper times it out
+			return nil // The request is not out yet: its result cancels it
 		}
-		return e2eeCmd("cancel", func(ctx context.Context) error { return client.CancelVerification(ctx, txn, false) })
+		return verifyCmd(v, "cancel", func(ctx context.Context) error { return client.CancelVerification(ctx, txn, false) })
+	}
+	if v.busy {
+		return nil // A second answer would fail, and end a good verification
 	}
 
 	switch v.Step {
 	case matrix.VerifyRequested:
 		if key == "y" || key == "enter" {
-			return e2eeCmd("accept", func(ctx context.Context) error { return client.AcceptVerification(ctx, txn) })
+			return verifyCmd(v, "accept", func(ctx context.Context) error { return client.AcceptVerification(ctx, txn) })
 		}
 	case matrix.VerifyReady:
 		switch {
 		case key == "s" && v.SAS:
-			return e2eeCmd("sas", func(ctx context.Context) error { return client.StartSAS(ctx, txn) })
+			return verifyCmd(v, "sas", func(ctx context.Context) error { return client.StartSAS(ctx, txn) })
 		case key == "c" && v.QR != nil:
 			v.showQR = !v.showQR
 		}
@@ -565,18 +655,18 @@ func (m *model) verifyKeys(key string) tea.Cmd {
 		switch {
 		case key == "y" && !v.confirmed:
 			v.confirmed = true
-			return e2eeCmd("confirm", func(ctx context.Context) error { return client.ConfirmSAS(ctx, txn) })
+			return verifyCmd(v, "confirm", func(ctx context.Context) error { return client.ConfirmSAS(ctx, txn) })
 		case key == "n":
 			v.Step, v.Reason = matrix.VerifyCancelled, "You said the emoji did not match. Nobody was verified."
-			return e2eeCmd("mismatch", func(ctx context.Context) error { return client.CancelVerification(ctx, txn, true) })
+			return verifyCmd(v, "mismatch", func(ctx context.Context) error { return client.CancelVerification(ctx, txn, true) })
 		}
 	case matrix.VerifyScanned:
 		switch key {
 		case "y":
-			return e2eeCmd("confirm", func(ctx context.Context) error { return client.ConfirmQRScanned(ctx, txn) })
+			return verifyCmd(v, "confirm", func(ctx context.Context) error { return client.ConfirmQRScanned(ctx, txn) })
 		case "n":
 			v.Step, v.Reason = matrix.VerifyCancelled, "The other device did not confirm. Nobody was verified."
-			return e2eeCmd("mismatch", func(ctx context.Context) error { return client.CancelVerification(ctx, txn, true) })
+			return verifyCmd(v, "mismatch", func(ctx context.Context) error { return client.CancelVerification(ctx, txn, true) })
 		}
 	}
 	return nil

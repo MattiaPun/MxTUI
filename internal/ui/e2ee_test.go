@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
@@ -19,6 +20,7 @@ func sendMsg(t *testing.T, m model, msg tea.Msg) (model, tea.Cmd) {
 func TestIncomingVerificationFlow(t *testing.T) {
 	m := testModel(t)
 	m, _ = sendMsg(t, m, matrix.VerifyMsg{TxnID: "t1", Step: matrix.VerifyRequested, UserID: "@bob:example.org", DeviceID: "BOB"})
+	m, _ = press(t, m, "ctrl+v")
 	if m.e2ee.verify == nil || !strings.Contains(m.render(), "wants to verify you") {
 		t.Fatal("request popup not shown")
 	}
@@ -67,6 +69,7 @@ func TestIncomingVerificationFlow(t *testing.T) {
 func TestSASMismatchCancels(t *testing.T) {
 	m := testModel(t)
 	m, _ = sendMsg(t, m, matrix.VerifyMsg{TxnID: "t1", Step: matrix.VerifyRequested, UserID: "@me:example.org", DeviceID: "OTHER"})
+	m, _ = press(t, m, "ctrl+v")
 	if !strings.Contains(m.render(), "Your session OTHER wants to verify this one") {
 		t.Fatal("self verification text")
 	}
@@ -92,31 +95,43 @@ func TestSecondRequestWaits(t *testing.T) {
 	if m.e2ee.verify.TxnID != "t1" || len(m.e2ee.pending) != 1 {
 		t.Fatalf("second request should queue: %+v", m.e2ee)
 	}
-	m, _ = press(t, m, "n") // Decline the first
+	m, _ = press(t, m, "ctrl+v", "n") // Decline the first
 	if m.e2ee.verify == nil || m.e2ee.verify.TxnID != "t2" {
-		t.Fatal("queued request should show next")
+		t.Fatal("queued request should be next")
+	}
+	if _, cmd := press(t, m, "n"); cmd != nil || m.e2ee.active() {
+		t.Error("the next request took a key before it was opened")
 	}
 }
 
-func TestUnverifiedSessionOpensSecurityOnce(t *testing.T) {
+func TestUnverifiedSessionNoticeOnce(t *testing.T) {
 	m := testModel(t)
 	m, _ = sendMsg(t, m, matrix.SecurityMsg{Ready: true, CrossSigning: true})
-	if m.e2ee.popup != popupSecurity || !strings.Contains(m.render(), "Verify this session") {
-		t.Fatal("unverified session should open the security popup")
+	if m.e2ee.active() || !strings.Contains(m.render(), "verify this session: press ctrl+v") {
+		t.Fatal("an unverified session should show a notice, not a popup")
 	}
 	if !strings.Contains(m.BaseView(), "unverified session") {
 		t.Error("banner missing")
 	}
+	m, _ = press(t, m, "ctrl+v")
+	if m.e2ee.popup != popupSecurity || !strings.Contains(m.render(), "Verify this session") {
+		t.Fatal("ctrl+v should open the security popup")
+	}
 	m, _ = press(t, m, "esc")
 	m, _ = sendMsg(t, m, matrix.SecurityMsg{Ready: true, CrossSigning: true})
-	if m.e2ee.popup != popupNone {
-		t.Error("the popup opens only once")
+	if notice, _ := m.e2ee.waiting(); notice != "" {
+		t.Error("the notice comes back")
 	}
 }
 
 func TestRecoveryKeyShownOnce(t *testing.T) {
 	m := testModel(t)
 	m, _ = sendMsg(t, m, matrix.SecurityMsg{Ready: true, CrossSigning: true, Verified: true, RecoveryKey: "EsTz abcd"})
+	m, _ = press(t, m, "j", "enter") // Meant for the room list
+	if m.e2ee.key == "" || !strings.Contains(m.render(), "new recovery key") {
+		t.Fatal("a stray key dismissed the only display of the recovery key")
+	}
+	m, _ = press(t, m, "ctrl+v")
 	if m.e2ee.popup != popupKey || !strings.Contains(m.render(), "EsTz abcd") {
 		t.Fatal("recovery key popup")
 	}
@@ -129,6 +144,7 @@ func TestRecoveryKeyShownOnce(t *testing.T) {
 func TestRecoveryInputSubmits(t *testing.T) {
 	m := testModel(t)
 	m, _ = sendMsg(t, m, matrix.SecurityMsg{Ready: true, CrossSigning: true})
+	m, _ = press(t, m, "ctrl+v")
 	m, _ = press(t, m, "r")
 	if m.e2ee.popup != popupRecovery {
 		t.Fatal("r opens the recovery prompt")
@@ -150,6 +166,7 @@ func TestQRBlock(t *testing.T) {
 
 func TestResetKeepsNewRecoveryKey(t *testing.T) {
 	m := testModel(t)
+	m, _ = press(t, m, "ctrl+v", "n", "y", "pw", "enter")
 	m, _ = sendMsg(t, m, matrix.SecurityMsg{Ready: true, CrossSigning: true, Verified: true, RecoveryKey: "new key"})
 	m, _ = sendMsg(t, m, e2eeResultMsg{action: "setup"})
 	if m.e2ee.popup != popupKey {
@@ -157,28 +174,118 @@ func TestResetKeepsNewRecoveryKey(t *testing.T) {
 	}
 }
 
-func TestAutoPopupWaitsWhileTyping(t *testing.T) {
+// Whatever is open, news about encryption never takes the keys.
+func TestNewsNeverTakesKeys(t *testing.T) {
+	news := func(m model) model {
+		m = feed(m, matrix.SecurityMsg{Ready: true, NeedPassword: true})
+		m = feed(m, matrix.IdentityWarningMsg{Text: "bob changed keys"})
+		m = feed(m, matrix.SecurityMsg{Ready: true, CrossSigning: true, RecoveryKey: "new key"})
+		return feed(m, matrix.VerifyMsg{TxnID: "t1", Step: matrix.VerifyRequested, UserID: "@eve:example.org"})
+	}
 	m := roomWithTimeline(t, bobMsg)
 	m, _ = update(t, m, "i", "hel")
-	m, _ = sendMsg(t, m, matrix.SecurityMsg{Ready: true, CrossSigning: true})
-	m, _ = sendMsg(t, m, matrix.VerifyMsg{TxnID: "t1", Step: matrix.VerifyRequested, UserID: "@bob:example.org"})
-	// "n" would start a reset in the security popup, "y" accept the request
-	m, _ = update(t, m, "n", "y", "lo")
-	if m.composer.Value() != "helnylo" || m.e2ee.verify.Step != matrix.VerifyRequested {
-		t.Fatalf("the popup took the keys: value=%q", m.composer.Value())
+	m, _ = update(t, news(m), "n", "y", "lo")
+	if m.composer.Value() != "helnylo" || m.e2ee.active() {
+		t.Errorf("composer: %q", m.composer.Value())
 	}
-	if strings.Contains(m.render(), "wants to verify you") {
-		t.Error("popup shown over the composer")
+	m = news(roomWithTimeline(t, bobMsg))
+	m, _ = press(t, m, "j", "k", "y", "enter")
+	if m.e2ee.active() || !m.e2ee.verify.waits {
+		t.Error("a key for the timeline answered the request")
 	}
-	m, _ = update(t, m, "esc")
-	if !strings.Contains(m.render(), "wants to verify you") {
-		t.Error("popup should show once the composer is left")
+	m, _ = press(t, m, "ctrl+v", "esc", "ctrl+v") // Closed: on to the next
+	if m.e2ee.popup != popupKey {
+		t.Errorf("popup %d, want the recovery key", m.e2ee.popup)
+	}
+	m, _ = press(t, m, "enter", "ctrl+v")
+	if m.e2ee.popup != popupWarnings {
+		t.Errorf("popup %d, want the warning", m.e2ee.popup)
+	}
+	m, _ = press(t, m, "enter", "ctrl+v")
+	if m.e2ee.popup != popupPassword {
+		t.Errorf("popup %d, want the password prompt", m.e2ee.popup)
+	}
+
+	// A popup the user opened stays
+	m = testModel(t)
+	m, _ = press(t, m, "ctrl+v", "r", "EsT")
+	m, _ = press(t, news(m), "y")
+	if m.e2ee.popup != popupRecovery || m.e2ee.input.Value() != "EsTy" {
+		t.Errorf("popup %d with %q", m.e2ee.popup, m.e2ee.input.Value())
+	}
+}
+
+func verifying(m model) string {
+	if m.e2ee.verify == nil {
+		return "none"
+	}
+	return m.e2ee.verify.user + " " + m.e2ee.verify.TxnID + " " + []string{"requested", "waiting", "ready", "sas", "scanned", "done", "cancelled"}[m.e2ee.verify.Step]
+}
+
+// Results and late steps only touch the verification they belong to.
+func TestVerifyResultsStayApart(t *testing.T) {
+	bob, carol := "@bob:example.org", "@carol:example.org"
+	request := func(m model, txn, user string) model {
+		return feed(m, matrix.VerifyMsg{TxnID: txn, Step: matrix.VerifyRequested, UserID: user})
+	}
+
+	m := testModel(t)
+	m.verifyUser(bob, "")
+	first := m.e2ee.verify
+	m, _ = press(t, m, "esc")
+	m, cmd := sendMsg(t, m, e2eeResultMsg{action: "start", txnID: "A", verify: first})
+	if got := verifying(m); got != "none" || cmd == nil {
+		t.Errorf("closed before the request was out: %s, taken back: %v", got, cmd != nil)
+	}
+	m.verifyUser(carol, "")
+	m = feed(m, matrix.VerifyMsg{TxnID: "A", Step: matrix.VerifyCancelled})
+	if got := verifying(m); got != carol+"  waiting" {
+		t.Errorf("the end of A hit the next one: %s", got)
+	}
+
+	m = request(request(testModel(t), "A", bob), "B", carol)
+	first = m.e2ee.verify
+	m, _ = press(t, m, "ctrl+v", "esc")
+	m = feed(m, e2eeResultMsg{action: "cancel", verify: first, err: errors.New("unknown transaction")})
+	if got := verifying(m); got != carol+" B requested" {
+		t.Errorf("a failed cancel of A ended B: %s", got)
+	}
+
+	m = request(testModel(t), "A", bob)
+	m, _ = press(t, m, "ctrl+v", "y")
+	if _, cmd := press(t, m, "y"); cmd != nil {
+		t.Error("accept runs twice: the second one fails and ends the verification")
+	}
+
+	m = request(testModel(t), "A", bob)
+	m = feed(m, matrix.VerifyMsg{TxnID: "A", Step: matrix.VerifyCancelled, Reason: "Another device answered the request."})
+	if got := verifying(m); got != "none" || m.status == "" {
+		t.Errorf("a request answered elsewhere still waits: %s", got)
+	}
+
+	// A request that waits is not lost when the user starts one
+	m = request(testModel(t), "A", bob)
+	m.verifyUser(carol, "")
+	m = feed(m, matrix.VerifyMsg{TxnID: "C", Step: matrix.VerifyDone})
+	m, _ = press(t, m, "enter")
+	if got := verifying(m); got != bob+" A requested" {
+		t.Errorf("the waiting request is gone: %s", got)
+	}
+}
+
+func TestSecurityNewsAfterLogout(t *testing.T) {
+	m := feed(testModel(t), logoutResultMsg{})
+	m = feed(m, matrix.VerifyMsg{TxnID: "A", Step: matrix.VerifyRequested, UserID: "@bob:example.org"})
+	m = feed(m, matrix.SecurityMsg{Ready: true, RecoveryKey: "key"})
+	if m.e2ee.verify != nil || m.e2ee.key != "" {
+		t.Error("news of the old login kept")
 	}
 }
 
 func TestResetAsksFirst(t *testing.T) {
 	m := testModel(t)
 	m, _ = sendMsg(t, m, matrix.SecurityMsg{Ready: true, CrossSigning: true})
+	m, _ = press(t, m, "ctrl+v")
 	m, _ = press(t, m, "n")
 	if m.e2ee.popup != popupReset {
 		t.Fatalf("reset should ask first, popup=%d", m.e2ee.popup)
@@ -196,6 +303,7 @@ func TestResetAsksFirst(t *testing.T) {
 func TestWrongPasswordKeepsResetText(t *testing.T) {
 	m := testModel(t)
 	m, _ = sendMsg(t, m, matrix.SecurityMsg{Ready: true, CrossSigning: true})
+	m, _ = press(t, m, "ctrl+v")
 	m, _ = press(t, m, "n", "y", "bad", "enter")
 	m, _ = sendMsg(t, m, e2eeResultMsg{action: "setup", err: matrix.ErrNeedPassword})
 	if m.e2ee.pwFor != pwReset || !strings.Contains(m.render(), "replaces your recovery key") {
@@ -206,6 +314,7 @@ func TestWrongPasswordKeepsResetText(t *testing.T) {
 func TestVerifySelectedDevice(t *testing.T) {
 	m := testModel(t)
 	m, _ = sendMsg(t, m, matrix.SecurityMsg{Ready: true, CrossSigning: true})
+	m, _ = press(t, m, "ctrl+v")
 	m, _ = press(t, m, "d")
 	m, _ = sendMsg(t, m, e2eeResultMsg{action: "devices", devices: []matrix.Device{{ID: "ME", Current: true}, {ID: "PHONE"}, {ID: "LAPTOP"}}})
 	if _, cmd := press(t, m, "v"); cmd != nil {
@@ -215,7 +324,7 @@ func TestVerifySelectedDevice(t *testing.T) {
 	if cmd == nil || m.e2ee.verify == nil || m.e2ee.verify.device != "LAPTOP" {
 		t.Fatalf("v should ask LAPTOP: %+v", m.e2ee.verify)
 	}
-	m, _ = sendMsg(t, m, e2eeResultMsg{action: "start", txnID: "t1"})
+	m, _ = sendMsg(t, m, e2eeResultMsg{action: "start", txnID: "t1", verify: m.e2ee.verify})
 	if m.e2ee.verify.TxnID != "t1" || !strings.Contains(m.render(), "Waiting for your other session LAPTOP") {
 		t.Fatalf("waiting popup lost the device: %+v", m.e2ee.verify)
 	}
@@ -226,6 +335,7 @@ func TestOAuthResetApproval(t *testing.T) {
 	config.AppCredentials.Account.RefreshToken = "refresh"
 	defer func() { config.AppCredentials.Account.RefreshToken = "" }()
 	m, _ = sendMsg(t, m, matrix.SecurityMsg{Ready: true, CrossSigning: true})
+	m, _ = press(t, m, "ctrl+v")
 	m, cmd := press(t, m, "n", "y")
 	if cmd == nil || m.e2ee.popup == popupPassword || !m.e2ee.busy {
 		t.Fatal("an OAuth account should try the reset before asking for a password")
@@ -254,6 +364,7 @@ func TestOAuthSignOutOnAccountPage(t *testing.T) {
 	config.AppCredentials.Account.RefreshToken = "refresh"
 	defer func() { config.AppCredentials.Account.RefreshToken = "" }()
 	m, _ = sendMsg(t, m, matrix.SecurityMsg{Ready: true, CrossSigning: true})
+	m, _ = press(t, m, "ctrl+v")
 	m, _ = press(t, m, "d")
 	m, _ = sendMsg(t, m, e2eeResultMsg{action: "devices", devices: []matrix.Device{{ID: "ME", Current: true}, {ID: "PHONE"}}})
 	m, cmd := press(t, m, "j", "x")

@@ -73,14 +73,15 @@ type Client struct {
 	// E2EE, set once by startCrypto. See crypto.go, verification.go, security.go.
 	mach         *crypto.OlmMachine
 	verify       *verificationhelper.VerificationHelper
-	vsyncer      *mautrix.DefaultSyncer // Private syncer that feeds verify
-	vstore       *lockedStore           // verify's transactions
-	verifyEvents []*event.Event         // Verification events of the last sync batch, under mu
-	keyRequested map[id.SessionID]bool  // Room keys asked for this run, under mu
-	devFetched   map[string]bool        // Sender devices looked up this run (user|sender key), under mu
-	security     SecurityMsg            // Last state sent to the UI, under mu
-	recoveryKey  string                 // New recovery key not shown yet, under mu
-	backupKey    *backup.MegolmBackupKey
+	vsyncer      *mautrix.DefaultSyncer  // Private syncer that feeds verify
+	vstore       *lockedStore            // verify's transactions
+	verifyEvents []*event.Event          // Verification events of the last sync batch, under mu
+	keyRequested map[id.SessionID]bool   // Room keys asked for this run, under mu
+	devFetched   map[string]bool         // Sender devices looked up this run (user|sender key), under mu
+	security     SecurityMsg             // Last state sent to the UI, under mu
+	recoveryKey  string                  // New recovery key not shown yet, under mu
+	backupKey    *backup.MegolmBackupKey // Goes with backupVer, both under mu
+	backupVer    id.KeyBackupVersion
 	backupWake   chan struct{}
 	v2Identities map[id.UserID]identity // Verified users before a /sync v2 batch, sync goroutine only
 

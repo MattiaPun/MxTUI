@@ -110,8 +110,16 @@ func (c *Client) fetchSenderDevices(ctx context.Context, roomID id.RoomID, evts 
 		if done {
 			continue
 		}
-		if _, err := mach.GetOrFetchDeviceByKey(ctx, s.user, s.key); err != nil {
+		// Not GetOrFetchDeviceByKey: it hides that the server did not answer
+		device, err := mach.CryptoStore.FindDeviceByKey(ctx, s.user, s.key)
+		if err == nil && device == nil {
+			_, err = mach.FetchKeys(ctx, []id.UserID{s.user}, true)
+		}
+		if err != nil {
 			log.Printf("[CRYPTO] Devices of %s: %v", s.user, err)
+			c.mu.Lock()
+			delete(c.devFetched, key) // Try again with the next message
+			c.mu.Unlock()
 		}
 	}
 }
@@ -287,13 +295,18 @@ func (c *Client) refreshShields(ctx context.Context) {
 
 	for s := range seen {
 		device, err := mach.CryptoStore.GetDevice(ctx, s.user, s.device)
-		if err != nil || device == nil {
+		if err == nil && device == nil {
 			seen[s] = ShieldUnverified
 			continue
 		}
-		trust, err := mach.ResolveTrustContext(ctx, device)
+		var trust id.TrustState
+		if err == nil {
+			trust, err = mach.ResolveTrustContext(ctx, device)
+		}
 		if err != nil {
 			log.Printf("[CRYPTO] Resolve trust of %s %s: %v", s.user, s.device, err)
+			delete(seen, s) // Unknown: keep the shield
+			continue
 		}
 		seen[s] = shieldFor(trust)
 	}
@@ -305,7 +318,8 @@ func (c *Client) refreshShields(ctx context.Context) {
 			if m.DeviceID == "" {
 				continue
 			}
-			if shield := seen[sender{id.UserID(m.Sender), id.DeviceID(m.DeviceID)}]; shield != m.Shield {
+			// Not in seen: it arrived meanwhile, with a shield of its own
+			if shield, ok := seen[sender{id.UserID(m.Sender), id.DeviceID(m.DeviceID)}]; ok && shield != m.Shield {
 				m.Shield = shield
 				c.changed[roomID.String()] = true
 			}

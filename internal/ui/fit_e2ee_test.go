@@ -136,6 +136,7 @@ func TestWarningsShowOneByOne(t *testing.T) {
 	for _, text := range []string{"first", "second"} {
 		m = feed(m, matrix.IdentityWarningMsg{Text: text})
 	}
+	m, _ = press(t, m, "ctrl+v")
 	for _, text := range []string{"first", "second"} {
 		if !strings.Contains(ansi.Strip(m.e2eePopup()), text) {
 			t.Errorf("%s warning not shown", text)

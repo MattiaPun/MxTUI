@@ -45,7 +45,7 @@ func (m model) activePopup() string {
 	switch {
 	case m.viewMode != viewMain:
 		return ""
-	case m.e2eeShown():
+	case m.e2ee.active():
 		return m.e2eePopup()
 	case m.confirmLogout:
 		return m.logoutPopup()

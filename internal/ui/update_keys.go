@@ -65,12 +65,11 @@ func (m model) handleKeys(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	m.stopJump() // The user goes on with something else
 
-	if m.e2eeShown() {
+	if m.e2ee.active() {
 		return m.e2eeKeys(msg)
 	}
 	if keyMatches(key, kb.Other.VerifySession) {
-		m.e2ee.open(popupSecurity, "", "", false)
-		return m, nil
+		return m, m.e2ee.openWaiting()
 	}
 
 	if m.confirmLogout {

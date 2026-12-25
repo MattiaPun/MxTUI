@@ -23,7 +23,7 @@ const (
 // e2eePopup renders the open E2EE popup, or "" when there is none.
 func (m model) e2eePopup() string {
 	s := m.e2ee
-	if s.verify != nil {
+	if s.verifying() {
 		return m.verifyPopup()
 	}
 	target := matrix.OneLine(s.target)

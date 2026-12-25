@@ -157,7 +157,7 @@ func (m *model) updateInput(msg tea.Msg) (cmd tea.Cmd) {
 	switch {
 	case m.viewMode == viewLogin:
 		return m.updateLoginInputs(msg)
-	case m.e2eeShown():
+	case m.e2ee.active():
 		m.e2ee.input, cmd = m.e2ee.input.Update(msg)
 	case m.reacting:
 		m.reactInput, cmd = m.reactInput.Update(msg)

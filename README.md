@@ -122,9 +122,9 @@ Press `/` in the room list, then `ctrl+n` until the title says `< Messages >`, t
 
 ## Encryption
 
-On first login MxTUI sets up cross-signing and shows a recovery key once. Press `c` to copy it and keep it safe. On a new session, a popup offers to verify it with another session or to unlock it with the recovery key or passphrase; both restore old messages from the key backup.
+On first login MxTUI sets up cross-signing and makes a recovery key, which it shows once. Press `c` to copy it and keep it safe. On a new session, the popup offers to verify it with another session or to unlock it with the recovery key or passphrase; both restore old messages from the key backup.
 
-Press `ctrl+v` for the encryption popup:
+Nothing about encryption opens by itself, so a key meant for a room cannot answer it: the header says what waits, such as a new recovery key or a verification request, and `ctrl+v` opens it. With nothing waiting, `ctrl+v` opens the encryption popup:
 
 | Key | Action |
 |---|---|
@@ -136,7 +136,7 @@ Press `ctrl+v` for the encryption popup:
 
 Accounts that log in with OAuth (Matrix Authentication Service, as on matrix.org) approve a reset in the browser: MxTUI opens the approval page (`c` copies the link), and `enter` continues once you approved. Signing out another session opens its page on the server's account page the same way.
 
-Verification requests open a popup from any screen: `y` accept, `s` compare emoji, `c` show a QR code for the other device to scan, `y`/`n` emoji match or not, `esc` cancel. With `desktop_notifications` on, they also show a desktop notification (through `notify-send` on Linux, `osascript` on macOS). Messages show `✓` from verified sessions and a warning from unverified ones. When a verified user adds an unverified session or changes keys, a warning popup asks you to confirm.
+In a verification request: `y` accept, `s` compare emoji, `c` show a QR code for the other device to scan, `y`/`n` emoji match or not, `esc` cancel. With `desktop_notifications` on, requests also show a desktop notification (through `notify-send` on Linux, `osascript` on macOS). Messages show `✓` from verified sessions and a warning from unverified ones. When a verified user adds an unverified session or changes keys, a warning waits for you to confirm it.
 
 ## Configuration
 

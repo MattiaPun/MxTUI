@@ -390,9 +390,7 @@ func TestKeyBackupUploadsInBatches(t *testing.T) {
 		}
 	}
 	c.backupKey, _ = backup.NewMegolmBackupKey()
-	if err := c.mach.SetKeyBackupVersion(ctx, "1"); err != nil {
-		t.Fatal(err)
-	}
+	c.backupVer = "1"
 	if err := c.uploadKeys(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -549,5 +547,69 @@ func TestResetWithOAuthApproval(t *testing.T) {
 				t.Fatalf("keys not uploaded with the approved session: %v", err)
 			}
 		})
+	}
+}
+
+// hookStore runs hook before each device lookup.
+type hookStore struct {
+	crypto.Store
+	hook func() error
+}
+
+func (h *hookStore) GetDevice(ctx context.Context, user id.UserID, device id.DeviceID) (*id.Device, error) {
+	if err := h.hook(); err != nil {
+		return nil, err
+	}
+	return h.Store.GetDevice(ctx, user, device)
+}
+
+func TestRefreshKeepsUnknownShields(t *testing.T) {
+	c := testClient(t)
+	withMachine(t, c)
+	r := c.room(roomID)
+	r.Timeline = []Message{{ID: "$1", Sender: "@bob:example.org", DeviceID: "BOB", Shield: ShieldVerified}}
+	c.mach.CryptoStore = &hookStore{c.mach.CryptoStore, func() error {
+		c.mu.Lock() // Sync brings a message meanwhile
+		defer c.mu.Unlock()
+		r.Timeline = append(r.Timeline, Message{ID: "$2", Sender: "@eve:example.org", DeviceID: "EVE", Shield: ShieldUnverified})
+		return errors.New("database is locked")
+	}}
+	c.refreshShields(context.Background())
+	if r.Timeline[0].Shield != ShieldVerified {
+		t.Error("a failed lookup changed the shield")
+	}
+	if r.Timeline[1].Shield != ShieldUnverified {
+		t.Error("the warning on a new message was cleared")
+	}
+}
+
+func TestDeviceLookupTriedAgain(t *testing.T) {
+	c := testClient(t)
+	withMachine(t, c)
+	queries := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		queries++
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte(`{"errcode":"M_UNKNOWN"}`))
+	}))
+	defer srv.Close()
+	c.cli.HomeserverURL, _ = url.Parse(srv.URL)
+	for range 2 {
+		c.fetchSenderDevices(context.Background(), roomID, events(t, `{"type":"m.room.encrypted","event_id":"$e","sender":"@bob:example.org","content":{"algorithm":"m.megolm.v1.aes-sha2","sender_key":"abc","session_id":"s","ciphertext":"x"}}`))
+	}
+	if queries != 2 {
+		t.Errorf("%d queries, want one per message until it works", queries)
+	}
+}
+
+// The other side gives up while their MAC is held: we must hear about it.
+func TestCancelIsNotHeld(t *testing.T) {
+	c := testClient(t)
+	step := func(kind event.Type) *event.Event { return &event.Event{ID: "$txn", Type: kind} }
+	if !c.holdVerification(step(event.InRoomVerificationMAC)) {
+		t.Fatal("MAC not held")
+	}
+	if c.holdVerification(step(event.InRoomVerificationCancel)) || len(c.heldVerify) != 0 {
+		t.Error("the cancel is held too")
 	}
 }

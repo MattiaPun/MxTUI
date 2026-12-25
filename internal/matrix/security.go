@@ -499,7 +499,7 @@ func (c *Client) createBackup(ctx context.Context, ssssKey *ssss.Key) error {
 	if err := c.mach.SetKeyBackupVersion(ctx, resp.Version); err != nil {
 		return err
 	}
-	c.startBackup(key)
+	c.startBackup(key, resp.Version)
 	return nil
 }
 
@@ -543,7 +543,7 @@ func (c *Client) restoreBackup(ctx context.Context, raw []byte) error {
 	if err := c.mach.SetKeyBackupVersion(ctx, version); err != nil {
 		return err
 	}
-	c.startBackup(key)
+	c.startBackup(key, version)
 	return nil
 }
 
@@ -577,14 +577,15 @@ func (c *Client) resumeBackup(ctx context.Context) error {
 		}
 		return nil
 	}
-	c.startBackup(key)
+	c.startBackup(key, info.Version)
 	return nil
 }
 
-// startBackup runs the upload loop once per session.
-func (c *Client) startBackup(key *backup.MegolmBackupKey) {
+// startBackup runs the upload loop once per session. The key and version go
+// together: keys uploaded to a version with another key are lost.
+func (c *Client) startBackup(key *backup.MegolmBackupKey, version id.KeyBackupVersion) {
 	c.mu.Lock()
-	c.backupKey = key
+	c.backupKey, c.backupVer = key, version
 	start := c.backupWake == nil
 	if start {
 		c.backupWake = make(chan struct{}, 1)
@@ -624,9 +625,8 @@ func (c *Client) backupLoop(wake chan struct{}) {
 
 func (c *Client) uploadKeys(ctx context.Context) error {
 	c.mu.Lock()
-	key := c.backupKey
+	key, version := c.backupKey, c.backupVer
 	c.mu.Unlock()
-	version := c.mach.KeyBackupVersion()
 	if key == nil || version == "" {
 		return nil
 	}
