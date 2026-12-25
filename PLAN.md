@@ -89,7 +89,7 @@ Grouped by phase. Each phase is shippable.
 - Connection status in the timeline header (syncing / offline / error).
 
 ### Phase 2: Sending and interaction
-- Composer at the bottom (replaces SubTUI's player bar). Multiline with `textarea`. `enter` sends, `alt+enter` inserts a newline (both remappable).
+- Composer at the bottom (replaces SubTUI's player bar). Multiline with `textarea`. `enter` sends, `alt+enter` or `shift+enter` inserts a newline (both remappable).
 - Markdown to HTML (`formatted_body`) with goldmark. Plain `body` always sent too.
 - Slash commands: `/me`, `/join`, `/leave`, `/invite`, `/nick`, `/topic`, `/dm`, `/react`, `/shrug`, `/plain`, `/html`.
 - Reply (`R`), edit own message (`e`), delete/redact (`d`, with confirmation), react (`r`, popup with recent emoji plus free input).
@@ -390,7 +390,7 @@ nick_colors = ['#E06C75', '#98C379', '#E5C07B', '#61AFEF', '#C678DD', '#56B6C2']
 
   [keybinds.composer]
   send          = ['enter']
-  newline       = ['alt+enter']
+  newline       = ['alt+enter', 'shift+enter']
   complete      = ['tab']
   cancel        = ['esc']
   external_editor = ['ctrl+e']

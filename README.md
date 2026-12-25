@@ -89,7 +89,7 @@ Only one instance can run at a time, because two processes sharing one encryptio
 
 `enter` on an invite asks to join or decline. The room info view lists its own keys at the bottom: `i` invite, and on the selected member `d` direct chat, `v` verify, `x` remove, `b` ban or unban.
 
-In the composer `enter` sends, `alt+enter` adds a line, `tab` completes `/commands`, `@users`, `#rooms` and `:emoji:`, `ctrl+e` opens the text in `$VISUAL` or `$EDITOR`, and `esc` goes back (and cancels a reply or edit). Messages are Markdown; `@user:server` becomes a mention.
+In the composer `enter` sends, `alt+enter` adds a line (so does `shift+enter` in terminals with the kitty keyboard protocol), `tab` completes `/commands`, `@users`, `#rooms` and `:emoji:`, `ctrl+e` opens the text in `$VISUAL` or `$EDITOR`, and `esc` goes back (and cancels a reply or edit). Messages are Markdown; `@user:server` becomes a mention.
 
 | Command | Action |
 |---|---|

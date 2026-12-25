@@ -156,6 +156,15 @@ func TestHelpScrolls(t *testing.T) {
 	}
 }
 
+func TestShiftEnterAddsLine(t *testing.T) {
+	m := roomWithTimeline(t, bobMsg)
+	m, _ = update(t, m, "i", "a")
+	m = feed(m, tea.KeyPressMsg{Code: tea.KeyEnter, Mod: tea.ModShift})
+	if m, _ = update(t, m, "b"); m.composer.Value() != "a\nb" {
+		t.Errorf("%q", m.composer.Value())
+	}
+}
+
 // Color 7, the default of bubbles, does not show on a light background.
 func TestInputsUseTerminalColor(t *testing.T) {
 	m := resize(testModel(t), 100, 30)
