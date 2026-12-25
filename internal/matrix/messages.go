@@ -354,6 +354,11 @@ func (c *Client) SetTopic(ctx context.Context, roomID, topic string) error {
 	return err
 }
 
+func (c *Client) SetName(ctx context.Context, roomID, name string) error {
+	_, err := c.cli.SendStateEvent(ctx, id.RoomID(roomID), event.StateRoomName, "", &event.RoomNameEventContent{Name: name})
+	return err
+}
+
 // CreateDM returns the direct chat with a user. Without one it creates an
 // encrypted room and records it in m.direct.
 func (c *Client) CreateDM(ctx context.Context, userID string) (string, error) {

@@ -365,6 +365,10 @@ type RoomInfo struct {
 
 	CanInvite, CanKick, CanBan bool
 	MyPower                    int
+
+	Named                      bool // It has a name of its own, not one made from its members
+	CanName, CanTopic, CanRole bool
+	DefaultPower               int // Of members without a role
 }
 
 // levels returns a copy of the power levels that knows the room creators,
@@ -396,11 +400,14 @@ func (c *Client) RoomInfo(ctx context.Context, roomID string) (RoomInfo, error) 
 		c.mu.Unlock()
 		return RoomInfo{}, errors.New("not in this room anymore")
 	}
-	pl, encrypted, ignored := r.levels(), r.Encrypted, maps.Clone(c.ignored)
+	pl, encrypted, named, ignored := r.levels(), r.Encrypted, r.Name != "", maps.Clone(c.ignored)
 	c.mu.Unlock()
 
 	me := pl.GetUserLevel(c.cli.UserID)
 	info := RoomInfo{MyPower: me, CanInvite: me >= pl.Invite(), CanKick: me >= pl.Kick(), CanBan: me >= pl.Ban()}
+	info.Named, info.DefaultPower = named, pl.UsersDefault
+	info.CanName, info.CanTopic = me >= pl.GetEventLevel(event.StateRoomName), me >= pl.GetEventLevel(event.StateTopic)
+	info.CanRole = me >= pl.GetEventLevel(event.StatePowerLevels)
 	mach := c.refs().mach
 	for _, evt := range resp.Chunk {
 		content, ok := evt.Content.Parsed.(*event.MemberEventContent)
@@ -427,6 +434,44 @@ func (c *Client) RoomInfo(ctx context.Context, roomID string) (RoomInfo, error) 
 		)
 	})
 	return info, nil
+}
+
+// SetRole changes the power level of one member. The rest of the power levels
+// goes back as the server has it, with the keys we do not know.
+func (c *Client) SetRole(ctx context.Context, roomID, userID string, power int) error {
+	rid := id.RoomID(roomID)
+	var content map[string]any
+	if err := c.cli.StateEvent(ctx, rid, event.StatePowerLevels, "", &content); err != nil {
+		return err
+	}
+	if content == nil {
+		return errors.New("the room has no power levels")
+	}
+	users, _ := content["users"].(map[string]any)
+	if users == nil {
+		users = make(map[string]any)
+		content["users"] = users
+	}
+	users[userID] = power
+	if base, _ := content["users_default"].(float64); float64(power) == base {
+		delete(users, userID)
+	}
+	if _, err := c.cli.SendStateEvent(ctx, rid, event.StatePowerLevels, "", content); err != nil {
+		return err
+	}
+
+	// The member list loads again now, maybe before sync brings the change
+	var levels event.PowerLevelsEventContent
+	raw, err := json.Marshal(content)
+	if err == nil {
+		err = json.Unmarshal(raw, &levels)
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if r := c.rooms[rid]; r != nil && err == nil {
+		r.Power = &levels
+	}
+	return nil
 }
 
 // Presence asks for the presence of a few users. Users without one, and

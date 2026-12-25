@@ -13,7 +13,7 @@ A lightweight, keyboard-first [Matrix](https://matrix.org) client for the termin
 - Room list sorted by activity, with unread and mention counts, in sections for invites, favourites, direct chats and low priority.
 - Spaces in a rail on the left. Join by address, search the room directory, or browse the rooms of a space.
 - Upgraded rooms show as `moved`: writing in one takes you to the room that replaced it.
-- Create rooms, spaces and direct chats. Room info with the member list, roles and presence; invite, remove and ban when your power level allows.
+- Create rooms, spaces and direct chats. Room info with the member list, roles and presence; change the name, topic and roles, invite, remove and ban when your power level allows.
 - Timeline grouped by sender, with replies, edits, reactions, redactions, membership changes and read receipts. A line marks where the new messages start. Scroll up to load older history.
 - Threads in a panel beside the room (or in its place on narrow terminals), with a summary on the first message.
 - Pinned messages in a list, to go to or unpin.
@@ -95,7 +95,7 @@ Only one instance can run at a time, because two processes sharing one encryptio
 | `?` | Help |
 | `q` / `ctrl+c` | Quit |
 
-`enter` on an invite asks to join or decline. The room info view lists its own keys at the bottom: `i` invite, and on the selected member `d` direct chat, `v` verify, `g` ignore or stop that, `x` remove, `b` ban or unban.
+`enter` on an invite asks to join or decline. The room info view lists its own keys at the bottom: `i` invite, and on the selected member `d` direct chat, `v` verify, `g` ignore or stop that, `p` role, `x` remove, `b` ban or unban. `r` changes the name of the room and `t` its topic. Keys that your power level does not allow are left out.
 
 In the composer `enter` sends, `alt+enter` adds a line (so does `shift+enter` in terminals with the kitty keyboard protocol), `tab` completes `/commands`, `@users`, `#rooms` and `:emoji:`, `ctrl+e` opens the text in `$VISUAL` or `$EDITOR`, and `esc` goes back (and cancels a reply or edit). Every room and thread keeps its own draft until you quit, and a message that could not be sent comes back as a draft. Messages are Markdown; `@user:server` becomes a mention.
 
@@ -115,6 +115,7 @@ In the composer `enter` sends, `alt+enter` adds a line (so does `shift+enter` in
 | `/unignore <@user>` | Stop ignoring a user |
 | `/nick <name>` | Set your display name |
 | `/topic <text>` | Set the room topic |
+| `/roomname <name>` | Set the room name |
 
 Start a message with `//` to send a leading slash. Copying uses `xclip`, `xsel` or `wl-copy` when present, otherwise the terminal's clipboard (OSC 52).
 

@@ -98,3 +98,41 @@ func TestTombstone(t *testing.T) {
 		t.Errorf("a room that replaces itself: %+v", r)
 	}
 }
+
+func TestSetRole(t *testing.T) {
+	c, state, _ := stateServer(t, "m.room.power_levels",
+		`{"users":{"@me:example.org":100,"@bob:example.org":50},"users_default":10,"org.custom":{"x":9007199254740991},"events":{"m.room.name":50}}`)
+	c.applyRoom(roomID, roomUpdate{})
+	ctx := context.Background()
+	if err := c.SetRole(ctx, roomID.String(), "@carol:example.org", 50); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.SetRole(ctx, roomID.String(), "@bob:example.org", 10); err != nil {
+		t.Fatal(err)
+	}
+	if want := `{"events":{"m.room.name":50},"org.custom":{"x":9007199254740991},"users":{"@carol:example.org":50,"@me:example.org":100},"users_default":10}`; !sameJSON(t, state(), want) {
+		t.Errorf("sent %s", state())
+	}
+	if pl := c.rooms[roomID].Power; pl.GetUserLevel("@carol:example.org") != 50 || pl.GetUserLevel("@bob:example.org") != 10 {
+		t.Errorf("not known here yet: %+v", pl.Users)
+	}
+	c, _, sent := stateServer(t, "m.room.power_levels", "")
+	if err := c.SetRole(ctx, roomID.String(), "@bob:example.org", 50); err == nil || sent() != 0 {
+		t.Error("made up power levels for a room without them")
+	}
+}
+
+func sameJSON(t *testing.T, a, b string) bool {
+	t.Helper()
+	norm := func(s string) string {
+		dec := json.NewDecoder(strings.NewReader(s))
+		dec.UseNumber() // The exact digits
+		var v any
+		if err := dec.Decode(&v); err != nil {
+			t.Fatal(err)
+		}
+		out, _ := json.Marshal(v)
+		return string(out)
+	}
+	return norm(a) == norm(b)
+}

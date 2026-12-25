@@ -97,6 +97,24 @@ func (m model) roomPopup() string {
 		title = "Join a room"
 		hints = []string{"[enter] Search or join", "[up/down] Select", "[esc] Close"}
 
+	case ropRole:
+		title = ansi.Truncate("Role of "+matrix.OneLine(s.user), width, "…")
+		for i, power := range s.roles {
+			cursor := "  "
+			if i == s.idx {
+				cursor = cursorFocusedStyle.Render("> ")
+			}
+			role := roleName(power)
+			if role == "" || s.info != nil && power == s.info.info.DefaultPower {
+				role = "member"
+			}
+			body = append(body, cursor+role)
+		}
+		if s.info != nil && s.idx < len(s.roles) && s.roles[s.idx] == s.info.info.MyPower {
+			body = append(body, "", warningStyle.Render("This is your own level: you cannot take it back."))
+		}
+		hints = []string{"[up/down] Select", "[enter] Set", "[esc] Cancel"}
+
 	case ropPinned:
 		title = "Pinned in " + name
 		hints = []string{"[enter] Go to", "[" + join(config.AppConfig.Keybinds.Messages.Pin) + "] Unpin", "[up/down] Select", "[esc] Close"}
@@ -141,6 +159,7 @@ func (m model) roomPopup() string {
 			promptKick: "Remove " + s.user, promptBan: "Ban " + s.user, promptUpload: "Send a file to " + name,
 			promptDelete: "Delete message", promptReport: "Report message to the admins of your server",
 			promptCaption: "Send " + s.file.name,
+			promptName:    "Name of " + name, promptTopic: "Topic of " + name,
 		}[s.prompt]
 		title = ansi.Truncate(matrix.OneLine(title), width, "…")
 		body = []string{s.input.View()}
@@ -350,6 +369,12 @@ func (m model) infoContent(width, height int) string {
 		if s.info.CanInvite {
 			keys = append(keys, "[i] Invite")
 		}
+		if s.info.CanName {
+			keys = append(keys, "[r] Name")
+		}
+		if s.info.CanTopic {
+			keys = append(keys, "[t] Topic")
+		}
 		if s.idx < len(members) && m.client != nil && members[s.idx].ID != m.client.UserID() {
 			mem := members[s.idx]
 			if mem.Membership != "ban" {
@@ -363,6 +388,9 @@ func (m model) infoContent(width, height int) string {
 			}
 			if canKick(s.info, mem) {
 				keys = append(keys, "[x] Remove")
+			}
+			if canRole(s.info, mem) {
+				keys = append(keys, "[p] Role")
 			}
 			if canBan(s.info, mem) {
 				if mem.Membership == "ban" {

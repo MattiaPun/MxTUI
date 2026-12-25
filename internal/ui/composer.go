@@ -16,7 +16,7 @@ import (
 	"github.com/MattiaPun/MxTUI/internal/matrix"
 )
 
-var commands = []string{"/dm", "/html", "/ignore", "/invite", "/join", "/leave", "/me", "/nick", "/plain", "/react", "/shrug", "/topic", "/unignore", "/upload"}
+var commands = []string{"/dm", "/html", "/ignore", "/invite", "/join", "/leave", "/me", "/nick", "/plain", "/react", "/roomname", "/shrug", "/topic", "/unignore", "/upload"}
 
 const shrug = `¯\_(ツ)_/¯`
 
@@ -206,7 +206,7 @@ func (m *model) runCommand(name, args string) (*matrix.Draft, tea.Cmd, string) {
 	needArgs := map[string]string{
 		"join": "<#alias or !id>", "invite": "<@user:server>", "nick": "<name>", "dm": "<@user:server>",
 		"react": "<emoji>", "me": "<action>", "plain": "<text>", "html": "<html>",
-		"upload": "<path>",
+		"upload": "<path>", "roomname": "<name>",
 	}
 	if usage, ok := needArgs[name]; ok && args == "" {
 		return nil, nil, fmt.Sprintf("usage: /%s %s", name, usage)
@@ -242,6 +242,8 @@ func (m *model) runCommand(name, args string) (*matrix.Draft, tea.Cmd, string) {
 		return nil, nickCmd(m.client, args), ""
 	case "topic":
 		return nil, topicCmd(m.client, room, args), ""
+	case "roomname":
+		return nil, nameCmd(m.client, room, matrix.OneLine(args)), ""
 	case "dm":
 		return nil, dmCmd(m.client, args), ""
 	case "upload":

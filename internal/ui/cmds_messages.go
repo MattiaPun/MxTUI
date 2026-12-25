@@ -86,6 +86,10 @@ func topicCmd(client *matrix.Client, roomID, topic string) tea.Cmd {
 	return action("topic changed", func(ctx context.Context) error { return client.SetTopic(ctx, roomID, topic) })
 }
 
+func nameCmd(client *matrix.Client, roomID, name string) tea.Cmd {
+	return action("room name changed", func(ctx context.Context) error { return client.SetName(ctx, roomID, name) })
+}
+
 func dmCmd(client *matrix.Client, userID string) tea.Cmd {
 	return roomCmd("chat with "+userID, func(ctx context.Context) (string, error) { return client.CreateDM(ctx, userID) })
 }

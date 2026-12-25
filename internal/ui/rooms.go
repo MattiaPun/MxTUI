@@ -25,6 +25,7 @@ const (
 	ropPrompt    // One line of text, see the prompt consts
 	ropNotify    // Notification level of a room
 	ropPoll      // Vote in a poll, see polls.go
+	ropRole      // Role of a member
 	ropPinned    // Pinned messages, see pins.go
 	ropJoin      // Confirm joining a room that is not in the list, see askJoin
 	ropLinks     // Pick a link of a message, see links.go
@@ -40,6 +41,8 @@ const (
 	promptDelete
 	promptReport
 	promptCaption
+	promptName
+	promptTopic
 )
 
 // Rows of the create form.
@@ -78,6 +81,7 @@ type roomState struct {
 	loading  bool
 
 	pinned []matrix.Message // Newest pin first
+	roles  []int            // Power levels to pick from
 
 	form   map[int]textinput.Model // Text rows by row const
 	row    int                     // Selected row const
@@ -132,10 +136,14 @@ func (s *roomState) ask(prompt int, room, user string) tea.Cmd {
 	if prompt == promptDM || prompt == promptInvite {
 		label = "User: "
 	}
-	if prompt == promptUpload {
+	switch prompt {
+	case promptUpload:
 		label = "File: "
-	}
-	if prompt == promptCaption {
+	case promptName:
+		label = "Name: "
+	case promptTopic:
+		label = "Topic: "
+	case promptCaption:
 		label = "Caption (optional): "
 	}
 	s.input = newInput(label)
@@ -637,6 +645,9 @@ func (m model) popupKeys(msg tea.Msg) (model, tea.Cmd) {
 	case ropPinned:
 		return m, m.pinnedKeys(key)
 
+	case ropRole:
+		return m, m.roleKeys(key)
+
 	case ropPrompt:
 		if key == "enter" {
 			return m, m.submitPrompt(strings.TrimSpace(s.input.Value()))
@@ -680,8 +691,16 @@ func (m *model) submitPrompt(value string) tea.Cmd {
 		s.file = outgoing{} // A pasted picture is large
 		return m.upload(file, value)
 	}
+	if s.prompt == promptName && value == "" {
+		s.err = "Enter a name"
+		return nil
+	}
 	s.busy, s.err = true, ""
 	switch s.prompt {
+	case promptName:
+		return memberCmd("room name changed", func(ctx context.Context) error { return client.SetName(ctx, room, value) })
+	case promptTopic:
+		return memberCmd("topic changed", func(ctx context.Context) error { return client.SetTopic(ctx, room, value) })
 	case promptDM:
 		return dmCmd(client, value)
 	case promptInvite:
@@ -844,6 +863,21 @@ func (m model) infoKeys(key string) (tea.Model, tea.Cmd) {
 		return m, nil
 	case key == "i" && info.info.CanInvite:
 		return m, m.rs.ask(promptInvite, info.room, "")
+	case key == "r" && info.info.CanName, key == "t" && info.info.CanTopic:
+		room := m.roomByID(info.room)
+		if room == nil {
+			return m, nil
+		}
+		prompt, value := promptTopic, room.Topic
+		if key == "r" {
+			if prompt, value = promptName, room.Name; !info.info.Named {
+				value = ""
+			}
+		}
+		cmd := m.rs.ask(prompt, info.room, "")
+		m.rs.input.SetValue(value)
+		m.rs.input.CursorEnd()
+		return m, cmd
 	}
 
 	if info.idx <= last {
@@ -866,6 +900,9 @@ func (m model) infoKeys(key string) (tea.Model, tea.Cmd) {
 				return m, memberCmd("unbanned "+mem.ID, func(ctx context.Context) error { return client.Unban(ctx, room, mem.ID) })
 			}
 			return m, m.rs.ask(promptBan, room, mem.ID)
+		case key == "p" && canRole(info.info, mem) && other:
+			m.rs.askRole(info, mem)
+			return m, nil
 		}
 	}
 	next, cmd, _ := m.targetKeys(key)
@@ -878,6 +915,38 @@ func canKick(info matrix.RoomInfo, mem matrix.Member) bool {
 
 func canBan(info matrix.RoomInfo, mem matrix.Member) bool {
 	return info.CanBan && mem.Power < info.MyPower && (mem.Membership != "ban" || info.CanKick) // Unban needs both
+}
+
+func canRole(info matrix.RoomInfo, mem matrix.Member) bool {
+	return info.CanRole && mem.Power < info.MyPower && mem.Membership != "ban"
+}
+
+// askRole offers the roles that we may give a member.
+func (s *roomState) askRole(info infoState, mem matrix.Member) {
+	s.open(ropRole, info.room)
+	s.user, s.roles = mem.ID, nil
+	for _, power := range []int{info.info.DefaultPower, 50, 100} {
+		if power <= info.info.MyPower && !slices.Contains(s.roles, power) {
+			s.roles = append(s.roles, power)
+		}
+	}
+	s.idx = max(slices.Index(s.roles, mem.Power), 0)
+}
+
+func (m *model) roleKeys(key string) tea.Cmd {
+	s := &m.rs
+	nav := config.AppConfig.Keybinds.Navigation
+	switch {
+	case keyMatches(key, nav.Up):
+		s.idx = max(s.idx-1, 0)
+	case keyMatches(key, nav.Down):
+		s.idx = clamp(s.idx+1, 0, len(s.roles)-1)
+	case keyMatches(key, nav.Select) && s.idx < len(s.roles):
+		client, room, user, power := m.client, s.room, s.user, s.roles[s.idx]
+		s.busy, s.err = true, ""
+		return memberCmd("role of "+user+" changed", func(ctx context.Context) error { return client.SetRole(ctx, room, user, power) })
+	}
+	return nil
 }
 
 func plural(n int, what string) string {

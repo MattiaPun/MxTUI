@@ -258,7 +258,7 @@ func TestRoomViewsFitSmallTerminal(t *testing.T) {
 		}
 		info, _ := press(t, joined, "I")
 		check("info loading", info)
-		info = feed(info, roomInfoMsg{room: "!r", info: matrix.RoomInfo{Members: members, MyPower: 100, CanInvite: true, CanKick: true, CanBan: true}})
+		info = feed(info, roomInfoMsg{room: "!r", info: matrix.RoomInfo{Members: members, MyPower: 100, CanInvite: true, CanKick: true, CanBan: true, CanName: true, CanTopic: true, CanRole: true}})
 		info, _ = press(t, info, "G")
 		check("info", info)
 		if view := ansi.Strip(info.render()); !strings.Contains(view, "[b] Ban") || !strings.Contains(view, "> ") {

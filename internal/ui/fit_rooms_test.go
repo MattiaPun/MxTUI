@@ -63,6 +63,11 @@ func TestRoomPopupsFit(t *testing.T) {
 				*m, _ = press(t, *m, "J")
 				m.rs.searched, m.rs.loading = "server:matrix.org rust", false
 			}, []string{"Public rooms on matrix.org", "[esc] Close"}},
+			{"role", func(m *model) {
+				m.rs.info = &infoState{room: "!r", info: matrix.RoomInfo{MyPower: 100}}
+				m.rs.askRole(*m.rs.info, matrix.Member{ID: "@" + long, Power: 0})
+				m.rs.idx = 2
+			}, []string{"> admin", "moderator", "member", "This is your own level", "[enter] Set", "[esc] Cancel"}},
 			{"pinned", func(m *model) {
 				m.rs.open(ropPinned, "!r")
 				for range 60 {
