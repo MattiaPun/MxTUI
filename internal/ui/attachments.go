@@ -84,6 +84,7 @@ func (m *model) upload(input string) (tea.Cmd, error) {
 	draft := matrix.Draft{ReplyTo: m.replyTo, Thread: m.activeThread()}
 	m.replyTo = ""
 	m.cursorMsg, m.scroll = "", 0
+	m.answered()
 	m.status = "uploading " + filepath.Base(path) + "..."
 	return uploadCmd(m.client, m.openRoom, path, draft), nil
 }

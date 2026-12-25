@@ -161,6 +161,7 @@ func (m model) timelineRows() (lines []string, owner []int) {
 
 	var prev *matrix.Message
 	day := ""
+	newAt := m.newLine()
 	for i := range msgs {
 		msg := &msgs[i]
 
@@ -169,7 +170,15 @@ func (m model) timelineRows() (lines []string, owner []int) {
 			if len(lines) > 0 {
 				add(-1, "")
 			}
-			add(-1, dayLine(d, width))
+			add(-1, ruleLine(d, width, subtleStyle))
+			prev = nil
+		}
+
+		if i == newAt {
+			if prev != nil {
+				add(-1, "")
+			}
+			add(-1, ruleLine("New messages", width, highlightStyle))
 			prev = nil
 		}
 
@@ -237,13 +246,14 @@ func dayText(t time.Time) string {
 	return t.Local().Format(config.AppConfig.App.DateFormat)
 }
 
-func dayLine(text string, width int) string {
+// ruleLine is a line across the pane with a text in the middle.
+func ruleLine(text string, width int, style lipgloss.Style) string {
 	if text == "" {
 		return ""
 	}
 	text = ansi.Truncate(" "+matrix.OneLine(text)+" ", width, "…")
 	side := max(width-lipgloss.Width(text), 0)
-	return subtleStyle.Render(strings.Repeat("─", side/2) + text + strings.Repeat("─", side-side/2))
+	return style.Render(strings.Repeat("─", side/2) + text + strings.Repeat("─", side-side/2))
 }
 
 // replyLine quotes the first line of the message replied to.

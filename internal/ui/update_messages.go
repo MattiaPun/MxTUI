@@ -30,6 +30,7 @@ func (m model) handleSyncUpdate(msg matrix.UpdateMsg) (tea.Model, tea.Cmd) {
 		delete(m.atStart, room)
 	}
 	if m.openRoom != "" && msg.Changed[m.openRoom] {
+		m.followNew()
 		m.refreshTimeline()
 	}
 	if m.openRoom != "" && m.openRoomData() == nil {

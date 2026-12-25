@@ -269,3 +269,18 @@ func TestClockAhead(t *testing.T) {
 		t.Error("the room stays on top until that time")
 	}
 }
+
+func TestReadAt(t *testing.T) {
+	c := testClient(t)
+	c.applyRoom(roomID, roomUpdate{Timeline: events(t, textEvent("$1", "bob", 1000, "hi", ""))})
+	if at := c.ReadAt(roomID.String()); at != 0 {
+		t.Errorf("never read: %d", at)
+	}
+	c.applyEphemeral(roomID, events(t, `{"type":"m.receipt","content":{"$1":{"m.read.private":{"@me:example.org":{"ts":1500}}}}}`)[0])
+	if at := c.ReadAt(roomID.String()); at != 1500 {
+		t.Errorf("read at %d", at)
+	}
+	if at := c.ReadAt("!gone:example.org"); at != 0 {
+		t.Errorf("unknown room: %d", at)
+	}
+}

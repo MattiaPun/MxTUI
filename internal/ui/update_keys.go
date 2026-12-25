@@ -251,6 +251,7 @@ func (m *model) showRoom(room matrix.Room) tea.Cmd {
 		clear(m.revealed)
 		m.cursorMsg, m.anchor = "", ""
 		m.changePlace(func() { m.openRoom = room.ID })
+		m.readAt = m.client.ReadAt(room.ID) // Before markRead moves it
 	}
 	m.scroll = 0
 	m.status = ""

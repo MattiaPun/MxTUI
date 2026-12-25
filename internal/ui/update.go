@@ -121,6 +121,7 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case tea.BlurMsg:
 		m.blurred = true
+		m.leaveLine()
 		return m, nil
 
 	case jumpMsg:

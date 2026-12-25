@@ -13,7 +13,7 @@ A lightweight, keyboard-first [Matrix](https://matrix.org) client for the termin
 - Room list sorted by activity, with unread and mention counts, in sections for invites, favourites, direct chats and low priority.
 - Spaces in a rail on the left. Join by address, search the room directory, or browse the rooms of a space.
 - Create rooms, spaces and direct chats. Room info with the member list, roles and presence; invite, remove and ban when your power level allows.
-- Timeline grouped by sender, with replies, edits, reactions, redactions, membership changes and read receipts. Scroll up to load older history.
+- Timeline grouped by sender, with replies, edits, reactions, redactions, membership changes and read receipts. A line marks where the new messages start. Scroll up to load older history.
 - Threads in a panel beside the room (or in its place on narrow terminals), with a summary on the first message.
 - Pictures and avatars right in the timeline, drawn with colored half blocks in any terminal, or in full quality with the kitty graphics protocol. Send, save and open files, also in encrypted rooms.
 - Formatted messages: code blocks, quotes, lists, links and spoilers. Links open in the browser, links to rooms and messages in MxTUI.

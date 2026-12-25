@@ -179,6 +179,7 @@ func (m model) submit() (tea.Model, tea.Cmd) {
 	send := sendCmd(m.client, m.place(), draft, sent)
 	m.nextDraft()
 	m.cursorMsg, m.scroll = "", 0 // Jump to the newest message
+	m.answered()
 	return m, tea.Batch(stop, send)
 }
 

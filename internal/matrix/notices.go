@@ -86,6 +86,17 @@ func (r *roomData) read(at int64) {
 	}
 }
 
+// ReadAt is the time up to which the user has read a room, in Unix
+// milliseconds, or 0 when unknown.
+func (c *Client) ReadAt(roomID string) int64 {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if r := c.rooms[id.RoomID(roomID)]; r != nil {
+		return r.ReadAt
+	}
+	return 0
+}
+
 func (r *roomData) keepLate(eventID id.EventID, news bool) {
 	if r.late == nil {
 		r.late = make(map[id.EventID]bool)

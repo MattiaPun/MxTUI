@@ -70,6 +70,7 @@ type model struct {
 	typingSent time.Time // Last typing notification, zero when not typing
 
 	readSent map[string]string
+	readAt   int64 // Messages of the open room after this time are new, see newLine; 0 for none
 
 	// Popups
 	confirmDelete string // Event ID waiting for confirmation
