@@ -36,6 +36,12 @@ func (e roomEncrypter) Encrypt(ctx context.Context, roomID id.RoomID, evtType ev
 	if enc, ok := content.(*event.EncryptedEventContent); ok {
 		return enc, nil
 	}
+	// mautrix shares a new room key outside its own lock: messages sent at
+	// once while the key rotates would fail.
+	// ponytail: one lock for all rooms; one per room if a slow key share
+	// in one room is felt in others.
+	e.c.encMu.Lock()
+	defer e.c.encMu.Unlock()
 	if fetched, err := e.c.cli.StateStore.HasFetchedMembers(ctx, roomID); err == nil && !fetched {
 		if _, err := e.c.cli.Members(ctx, roomID); err != nil {
 			return nil, err
@@ -129,11 +135,12 @@ func (c *Client) requestKeyLater(evt *event.Event) {
 	}
 	c.keyRequested[content.SessionID] = true
 	helper, mach := c.crypto, c.mach
+	roomID, user := evt.RoomID, evt.Sender // retryUTD writes to the event
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 		defer cancel()
-		if !mach.WaitForSession(ctx, evt.RoomID, content.SenderKey, content.SessionID, keyRequestDelay) {
-			helper.RequestSession(ctx, evt.RoomID, content.SenderKey, content.SessionID, evt.Sender, "") // Any device: device_id is deprecated in events
+		if !mach.WaitForSession(ctx, roomID, content.SenderKey, content.SessionID, keyRequestDelay) {
+			helper.RequestSession(ctx, roomID, content.SenderKey, content.SessionID, user, "") // Any device: device_id is deprecated in events
 		}
 	}()
 }

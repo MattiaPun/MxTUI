@@ -39,6 +39,7 @@ type Client struct {
 
 	mu          sync.Mutex
 	saveMu      sync.Mutex // Serializes state file writes
+	encMu       sync.Mutex // Serializes encryption of messages
 	rooms       map[id.RoomID]*roomData
 	direct      map[id.RoomID]bool
 	mode        string

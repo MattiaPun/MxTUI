@@ -320,10 +320,18 @@ func (c *Client) loadCrossSigningSecrets(ctx context.Context) {
 	if master, ok := keys[id.XSUsageMaster]; ok && master.Key != seedPublicKey(seeds[0]) {
 		return
 	}
-	err := c.mach.ImportCrossSigningKeys(crypto.CrossSigningSeeds{MasterKey: seeds[0], SelfSigningKey: seeds[1], UserSigningKey: seeds[2]})
+	err := c.importKeys(crypto.CrossSigningSeeds{MasterKey: seeds[0], SelfSigningKey: seeds[1], UserSigningKey: seeds[2]})
 	if err != nil {
 		log.Printf("[CRYPTO] Load cross-signing keys: %v", err)
 	}
+}
+
+// importKeys holds c.mu, as decrypting does: the Olm machine reads its
+// cross-signing keys without a lock of its own.
+func (c *Client) importKeys(seeds crypto.CrossSigningSeeds) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.mach.ImportCrossSigningKeys(seeds)
 }
 
 func seedPublicKey(seed []byte) id.Ed25519 {
@@ -364,7 +372,7 @@ func (c *Client) requestSecrets(ctx context.Context) {
 			return
 		}
 	}
-	err := c.mach.ImportCrossSigningKeys(crypto.CrossSigningSeeds{MasterKey: seeds[0], SelfSigningKey: seeds[1], UserSigningKey: seeds[2]})
+	err := c.importKeys(crypto.CrossSigningSeeds{MasterKey: seeds[0], SelfSigningKey: seeds[1], UserSigningKey: seeds[2]})
 	if err != nil {
 		log.Printf("[CRYPTO] Import cross-signing keys: %v", err)
 	} else if err := c.storeCrossSigningSecrets(ctx); err != nil {
