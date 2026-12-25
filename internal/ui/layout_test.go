@@ -156,6 +156,18 @@ func TestHelpScrolls(t *testing.T) {
 	}
 }
 
+// Color 7, the default of bubbles, does not show on a light background.
+func TestInputsUseTerminalColor(t *testing.T) {
+	m := resize(testModel(t), 100, 30)
+	m.e2ee.open(popupRecovery, "Key: ", "", true)
+	views := map[string]string{"filter": m.filter.View(), "popup": m.e2ee.input.View(), "login": loginView(m), "composer": m.composer.View()}
+	for name, view := range views {
+		if strings.Contains(view, "\x1b[37m") || strings.Contains(view, ";37m") {
+			t.Errorf("%s: %q", name, view)
+		}
+	}
+}
+
 func TestTooSmall(t *testing.T) {
 	m := testModel(t)
 	for _, size := range [][2]int{{49, 40}, {80, 23}, {10, 3}, {1, 1}} {

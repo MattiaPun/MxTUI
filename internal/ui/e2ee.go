@@ -89,8 +89,7 @@ func (s *e2eeState) open(popup int, prompt, value string, hidden bool) tea.Cmd {
 	if prompt == "" {
 		return nil
 	}
-	s.input = textinput.New()
-	s.input.Prompt = prompt
+	s.input = newInput(prompt)
 	s.input.SetValue(value)
 	if hidden {
 		s.input.EchoMode = textinput.EchoPassword

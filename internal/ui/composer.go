@@ -11,6 +11,7 @@ import (
 	"charm.land/bubbles/v2/textarea"
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/MattiaPun/MxTUI/internal/config"
 	"github.com/MattiaPun/MxTUI/internal/matrix"
 )
@@ -39,12 +40,20 @@ func composerStyles() textarea.Styles {
 	st := textarea.DefaultDarkStyles()
 	plain := textarea.StyleState{Placeholder: subtleStyle}
 	st.Focused, st.Blurred = plain, plain
+	st.Cursor.Color = lipgloss.NoColor{}
 	return st
 }
 
+// newInput draws in the text color of the terminal: the light grey that
+// bubbles picks does not show on a light background.
 func newInput(prompt string) textinput.Model {
 	in := textinput.New()
 	in.Prompt = prompt
+	st := in.Styles()
+	st.Focused.Prompt, st.Blurred.Prompt = lipgloss.NewStyle(), lipgloss.NewStyle()
+	st.Focused.Text, st.Blurred.Text = lipgloss.NewStyle(), lipgloss.NewStyle()
+	st.Cursor.Color = lipgloss.NoColor{}
+	in.SetStyles(st)
 	return in
 }
 

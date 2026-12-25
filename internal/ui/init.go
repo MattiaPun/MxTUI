@@ -64,19 +64,16 @@ func (m model) Init() tea.Cmd {
 func initialLoginInputs() []textinput.Model {
 	inputs := make([]textinput.Model, 3)
 
-	inputs[inputHomeserver] = textinput.New()
+	inputs[inputHomeserver] = newInput("Homeserver: ")
 	inputs[inputHomeserver].Placeholder = "optional, found from user ID"
-	inputs[inputHomeserver].Prompt = "Homeserver: "
 
-	inputs[inputUser] = textinput.New()
+	inputs[inputUser] = newInput("User:       ")
 	inputs[inputUser].Placeholder = "@user:example.org"
-	inputs[inputUser].Prompt = "User:       "
 	inputs[inputUser].Focus()
 
-	inputs[inputPassword] = textinput.New()
+	inputs[inputPassword] = newInput("Password:   ")
 	inputs[inputPassword].Placeholder = "password"
 	inputs[inputPassword].EchoMode = textinput.EchoPassword
-	inputs[inputPassword].Prompt = "Password:   "
 
 	if config.AppCredentials.Account.Homeserver != "" {
 		inputs[inputHomeserver].SetValue(config.AppCredentials.Account.Homeserver)
