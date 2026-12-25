@@ -12,7 +12,7 @@ const maxBodies = 5000 // Entries in the cache of rendered bodies
 
 // bodyKey is everything the lines of a message body depend on.
 type bodyKey struct {
-	id, body, html, sender, pills, me string
+	id, body, html, sender, pills, me, poll string
 
 	kind            matrix.MessageKind
 	shield          matrix.Shield
@@ -34,13 +34,18 @@ func (m model) bodyLines(msg *matrix.Message, width int, me []string) []string {
 		key.art = m.art.version
 		key.html += "\x00" + msg.Media.URL
 	}
+	var poll []string
+	if msg.Poll != nil {
+		poll = pollLines(msg.Poll, width, me)
+		key.poll = strings.Join(poll, "\n")
+	}
 	if lines, ok := m.bodies[key]; ok {
 		return lines
 	}
 	if len(m.bodies) >= maxBodies {
 		clear(m.bodies)
 	}
-	lines := m.renderBody(msg, width, me)
+	lines := append(m.renderBody(msg, width, me), poll...)
 	m.bodies[key] = lines
 	return lines
 }
@@ -70,6 +75,9 @@ func (m model) renderBody(msg *matrix.Message, width int, me []string) []string 
 	switch msg.Kind {
 	case matrix.KindText, matrix.KindMedia:
 		o.Split = mentions
+	case matrix.KindPoll:
+		o.Split = mentions
+		o.Prefix = []format.Span{{Text: "[poll] ", Style: specialStyle}}
 	case matrix.KindNotice:
 		o.Base = subtleStyle
 	case matrix.KindEmote:
@@ -92,6 +100,9 @@ func (m model) renderBody(msg *matrix.Message, width int, me []string) []string 
 	}
 
 	body := msg.Body
+	if msg.Poll != nil {
+		body = msg.Poll.Question // The answers follow, see pollLines
+	}
 	var lines []string
 	if msg.Media != nil && msg.Kind == matrix.KindMedia {
 		label := o

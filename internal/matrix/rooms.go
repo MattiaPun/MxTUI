@@ -312,7 +312,7 @@ func (c *Client) applyState(r *roomData, evt *event.Event) {
 }
 
 // isRelation reports events that change another event instead of showing as
-// their own line: reactions, edits and redactions.
+// their own line: reactions, edits, redactions and votes.
 func isRelation(evt *event.Event) bool {
 	switch evt.Type {
 	case event.EventReaction, event.EventRedaction:
@@ -321,7 +321,7 @@ func isRelation(evt *event.Event) bool {
 		content, ok := evt.Content.Parsed.(*event.MessageEventContent)
 		return ok && content.RelatesTo != nil && content.RelatesTo.Type == event.RelReplace
 	}
-	return false
+	return isPollRelation(evt)
 }
 
 // applyRelations applies edits, reactions and redactions in order. Edits
@@ -366,6 +366,9 @@ func (c *Client) applyRelation(r *roomData, evt *event.Event) bool {
 	if evt.Unsigned.RedactedBecause != nil {
 		return true // A redacted edit or reaction has no effect
 	}
+	if isPollRelation(evt) {
+		return c.applyPollRelation(r, evt)
+	}
 	switch evt.Type {
 	case event.EventRedaction:
 		target := evt.Redacts
@@ -397,7 +400,7 @@ func (c *Client) applyRelation(r *roomData, evt *event.Event) bool {
 		}
 		// Pagination brings edits newest first
 		at := time.UnixMilli(evt.Timestamp)
-		if msg.Sender == evt.Sender.String() && msg.Kind != KindRedacted && !at.Before(msg.EditedAt) {
+		if msg.Sender == evt.Sender.String() && msg.Kind != KindRedacted && msg.Kind != KindPoll && !at.Before(msg.EditedAt) {
 			fillContent(msg, content.NewContent)
 			msg.Edited, msg.EditedAt = true, at
 			c.changed[r.ID.String()] = true
@@ -419,12 +422,12 @@ func (c *Client) redact(r *roomData, target, body string) {
 		}
 		msg.Kind, msg.Body = KindRedacted, body
 		msg.Reactions, msg.Pills, msg.ReplyTo, msg.Edited = nil, nil, "", false
-		msg.HTML, msg.Media = "", nil
+		msg.HTML, msg.Media, msg.Poll = "", nil, nil
 		c.changed[r.ID.String()] = true
 		return
 	}
 	for msg := range r.messages() {
-		if removeReaction(msg, target) {
+		if removeReaction(msg, target) || removeVote(msg, target) {
 			c.changed[r.ID.String()] = true
 			return
 		}
@@ -519,7 +522,7 @@ func (c *Client) convert(r *roomData, evt *event.Event) (Message, bool) {
 		if evt.Mautrix.TrustSource != nil && evt.Mautrix.TrustState != id.TrustStateDeviceKeyMismatch && !evt.Mautrix.ForwardedKeys {
 			msg.DeviceID = evt.Mautrix.TrustSource.DeviceID.String()
 		}
-	} else if r.Encrypted && (evt.Type == event.EventMessage || evt.Type == event.EventSticker) {
+	} else if r.Encrypted && (evt.Type == event.EventMessage || evt.Type == event.EventSticker || evt.Type == event.EventUnstablePollStart) {
 		msg.Shield = ShieldUnencrypted
 	}
 
@@ -541,6 +544,17 @@ func (c *Client) convert(r *roomData, evt *event.Event) (Message, bool) {
 		msg.setMedia("sticker", content)
 		msg.relate(content.RelatesTo)
 		c.bundledThread(r, &msg, evt)
+	case event.EventUnstablePollStart:
+		content, ok := evt.Content.Parsed.(*event.PollStartEventContent)
+		if !ok {
+			return msg, false
+		}
+		msg.setPoll(content.PollStart)
+		msg.relate(content.RelatesTo)
+		c.bundledThread(r, &msg, evt)
+		if len(evt.Content.VeryRaw) <= 2 {
+			msg.Kind, msg.Body, msg.Poll = KindRedacted, "message deleted", nil
+		}
 	case event.EventEncrypted:
 		msg.Kind, msg.Body = KindEncrypted, "Unable to decrypt"
 		if content, ok := evt.Content.Parsed.(*event.EncryptedEventContent); ok {

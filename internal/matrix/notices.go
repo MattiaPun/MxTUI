@@ -42,7 +42,7 @@ func (c *Client) judge(r *roomData, evt *event.Event, msg Message) {
 		return
 	}
 	// A verification request has a popup of its own
-	if msg.Kind == KindState || evt.Type != event.EventMessage && evt.Type != event.EventSticker {
+	if msg.Kind == KindState || evt.Type != event.EventMessage && evt.Type != event.EventSticker && evt.Type != event.EventUnstablePollStart {
 		return
 	}
 	var notify, highlight bool
@@ -266,7 +266,7 @@ func (c *Client) SearchMessages(ctx context.Context, query string) ([]Hit, error
 		for m := range r.messages() {
 			body := strings.ToLower(m.Body)
 			missing := func(w string) bool { return !strings.Contains(body, w) }
-			if !m.Pending && (m.Kind == KindText || m.Kind == KindNotice || m.Kind == KindEmote || m.Kind == KindMedia) && !slices.ContainsFunc(words, missing) {
+			if !m.Pending && (m.Kind == KindText || m.Kind == KindNotice || m.Kind == KindEmote || m.Kind == KindMedia || m.Kind == KindPoll) && !slices.ContainsFunc(words, missing) {
 				add(r, *m)
 			}
 		}

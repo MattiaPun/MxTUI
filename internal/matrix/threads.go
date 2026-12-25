@@ -60,7 +60,7 @@ func (c *Client) bundledThread(r *roomData, msg *Message, evt *event.Event) {
 			latest = decrypted
 		}
 	}
-	if latest.Type == event.EventMessage {
+	if latest.Type == event.EventMessage || latest.Type == event.EventUnstablePollStart {
 		if last, ok := c.convert(r, latest); ok {
 			msg.ThreadLast = &last
 		}
@@ -144,6 +144,10 @@ func (c *Client) show(r *roomData, m Message) Message {
 		media := *m.Media
 		media.Name, media.Caption = OneLine(media.Name), clean(media.Caption)
 		m.Media = &media
+	}
+	if m.Poll != nil {
+		m.Poll = m.Poll.show()
+		maps.DeleteFunc(m.Poll.Votes, func(user string, _ PollVote) bool { return c.ignored[id.UserID(user)] })
 	}
 	if m.ThreadLast != nil {
 		last := c.show(r, *m.ThreadLast)

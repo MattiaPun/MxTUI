@@ -41,6 +41,7 @@ const (
 	KindState // membership, topic, name changes
 	KindEncrypted
 	KindRedacted
+	KindPoll // New kinds go last: the state file has the numbers
 )
 
 type Message struct {
@@ -61,6 +62,7 @@ type Message struct {
 	DeviceID   string // Sender device of a decrypted message, to refresh its shield
 	HTML       string // formatted_body as sent: only internal/format may show it
 	Media      *Media // Attachment, never changed once set
+	Poll       *Poll  `json:",omitempty"` // Set for KindPoll
 	Avatar     string // mxc URL of the sender, set by Timeline
 
 	ThreadRoot   string   // Event ID of the thread this message is in
