@@ -423,7 +423,8 @@ func sniff(path string) (string, error) {
 
 // --- UPLOAD ---
 
-// Upload sends a file. It shows at once as a local echo.
+// Upload sends a file, with the text of the draft as its caption. It shows
+// at once as a local echo.
 // ponytail: the whole file is in memory while it uploads; stream it if
 // servers with limits in the gigabytes turn up.
 func (c *Client) Upload(ctx context.Context, roomID, path string, d Draft) error {
@@ -434,29 +435,53 @@ func (c *Client) Upload(ctx context.Context, roomID, path string, d Draft) error
 	if !info.Mode().IsRegular() {
 		return fmt.Errorf("%s is not a file", path)
 	}
-	if info.Size() == 0 {
-		return fmt.Errorf("%s is empty", path)
+	name := filepath.Base(path)
+	if err := c.checkUpload(ctx, roomID, name, info.Size()); err != nil {
+		return err
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	return c.sendFile(ctx, roomID, name, data, d)
+}
+
+// UploadData is Upload for a file that is only in memory. It may change data.
+func (c *Client) UploadData(ctx context.Context, roomID, name string, data []byte, d Draft) error {
+	if err := c.checkUpload(ctx, roomID, name, int64(len(data))); err != nil {
+		return err
+	}
+	return c.sendFile(ctx, roomID, name, data, d)
+}
+
+// checkUpload refuses a file that the server or the room would not take.
+func (c *Client) checkUpload(ctx context.Context, roomID, name string, size int64) error {
+	if size == 0 {
+		return fmt.Errorf("%s is empty", name)
 	}
 	limit := int64(maxUploadBytes)
 	if conf, err := c.cli.GetMediaConfig(ctx); err == nil && conf.UploadSize > 0 {
 		limit = conf.UploadSize
 	}
-	if info.Size() > limit {
-		return fmt.Errorf("%s is too large: the server accepts files up to %.1f MB", filepath.Base(path), float64(limit)/(1<<20))
+	if size > limit {
+		return fmt.Errorf("%s is too large: the server accepts files up to %.1f MB", name, float64(limit)/(1<<20))
 	}
+	_, err := c.sendRequest(id.RoomID(roomID), "")
+	return err // Set when encryption is not ready
+}
 
+func (c *Client) sendFile(ctx context.Context, roomID, name string, data []byte, d Draft) error {
 	rid := id.RoomID(roomID)
 	txn := c.cli.TxnID()
-	if _, err := c.sendRequest(rid, txn); err != nil {
-		return err // Encryption is not ready
-	}
 	encrypted := c.isEncrypted(rid)
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return err
+	content := fileContent(name, data)
+	if d.Text != "" {
+		caption := c.renderDraft(rid, d)
+		content.Body, content.Format, content.FormattedBody = caption.Body, caption.Format, caption.FormattedBody
+		if caption.Mentions != nil {
+			content.Mentions = caption.Mentions
+		}
 	}
-
-	content := fileContent(filepath.Base(path), data)
 	c.relate(rid, content, d)
 	msg := Message{ID: txn, Sender: c.cli.UserID.String(), Time: time.Now(), ReplyTo: d.ReplyTo, ThreadRoot: d.Thread, Pending: true}
 	fillContent(&msg, content)

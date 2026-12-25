@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"image"
 	"image/png"
 	"io"
@@ -288,6 +289,29 @@ func TestUpload(t *testing.T) {
 	}
 	if n := len(c.rooms[roomID].Timeline); n != 1 {
 		t.Errorf("%d messages, want no echo of failed uploads", n)
+	}
+}
+
+func TestUploadCaption(t *testing.T) {
+	c, s := mediaClient(t)
+	old := config.AppConfig.App.Markdown
+	config.AppConfig.App.Markdown = true
+	t.Cleanup(func() { config.AppConfig.App.Markdown = old })
+	ctx := context.Background()
+	c.applyRoom(roomID, roomUpdate{})
+	if err := c.UploadData(ctx, roomID.String(), "b.png", pngBytes(t, 3, 2), Draft{Text: "**look** @bob:example.org"}); err != nil {
+		t.Fatal(err)
+	}
+	mentions, _ := s.sent["m.mentions"].(map[string]any)
+	if html, _ := s.sent["formatted_body"].(string); s.sent["filename"] != "b.png" || s.sent["msgtype"] != "m.image" ||
+		s.sent["format"] != "org.matrix.custom.html" || !strings.Contains(html, "<strong>look</strong>") || fmt.Sprint(mentions["user_ids"]) != "[@bob:example.org]" {
+		t.Errorf("sent %v", s.sent)
+	}
+	if echo := c.Timeline(roomID.String()); len(echo) != 1 || echo[0].Media.Name != "b.png" || !strings.Contains(echo[0].Media.Caption, "look") {
+		t.Errorf("echo: %+v", echo)
+	}
+	if err := c.UploadData(ctx, roomID.String(), "big.png", make([]byte, 5001), Draft{}); err == nil {
+		t.Error("uploaded too much data")
 	}
 }
 

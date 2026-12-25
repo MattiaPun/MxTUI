@@ -136,12 +136,16 @@ func (m model) roomPopup() string {
 			promptDM: "New direct chat", promptInvite: "Invite to " + name,
 			promptKick: "Remove " + s.user, promptBan: "Ban " + s.user, promptUpload: "Send a file to " + name,
 			promptDelete: "Delete message", promptReport: "Report message to the admins of your server",
+			promptCaption: "Send " + s.file.name,
 		}[s.prompt]
 		title = ansi.Truncate(matrix.OneLine(title), width, "…")
 		body = []string{s.input.View()}
 		hints = []string{"[enter] Confirm", "[esc] Cancel"}
 		if s.prompt == promptUpload {
-			hints = []string{"[tab] Complete", "[enter] Send", "[esc] Cancel"}
+			hints = []string{"[tab] Complete", "[enter] Next", "[esc] Cancel"}
+		}
+		if s.prompt == promptCaption {
+			hints = []string{"[enter] Send", "[esc] Cancel"}
 		}
 	}
 

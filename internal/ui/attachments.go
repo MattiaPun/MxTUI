@@ -1,9 +1,12 @@
 package ui
 
 import (
+	"bytes"
 	"context"
+	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"net/url"
 	"os"
 	"os/exec"
@@ -58,35 +61,160 @@ func openMediaCmd(client *matrix.Client, media *matrix.Media) tea.Cmd {
 	})
 }
 
-func uploadCmd(client *matrix.Client, room, path string, d matrix.Draft) tea.Cmd {
-	return transfer(func(ctx context.Context) (string, error) {
-		if err := client.Upload(ctx, room, path, d); err != nil {
-			return "", fmt.Errorf("upload: %w", err)
-		}
-		return "sent " + filepath.Base(path), nil
-	})
+// outgoing is a file to send: one on disk, or a pasted picture in data.
+type outgoing struct {
+	name string
+	path string
+	data []byte
+	to   place // Where the user started it
 }
 
-// upload checks a path the user typed and sends the file to the active pane.
-func (m *model) upload(input string) (tea.Cmd, error) {
+// uploadCmd sends a file. When that fails the caption comes back as a draft.
+func uploadCmd(client *matrix.Client, f outgoing, d matrix.Draft) tea.Cmd {
+	upload := transfer(func(ctx context.Context) (string, error) {
+		var err error
+		if f.data != nil {
+			err = client.UploadData(ctx, f.to.room, f.name, f.data, d)
+		} else {
+			err = client.Upload(ctx, f.to.room, f.path, d)
+		}
+		if err != nil {
+			return "", fmt.Errorf("upload: %w", err)
+		}
+		return "sent " + f.name, nil
+	})
+	return func() tea.Msg {
+		msg := upload().(actionResultMsg)
+		if msg.err != nil && d.Text != "" {
+			msg.to, msg.unsent = f.to, &draft{text: d.Text, replyTo: d.ReplyTo}
+		}
+		return msg
+	}
+}
+
+// pickFile checks a path the user typed.
+func (m model) pickFile(input string) (outgoing, error) {
 	path := cleanPath(input)
 	info, err := os.Stat(path)
 	switch {
 	case errors.Is(err, os.ErrNotExist):
-		return nil, fmt.Errorf("no such file: %s", path)
+		err = fmt.Errorf("no such file: %s", path)
 	case err != nil:
-		return nil, err
 	case !info.Mode().IsRegular():
-		return nil, fmt.Errorf("not a file: %s", path)
+		err = fmt.Errorf("not a file: %s", path)
 	case info.Size() == 0:
-		return nil, fmt.Errorf("empty file: %s", path)
+		err = fmt.Errorf("empty file: %s", path)
 	}
-	draft := matrix.Draft{ReplyTo: m.replyTo, Thread: m.activeThread()}
-	m.replyTo = ""
-	m.cursorMsg, m.scroll = "", 0
-	m.answered()
-	m.status = "uploading " + filepath.Base(path) + "..."
-	return uploadCmd(m.client, m.openRoom, path, draft), nil
+	return outgoing{name: filepath.Base(path), path: path, to: m.place()}, err
+}
+
+// upload sends a file to where it was started. The caption may be empty.
+func (m *model) upload(f outgoing, caption string) tea.Cmd {
+	if f.to.room != m.openRoom || f.to.thread != "" && f.to.thread != m.threadRoot {
+		m.status = f.name + " was not sent: its room or thread closed"
+		return nil
+	}
+	draft := matrix.Draft{Text: caption, Thread: f.to.thread}
+	if f.to == m.place() {
+		draft.ReplyTo, m.replyTo = m.replyTo, ""
+		m.cursorMsg, m.scroll = "", 0
+		m.answered()
+	}
+	m.status = "uploading " + f.name + "..."
+	return uploadCmd(m.client, f, draft)
+}
+
+// askCaption is the last step before a file goes out.
+func (m *model) askCaption(f outgoing) tea.Cmd {
+	m.rs.file = f
+	return m.rs.ask(promptCaption, f.to.room, "")
+}
+
+// --- CLIPBOARD ---
+
+const (
+	maxPasteBytes = 100 << 20
+	pngMagic      = "\x89PNG\r\n\x1a\n"
+)
+
+// pasteMsg brings the picture on the clipboard.
+type pasteMsg struct {
+	to   place
+	data []byte
+	err  error
+}
+
+func (m model) pasteImageCmd() tea.Cmd {
+	to := m.place()
+	return func() tea.Msg {
+		ctx, cancel := context.WithTimeout(context.Background(), requestTimeout)
+		defer cancel()
+		data, err := clipboardImage(ctx)
+		return pasteMsg{to: to, data: data, err: err}
+	}
+}
+
+func (m *model) handlePaste(msg pasteMsg) tea.Cmd {
+	switch {
+	case m.client == nil:
+		return nil
+	case msg.err != nil:
+		m.status = "paste: " + msg.err.Error()
+		return nil
+	case msg.to != m.place() || m.rs.info != nil || m.activePopup() != "":
+		m.status = "the picture was not pasted: paste it again"
+		return nil // The user went on with something else
+	}
+	name := "image-" + time.Now().Format("20060102-150405") + ".png"
+	return m.askCaption(outgoing{name: name, data: msg.data, to: msg.to})
+}
+
+// clipboardImage reads a PNG picture with the clipboard tool of the system.
+func clipboardImage(ctx context.Context) ([]byte, error) {
+	args := []string{"xclip", "-selection", "clipboard", "-target", "image/png", "-out"}
+	if _, err := exec.LookPath("wl-paste"); err == nil && os.Getenv("WAYLAND_DISPLAY") != "" {
+		args = []string{"wl-paste", "--no-newline", "--type", "image/png"}
+	}
+	if runtime.GOOS == "darwin" {
+		args = []string{"osascript", "-e", "the clipboard as «class PNGf»"}
+	}
+	if _, err := exec.LookPath(args[0]); err != nil {
+		return nil, errors.New("this needs wl-paste (Wayland) or xclip (X11)")
+	}
+
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, args[0], args[1:]...)
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		return nil, err
+	}
+	if err := cmd.Start(); err != nil {
+		return nil, err
+	}
+	data, _ := io.ReadAll(io.LimitReader(out, maxPasteBytes+1))
+	if len(data) > maxPasteBytes {
+		cancel()
+	}
+	err = cmd.Wait()
+	if len(data) > maxPasteBytes {
+		return nil, errors.New("the picture on the clipboard is too large")
+	}
+	if runtime.GOOS == "darwin" {
+		data = decodeAppleData(data)
+	}
+	if err != nil || !bytes.HasPrefix(data, []byte(pngMagic)) {
+		return nil, errors.New("no picture on the clipboard")
+	}
+	return data, nil
+}
+
+// decodeAppleData reads what osascript prints for a picture: «data PNGf89504E…».
+func decodeAppleData(out []byte) []byte {
+	text := strings.TrimSpace(string(out))
+	text = strings.TrimSuffix(strings.TrimPrefix(text, "«data PNGf"), "»")
+	data, _ := hex.DecodeString(text)
+	return data
 }
 
 // activeThread is the thread the composer writes to, or "".

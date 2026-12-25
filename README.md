@@ -79,7 +79,8 @@ Only one instance can run at a time, because two processes sharing one encryptio
 | `O` | Go to the message that the selected one replies to |
 | `o` | Open the file or link of the selected message (with several links, pick one) |
 | `s` | Save the file of the selected message |
-| `u` | Send a file (`tab` completes the path) |
+| `u` | Send a file (`tab` completes the path), with a caption if you like |
+| `alt+v` | Send the picture on the clipboard, also from the composer |
 | `v` | Select a range of messages |
 | `y` / `Y` | Copy the message text / a matrix.to link |
 | `tab` / `shift+tab` | Switch pane |
@@ -117,6 +118,8 @@ Start a message with `//` to send a leading slash. Copying uses `xclip`, `xsel` 
 ## Media
 
 Pictures show a preview in the timeline. `s` saves a file to `download_dir` (`~/Downloads` when empty) and never replaces an existing one. `o` hands pictures, video, audio, PDF and plain text to `xdg-open` (`open` on macOS), judged by the content and not by the name; save other files first. Files opened this way are deleted at the next start.
+
+After the path, `u` asks for a caption: Markdown and mentions work, and `enter` alone sends the file without one. If the upload fails, the caption comes back as a draft. `alt+v` sends a picture you copied, and needs `wl-paste` (Wayland) or `xclip` (X11) on Linux.
 
 Files you send to an encrypted room are encrypted before the upload, their name included. Previews go into a disk cache as the server stores them, so encrypted pictures stay encrypted there.
 

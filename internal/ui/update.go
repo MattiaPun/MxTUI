@@ -111,6 +111,9 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 
+	case pasteMsg:
+		return m, m.handlePaste(msg)
+
 	case threadMsg:
 		m.handleThread(msg)
 		return m, nil

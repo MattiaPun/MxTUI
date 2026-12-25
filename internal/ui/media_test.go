@@ -1,10 +1,12 @@
 package ui
 
 import (
+	"bytes"
 	"image"
 	"image/color"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -150,14 +152,85 @@ func TestUploadPrompt(t *testing.T) {
 		t.Fatal(err)
 	}
 	m.rs.input.SetValue(file)
-	m, cmd := update(t, m, "enter")
+	m, _ = update(t, m, "enter")
+	if m.rs.popup != ropPrompt || m.rs.prompt != promptCaption {
+		t.Fatalf("popup=%d prompt=%d, want the caption", m.rs.popup, m.rs.prompt)
+	}
+	if left, _ := update(t, m, "esc"); left.rs.popup != ropNone || left.status != "" {
+		t.Errorf("esc: popup=%d status=%q", left.rs.popup, left.status)
+	}
+	gone := m
+	gone.openRoom = "!b"
+	if gone, cmd := update(t, gone, "enter"); cmd != nil || !strings.Contains(gone.status, "not sent") {
+		t.Errorf("sent from a closed room: %q", gone.status)
+	}
+	m, cmd := update(t, m, "look", "enter")
 	if m.rs.popup != ropNone || cmd == nil || !strings.Contains(m.status, "a.txt") {
 		t.Errorf("popup=%d status=%q, want an upload", m.rs.popup, m.status)
 	}
+	// It failed: the caption is not lost
+	m = feed(m, actionResultMsg{err: errTest, to: place{room: "!a"}, unsent: &draft{text: "look"}})
+	wantDraft(t, m, "look", "", "")
+	m.nextDraft()
 	// A typo in /upload keeps the text
 	m, _ = update(t, m, "i", "/upload /nope", "enter")
 	if m.composer.Value() != "/upload /nope" {
 		t.Errorf("composer=%q", m.composer.Value())
+	}
+}
+
+func TestPasteImage(t *testing.T) {
+	if runtime.GOOS == "darwin" {
+		t.Skip("fakes wl-paste")
+	}
+	dir := t.TempDir()
+	t.Setenv("PATH", dir)
+	t.Setenv("WAYLAND_DISPLAY", "wayland-0")
+	alt := tea.KeyPressMsg{Code: 'v', Mod: tea.ModAlt}
+	paste := func(m model) model {
+		t.Helper()
+		next, cmd := m.Update(alt)
+		if cmd == nil {
+			t.Fatal("alt+v does nothing")
+		}
+		return feed(next.(model), cmd())
+	}
+	base := roomWithTimeline(t, bobMsg)
+	base.atStart["!a"] = true
+	if m := paste(base); !strings.Contains(m.status, "wl-paste") {
+		t.Errorf("no tool: %q", m.status)
+	}
+	tool := func(script string) {
+		if err := os.WriteFile(filepath.Join(dir, "wl-paste"), []byte("#!/bin/sh\n"+script), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tool("echo 'No suitable type' >&2; exit 1\n")
+	if m := paste(base); !strings.Contains(m.status, "no picture") || m.rs.popup != ropNone {
+		t.Errorf("no picture: %q", m.status)
+	}
+	tool(`printf '\211PNG\r\n\032\nrest'`)
+	inComposer, _ := update(t, base, "i", "text")
+	for _, m := range []model{base, inComposer} {
+		m = paste(m)
+		if m.rs.prompt != promptCaption || !strings.HasPrefix(m.rs.file.name, "image-") || !bytes.HasSuffix(m.rs.file.data, []byte("rest")) {
+			t.Fatalf("prompt=%d file=%+v status=%q", m.rs.prompt, m.rs.file, m.status)
+		}
+		draft := m.composer.Value()
+		m, cmd := update(t, m, "enter")
+		if cmd == nil || m.rs.popup != ropNone || m.rs.file.data != nil || m.composer.Value() != draft {
+			t.Errorf("popup=%d composer=%q, want an upload and the draft", m.rs.popup, m.composer.Value())
+		}
+	}
+	// Late: the user is in another room
+	next, cmd := base.Update(alt)
+	m := next.(model)
+	m.openRoom = "!b"
+	if m = feed(m, cmd()); m.rs.popup != ropNone {
+		t.Error("a late picture opened a prompt in another room")
+	}
+	if got := decodeAppleData([]byte("«data PNGf89504E47»\n")); string(got) != "\x89PNG" {
+		t.Errorf("osascript: %q", got)
 	}
 }
 

@@ -66,7 +66,8 @@ func TestRoomPopupsFit(t *testing.T) {
 			{"kick", func(m *model) { m.rs.ask(promptKick, "!r", "@"+long) }, []string{"[enter] Confirm", "[esc] Cancel"}},
 			{"report", func(m *model) { m.rs.ask(promptReport, "!r", "$1") }, []string{"Report message", "[enter] Confirm", "[esc] Cancel"}},
 			{"delete reason", func(m *model) { m.rs.ask(promptDelete, "!r", "$1") }, []string{"Delete message", "[enter] Confirm", "[esc] Cancel"}},
-			{"upload", func(m *model) { m.rs.ask(promptUpload, "!r", "") }, []string{"[tab] Complete", "[enter] Send"}},
+			{"upload", func(m *model) { m.rs.ask(promptUpload, "!r", "") }, []string{"[tab] Complete", "[enter] Next"}},
+			{"caption", func(m *model) { m.askCaption(outgoing{name: long, to: place{room: "!r"}}) }, []string{"Send long", "[enter] Send", "[esc] Cancel"}},
 		} {
 			m := base
 			tt.open(&m)

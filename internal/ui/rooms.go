@@ -38,6 +38,7 @@ const (
 	promptUpload
 	promptDelete
 	promptReport
+	promptCaption
 )
 
 // Rows of the create form.
@@ -64,6 +65,7 @@ type roomState struct {
 	busy   bool
 	prompt int
 	input  textinput.Model
+	file   outgoing // For promptCaption
 
 	links  []string        // For ropLinks
 	poll   *matrix.Message // For ropPoll, as it was when the popup opened
@@ -129,6 +131,9 @@ func (s *roomState) ask(prompt int, room, user string) tea.Cmd {
 	}
 	if prompt == promptUpload {
 		label = "File: "
+	}
+	if prompt == promptCaption {
+		label = "Caption (optional): "
 	}
 	s.input = newInput(label)
 	return s.input.Focus()
@@ -650,13 +655,18 @@ func (m *model) submitPrompt(value string) tea.Cmd {
 			s.open(ropNone, "") // Closed meanwhile
 			return nil
 		}
-		cmd, err := m.upload(value)
+		file, err := m.pickFile(value)
 		if err != nil {
 			s.err = err.Error()
 			return nil
 		}
+		return m.askCaption(file)
+	}
+	if s.prompt == promptCaption {
+		file := s.file
 		s.open(ropNone, "")
-		return cmd
+		s.file = outgoing{} // A pasted picture is large
+		return m.upload(file, value)
 	}
 	s.busy, s.err = true, ""
 	switch s.prompt {

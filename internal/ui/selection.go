@@ -126,6 +126,8 @@ func (m model) messageKeys(key string) (tea.Model, tea.Cmd, bool) {
 	switch {
 	case keyMatches(key, kb.Messages.UploadFile) && m.openRoom != "":
 		return m, m.rs.ask(promptUpload, m.openRoom, ""), true
+	case keyMatches(key, kb.Messages.PasteImage) && m.openRoom != "":
+		return m, m.pasteImageCmd(), true
 	case keyMatches(key, kb.Messages.Compose):
 		return m, m.focusComposer(), true
 	case keyMatches(key, kb.Messages.ToggleSelection):

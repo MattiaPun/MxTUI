@@ -107,6 +107,8 @@ func (m model) composerKeys(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.status = "editor: " + err.Error()
 		}
 		return m, tea.Batch(cmd, m.stopTyping())
+	case utf8.RuneCountInString(key) > 1 && keyMatches(key, config.AppConfig.Keybinds.Messages.PasteImage): // A letter is text here
+		return m, m.pasteImageCmd()
 	default:
 		var cmd tea.Cmd
 		m.composer, cmd = m.composer.Update(msg)
@@ -240,11 +242,11 @@ func (m *model) runCommand(name, args string) (*matrix.Draft, tea.Cmd, string) {
 	case "dm":
 		return nil, dmCmd(m.client, args), ""
 	case "upload":
-		cmd, err := m.upload(args)
+		file, err := m.pickFile(args)
 		if err != nil {
 			return nil, nil, err.Error()
 		}
-		return nil, cmd, ""
+		return nil, m.upload(file, ""), ""
 	case "react":
 		target := m.selectedMessage()
 		if target == nil || !canRelate(target) {

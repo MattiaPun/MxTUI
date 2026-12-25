@@ -159,6 +159,7 @@ type MessageKeybinds struct {
 	OpenMedia       []string `toml:"open_media"`
 	SaveMedia       []string `toml:"save_media"`
 	UploadFile      []string `toml:"upload_file"`
+	PasteImage      []string `toml:"paste_image"`
 	ToggleSelection []string `toml:"toggle_selection"`
 }
 
