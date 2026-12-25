@@ -2,7 +2,7 @@
 
 > Name: **MxTUI** (module `github.com/MattiaPun/MxTUI`, binary `mxtui`, config `~/.config/mxtui`, env prefix `MXTUI_`). Layout: **Draft C**. Input: vim-like modes. Secrets: `credentials.toml`.
 >
-> Status: phases 0 to 4 done (see section 12). Phase 5 next.
+> Status: all phases (0 to 6) done, see section 12. What is left is the "Later / maybe" list.
 
 A lightweight, keyboard-first Matrix client for the terminal. It reuses SubTUI's look (rounded lipgloss borders, pixel-mosaic images, centered popups; layout is Draft C: spaces rail, room list, timeline + composer, thread panel) and its coding style (one Bubble Tea `model`, `update_keys.go`/`update_messages.go`/`view.go` split, `tea.Cmd` wrappers around a thin API package, an embedded TOML config with keybinds and theme).
 
@@ -138,7 +138,7 @@ Grouped by phase. Each phase is shippable.
 - Files, video, audio: show name and size. `o` opens with `xdg-open` / `open`. `s` saves to the download dir.
 - Upload: `/upload <path>` and a file path prompt. Encrypt attachments in E2EE rooms.
 - Media cache on disk with a size cap (reuse SubTUI's `covercache` design almost as is).
-- Optional: sixel / kitty graphics for full-quality images. Later, behind a config flag.
+- Optional: kitty graphics for full-quality images, behind a config flag.
 
 ### Phase 6: Notifications and polish
 - Desktop notifications through beeep, following push rules (`m.push_rules`): mentions, keywords, DMs. Toggle with `s` like SubTUI.
@@ -157,7 +157,7 @@ Grouped by phase. Each phase is shippable.
 - Polls (vote only), location as a link.
 - `m.room.pinned_events` view.
 - Custom emoji/sticker packs (MSC2545).
-- External editor for long messages (`$EDITOR`, like `ctrl+e`).
+- ~~External editor for long messages (`$EDITOR`, like `ctrl+e`)~~: done in phase 6.
 
 ---
 
@@ -467,7 +467,7 @@ Same approach as SubTUI: plain `go test`, table tests, no framework.
 3. ~~Static binary~~: answered. `CGO_ENABLED=0 -tags goolm` with `modernc.org/sqlite` builds a static binary, and the mautrix crypto store migrates on it.
 4. ~~Composer focus model~~: decided, **vim-like modes** (`i` / Enter on composer to type, `esc` to leave).
 5. **Keybind conflicts.** SubTUI uses `R` for rating, `r` for radio, `f` for favourite. Reuse the letters for the closest Matrix meaning (as above) or pick new ones?
-6. **Image protocol.** Mosaic only (portable, matches SubTUI), or also kitty/sixel behind a flag in phase 5?
+6. ~~Image protocol~~: decided, half blocks by default and kitty graphics behind `image_protocol`. No sixel: it cannot scroll with the text.
 7. ~~Secrets~~: decided, **`credentials.toml` (0600)** like SubTUI. Keyring maybe later.
 8. **Sliding sync + E2EE.** Phase 0 spike: confirm we can drive mautrix's `OlmMachine` from sliding sync extensions (to-device, device lists, OTK counts). This is the riskiest integration in the plan.
 9. ~~Layout~~: decided, **Draft C**.
@@ -494,4 +494,19 @@ Same approach as SubTUI: plain `go test`, table tests, no framework.
 - `state.json` has a version now. An older file keeps its rooms, but sync starts over once to fetch power levels, creators, tags and space children.
 - Mute is an override push rule named after the room, as in other clients. The info view also shows "mentions only"; setting that is phase 6.
 - Presence is one request per member (sliding sync has none), so it only shows in rooms of up to 30 members.
-- Left out: avatars in room info (phase 5), and directory search on other servers (joining by address works).
+- Left out: directory search on other servers (joining by address works).
+
+**Phase 5 (2026-12-25)**
+- Tested against the local Tuwunel, in plain and encrypted rooms: upload, preview, save and open of pictures, video and text files; avatars in the timeline, the room info view and beside the composer; the `/sync` v2 fallback; layouts down to 50x25.
+- Pictures are drawn by a small half block renderer of our own instead of `x/mosaic`: it handles transparency and keeps the shape of the picture. Previews of encrypted pictures are scaled here, since the server cannot read them.
+- `image_protocol = 'kitty'` sends full-quality pictures once and places them with Unicode placeholders, so they scroll like text. Tested in kitty 0.44. No sixel.
+- The disk cache holds files as the server has them, so encrypted ones stay encrypted. `o` only opens types that are safe to show, judged by their content.
+- Only unit tested: tampered files, huge pictures, and servers without authenticated media.
+- An upload is read into memory as a whole.
+
+**Phase 6 (2026-12-25)**
+- Tested against the local Tuwunel: notices for mentions, invites and every level of the notifications popup, bell, unread and mention jumps, threads (summary, panel, replies, files), search for messages, people and rooms, presence, help, external editor and mouse.
+- Notifications use `notify-send` or `osascript` instead of beeep. Push rules run in the client, because the server cannot see mentions in encrypted rooms; those are counted here too.
+- `N` toggles notifications (`s` saves a file). A thread opens beside the room from 140 columns on, and in its place below that.
+- The server searches plain rooms only. Encrypted rooms are searched in the messages loaded so far.
+- Not tested: macOS notifications, keyword push rules, other homeservers than Tuwunel, federation.

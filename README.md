@@ -2,7 +2,9 @@
 
 A lightweight, keyboard-first [Matrix](https://matrix.org) client for the terminal, built with Go and Bubble Tea. It shares its look and keybinding style with [SubTUI](https://github.com/MattiaPun/SubTUI).
 
-> Early development. Login, chat, end-to-end encryption, rooms and spaces work today. Media comes next (see [PLAN.md](PLAN.md)).
+![MxTUI with a room, a picture and an open thread](docs/screenshot.png)
+
+> Early development. The first version is feature complete (see [PLAN.md](PLAN.md)), but it has seen little use on real accounts yet.
 
 ## Features
 
@@ -12,9 +14,14 @@ A lightweight, keyboard-first [Matrix](https://matrix.org) client for the termin
 - Spaces in a rail on the left. Join by address, search the room directory, or browse the rooms of a space.
 - Create rooms, spaces and direct chats. Room info with the member list, roles and presence; invite, remove and ban when your power level allows.
 - Timeline grouped by sender, with replies, edits, reactions, redactions, membership changes and read receipts. Scroll up to load older history.
+- Threads in a panel beside the room (or in its place on narrow terminals), with a summary on the first message.
+- Pictures and avatars right in the timeline, drawn with colored half blocks in any terminal, or in full quality with the kitty graphics protocol. Send, save and open files, also in encrypted rooms.
+- Formatted messages: code blocks, quotes, lists, links and spoilers.
+- Desktop notifications and terminal bell that follow your push rules, with a level per room. Presence of your direct chats.
+- Search for messages, people and public rooms.
 - Composer with Markdown, slash commands, tab completion and typing notifications. Reply, edit, react and delete from the keyboard.
 - End-to-end encryption: cross-signing set up on first login, emoji (SAS) verification of your sessions and other users, a recovery key, server-side key backup, and trust shields on messages.
-- Vim-style keys, all remappable. Themeable colors.
+- Vim-style keys, all remappable. Optional mouse support. Themeable colors.
 - One static binary, no system libraries needed.
 
 ## Install
@@ -49,23 +56,32 @@ Only one instance can run at a time, because two processes sharing one encryptio
 | `j` / `k` | Move down / up (select a message in the timeline) |
 | `gg` / `G` | Top / bottom |
 | `ctrl+u` / `ctrl+d` | Half page up / down |
-| `enter` | Open room |
+| `pgup` / `pgdown` | Page up / down |
+| `enter` | Open a room. In the timeline: show or hide a spoiler, or open a file or thread |
 | `/` | Filter the room list (`enter` keeps the filter, `esc` clears it) |
+| `ctrl+n` / `ctrl+b` | While filtering: search messages, people or the room directory instead |
+| `ctrl+a` / `ctrl+h` | Next unread room / next room that mentions you |
 | `[` / `]` | Previous / next space (or select one in the rail) |
 | `J` | Join by address, search public rooms, or browse the selected space |
 | `C` / `D` | Create a room or space / start a direct chat |
 | `I` | Room info and members |
 | `f` / `z` | Favourite / low priority on or off |
 | `m` / `M` | Mute on or off / mark as read |
+| `n` | Notifications of the room: default, all messages, mentions only or muted |
 | `L` | Leave the room (or the space selected in the rail) |
 | `i` | Write a message |
 | `R` / `e` | Reply to / edit the selected message |
 | `r` | React (pick `1`-`9` or type an emoji or `:shortcode:`; again removes it) |
 | `d` | Delete the selected message |
+| `t` | Open the thread of the selected message, or start one |
+| `o` / `s` | Open / save the file of the selected message |
+| `u` | Send a file (`tab` completes the path) |
 | `v` | Select a range of messages |
 | `y` / `Y` | Copy the message text / a matrix.to link |
 | `tab` / `shift+tab` | Switch pane |
-| `esc` | Leave the composer, end the selection, back to the room list |
+| `esc` | Leave the composer, end the selection, close the thread, back to the room list |
+| `N` | Notifications on or off until you quit |
+| `P` | Show yourself as online, away or offline |
 | `ctrl+v` | Encryption: verify this session, recovery key, sessions |
 | `ctrl+l` | Log out |
 | `?` | Help |
@@ -73,7 +89,7 @@ Only one instance can run at a time, because two processes sharing one encryptio
 
 `enter` on an invite asks to join or decline. The room info view lists its own keys at the bottom: `i` invite, and on the selected member `d` direct chat, `v` verify, `x` remove, `b` ban or unban.
 
-In the composer `enter` sends, `alt+enter` adds a line, `tab` completes `/commands`, `@users`, `#rooms` and `:emoji:`, and `esc` goes back (and cancels a reply or edit). Messages are Markdown; `@user:server` becomes a mention.
+In the composer `enter` sends, `alt+enter` adds a line, `tab` completes `/commands`, `@users`, `#rooms` and `:emoji:`, `ctrl+e` opens the text in `$VISUAL` or `$EDITOR`, and `esc` goes back (and cancels a reply or edit). Messages are Markdown; `@user:server` becomes a mention.
 
 | Command | Action |
 |---|---|
@@ -81,6 +97,7 @@ In the composer `enter` sends, `alt+enter` adds a line, `tab` completes `/comman
 | `/shrug [text]` | Send ¯\\\_(ツ)\_/¯ |
 | `/plain <text>` | Send without Markdown |
 | `/html <html>` | Send raw HTML |
+| `/upload <path>` | Send a file |
 | `/react <emoji>` | React to the selected message |
 | `/join <#alias or !id>` | Join a room |
 | `/leave` | Leave the room |
@@ -90,6 +107,18 @@ In the composer `enter` sends, `alt+enter` adds a line, `tab` completes `/comman
 | `/topic <text>` | Set the room topic |
 
 Start a message with `//` to send a leading slash. Copying uses `xclip`, `xsel` or `wl-copy` when present, otherwise the terminal's clipboard (OSC 52).
+
+## Media
+
+Pictures show a preview in the timeline. `s` saves a file to `download_dir` (`~/Downloads` when empty) and never replaces an existing one. `o` hands pictures, video, audio, PDF and plain text to `xdg-open` (`open` on macOS), judged by the content and not by the name; save other files first. Files opened this way are deleted at the next start.
+
+Files you send to an encrypted room are encrypted before the upload, their name included. Previews go into a disk cache as the server stores them, so encrypted pictures stay encrypted there.
+
+With `image_protocol = 'kitty'` pictures show in full quality. The terminal needs the kitty graphics protocol with Unicode placeholders, as in kitty and Ghostty.
+
+## Search
+
+Press `/` in the room list, then `ctrl+n` until the title says `< Messages >`, type words and press `enter`. `up` and `down` select a result, `enter` opens it. Servers cannot search encrypted rooms: for those, MxTUI looks through the messages it has loaded.
 
 ## Encryption
 
@@ -113,7 +142,10 @@ Verification requests open a popup from any screen: `y` accept, `s` compare emoj
 
 Config files live in `~/.config/mxtui`:
 
-- `config.toml`: app settings, theme and keybinds. Missing keys are filled in with defaults on start.
+- `config.toml`: app settings, theme and keybinds. Missing keys are filled in with defaults on start. Some useful ones:
+  - `[app]`: `desktop_notifications`, `terminal_bell`, `mouse_support`, `send_read_receipts`, `send_typing`, `timestamp_format`, `date_format`, `download_dir`, `presence` (state at start).
+  - `[theme]`: `display_images`, `display_avatars`, `image_protocol`, and the colors, with `nick_colors` for the names.
+  - `[cache.media]`: `enabled`, `dir` and `max_size_mb` of the media cache.
 - `credentials.toml` (mode 0600): homeserver, user ID, device ID and access token. The password is never stored.
 
 ## Development
@@ -130,7 +162,7 @@ Use `http://localhost:8008` as homeserver. Register users with the registration 
 - SSO logs in through Dex as `carol@example.org` / `pw-carol-123`.
 - Set `MXTUI_SYNC_V2=1` to test the `/sync` v2 fallback.
 
-Local state lives in `~/.local/share/mxtui` (`crypto.db`, `state.json`); logout removes it. `state.json` (mode 0600) also caches the newest decrypted messages of each room, so the timeline shows at once after a restart.
+Local state lives in `~/.local/share/mxtui` (`crypto.db`, `state.json`); logout removes it. `state.json` (mode 0600) also caches the newest decrypted messages of each room, so the timeline shows at once after a restart. Previews are in `~/.cache/mxtui`; logout empties that too.
 
 ```sh
 go test -tags goolm ./...
