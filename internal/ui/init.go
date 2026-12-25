@@ -31,8 +31,8 @@ func InitialModel(send func(tea.Msg)) model {
 		recentEmoji: append([]string(nil), defaultEmoji...),
 	}
 
-	if config.AppCredentials.Account.LoggedIn() {
-		if err := m.startClient(config.AppCredentials.Account); err != nil {
+	if acc := config.CurrentAccount(); acc.LoggedIn() {
+		if err := m.startClient(acc); err != nil {
 			log.Printf("[UI] Could not start client: %v", err)
 			m.loginErr = err.Error()
 		}
@@ -76,12 +76,9 @@ func initialLoginInputs() []textinput.Model {
 	inputs[inputPassword].Placeholder = "password"
 	inputs[inputPassword].EchoMode = textinput.EchoPassword
 
-	if config.AppCredentials.Account.Homeserver != "" {
-		inputs[inputHomeserver].SetValue(config.AppCredentials.Account.Homeserver)
-	}
-	if config.AppCredentials.Account.UserID != "" {
-		inputs[inputUser].SetValue(config.AppCredentials.Account.UserID)
-	}
+	acc := config.CurrentAccount()
+	inputs[inputHomeserver].SetValue(acc.Homeserver)
+	inputs[inputUser].SetValue(acc.UserID)
 
 	return inputs
 }

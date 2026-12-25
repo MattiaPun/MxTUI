@@ -96,13 +96,13 @@ func TestInvitePopupAndOpenAfterJoin(t *testing.T) {
 	}
 
 	// A failed join keeps the popup with the error
-	failed := feed(m, roomResultMsg{err: errTest})
+	failed := feed(m, roomResultMsg{from: m.rs.opened, err: errTest})
 	if failed.rs.popup != ropInvite || failed.rs.busy || failed.rs.err != "boom" {
 		t.Errorf("after an error: %+v", failed.rs)
 	}
 
 	// The room opens once sync shows it as joined, not before
-	m = feed(m, roomResultMsg{open: "!inv", status: "joined"})
+	m = feed(m, roomResultMsg{from: m.rs.opened, open: "!inv", status: "joined"})
 	if m.rs.popup != ropNone || m.openRoom != "" {
 		t.Fatalf("popup=%d open=%q", m.rs.popup, m.openRoom)
 	}
@@ -264,5 +264,41 @@ func TestRoomViewsFitSmallTerminal(t *testing.T) {
 		if view := ansi.Strip(info.render()); !strings.Contains(view, "[b] Ban") || !strings.Contains(view, "> ") {
 			t.Errorf("info at %v lacks the last key or the cursor", size)
 		}
+	}
+}
+
+// A slash command, or a popup closed with esc, may end while another popup
+// waits for its own action.
+func TestLateRoomResult(t *testing.T) {
+	m := spaceModel(t)
+	m, _ = press(t, m, "enter", "y")
+	old := m.rs.opened
+	m, _ = press(t, m, "esc", "enter", "y")
+	if m.rs.popup != ropInvite || !m.rs.busy {
+		t.Fatalf("%+v", m.rs)
+	}
+	for _, msg := range []roomResultMsg{{status: "invited"}, {err: errTest}, {from: old, err: errTest}} {
+		if m = feed(m, msg); m.rs.popup != ropInvite || !m.rs.busy || m.rs.err != "" || m.status == "" {
+			t.Errorf("%+v changed the popup: %+v", msg, m.rs)
+		}
+	}
+	if m = feed(m, roomResultMsg{from: m.rs.opened, status: "joined"}); m.rs.popup != ropNone {
+		t.Error("popup stays open")
+	}
+}
+
+func TestNewRoomWaitsForQuestion(t *testing.T) {
+	m := roomWithTimeline(t, bobMsg, myMsg)
+	m, _ = press(t, m, "k", "d")
+	if view := ansi.Strip(m.render()); !strings.Contains(view, "Bob: hi") {
+		t.Error("the popup does not say which message")
+	}
+	m.rs.openNext = "!b"
+	if m.openWhenSynced(); m.openRoom != "!a" || m.confirmDelete != "$1" {
+		t.Errorf("open=%q while asking to delete %q", m.openRoom, m.confirmDelete)
+	}
+	m = feed(m, matrix.UpdateMsg{Rooms: []matrix.Room{{ID: "!b", Name: "bees"}}})
+	if m.openRoom != "" || m.confirmDelete != "" {
+		t.Error("the question outlives its room")
 	}
 }

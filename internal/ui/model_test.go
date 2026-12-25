@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/MattiaPun/MxTUI/internal/config"
@@ -363,4 +364,41 @@ func TestQuitThenClose(t *testing.T) {
 		t.Error(err)
 	}
 	Close(nil)
+}
+
+func TestLogoutLeavesNothing(t *testing.T) {
+	m := roomWithTimeline(t, bobMsg, myMsg)
+	m, cmd := press(t, m, "ctrl+l", "y")
+	if cmd == nil || !m.loading {
+		t.Fatal("no logout")
+	}
+	if again, _ := press(t, m, "ctrl+l"); again.confirmLogout {
+		t.Error("asks to log out twice")
+	}
+	m, _ = press(t, m, "k", "R", "draft")
+	m.showHelp, m.reacting, m.confirmDelete, m.typingSent = true, true, "$1", time.Now()
+	m = feed(m, logoutResultMsg{err: errTest})
+	if m.viewMode != viewLogin || m.loading || !strings.Contains(m.loginErr, "boom") || m.width != 140 {
+		t.Fatalf("view %d loading %v error %q width %d", m.viewMode, m.loading, m.loginErr, m.width)
+	}
+	if m.focus != focusRooms || m.showHelp || m.reacting || m.confirmDelete != "" || !m.typingSent.IsZero() || m.composer.Value() != "" || len(m.drafts) != 0 {
+		t.Error("state of the old login kept")
+	}
+	if acc := config.CurrentAccount(); acc.AccessToken != "" || acc.UserID == "" {
+		t.Errorf("credentials: %+v", acc)
+	}
+}
+
+type fakeLogin struct{ browserLogin }
+
+func TestCancelledBrowserLogin(t *testing.T) {
+	m := feed(testModel(t), logoutResultMsg{})
+	old, current := &fakeLogin{}, &fakeLogin{}
+	m.browser, m.loading = current, true
+	if m = feed(m, loginResultMsg{err: errTest, login: old}); m.browser != current || !m.loading || m.loginErr != "" {
+		t.Error("a cancelled login ended the new one")
+	}
+	if m = feed(m, loginResultMsg{err: errTest, login: current}); m.browser != nil || m.loading || m.loginErr == "" {
+		t.Error("the error of the login does not show")
+	}
 }

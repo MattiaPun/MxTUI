@@ -204,10 +204,14 @@ func (c *Client) runSliding(ctx context.Context) error {
 				c.mu.Lock()
 				c.slide.pos = ""
 				c.mu.Unlock()
+				if poll || pos == "" { // At the start that is normal, later the server may do it each time
+					sleep(ctx, backoff)
+				}
 				continue
 			case sessionExpired(c, err):
 				return nil
-			case errCode(err) == mautrix.MUnrecognized.ErrCode || statusCode(err) == http.StatusNotFound:
+			case !poll && (errCode(err) == mautrix.MUnrecognized.ErrCode || statusCode(err) == http.StatusNotFound):
+				// Once it worked this is a hiccup, such as a proxy during a restart
 				return errSlidingUnsupported
 			}
 			c.setMode(ModeOffline, err.Error())

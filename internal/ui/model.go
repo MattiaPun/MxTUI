@@ -55,7 +55,7 @@ type model struct {
 	loginFocus    int
 	loginType     int
 	loginErr      string
-	loading       bool
+	loading       bool // Logging in or out
 	browser       browserLogin
 	browserCancel context.CancelFunc
 
@@ -96,8 +96,9 @@ type model struct {
 	jump    jumpState   // Message to show once its history is loaded, see jump.go
 }
 type loginResultMsg struct {
-	acc config.Account
-	err error
+	acc   config.Account
+	err   error
+	login browserLogin // The one that ended, nil for a password
 }
 
 // browserLogin is a login finished in a browser: OAuth device code or SSO.

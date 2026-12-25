@@ -20,6 +20,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -220,9 +221,15 @@ func decodeImage(data []byte) (image.Image, error) {
 	if conf.Width <= 0 || conf.Height <= 0 || int64(conf.Width)*int64(conf.Height) > maxPreviewPixels {
 		return nil, errors.New("picture too large")
 	}
+	decodeMu.Lock()
+	defer decodeMu.Unlock()
 	img, _, err := image.Decode(bytes.NewReader(data))
 	return img, err
 }
+
+// decodeMu: the largest picture takes 160 MB until it is scaled down, so
+// one at a time.
+var decodeMu sync.Mutex
 
 // SaveMedia downloads an attachment into the download folder and returns its
 // path. It never replaces a file.

@@ -70,7 +70,7 @@ type roomUpdate struct {
 	Highlight  *int
 	MemberSize *int
 	isDM       *bool
-	noNews     bool // The room list window grew: an invite in it is not new
+	noNews     bool // The room list window grew: a room or invite in it is not new
 }
 
 func (c *Client) room(roomID id.RoomID) *roomData {
@@ -84,6 +84,7 @@ func (c *Client) room(roomID id.RoomID) *roomData {
 
 // applyRoom merges one room update. Caller holds c.mu.
 func (c *Client) applyRoom(roomID id.RoomID, u roomUpdate) {
+	_, known := c.rooms[roomID]
 	r := c.room(roomID)
 	wasInvite, lastOrder := r.Invite, r.Order
 	if r.Left {
@@ -126,6 +127,11 @@ func (c *Client) applyRoom(roomID id.RoomID, u roomUpdate) {
 	var relations []*event.Event
 	gap := u.limited && r.misses(u.Timeline)
 	news := r.newsFrom(u.Timeline, lastOrder)
+	if !known && c.synced && !u.noNews && r.Unread > 0 {
+		// Not loaded before: its newest message brought it into the window.
+		// The ones before it may be unread for weeks.
+		news = len(u.Timeline) - 1
+	}
 	for i, evt := range u.Timeline {
 		evt.RoomID = roomID
 		r.LastEvent = evt.ID
@@ -134,9 +140,8 @@ func (c *Client) applyRoom(roomID id.RoomID, u roomUpdate) {
 		if evt.StateKey != nil {
 			c.applyState(r, evt)
 		}
-		if evt.Timestamp > r.Order {
-			r.Order = evt.Timestamp
-		}
+		// A clock that is ahead must not keep the room on top
+		r.Order = max(r.Order, min(evt.Timestamp, time.Now().UnixMilli()))
 		var utdErr error
 		if evt.Type == event.EventEncrypted {
 			evt, utdErr = c.decrypt(r, evt)

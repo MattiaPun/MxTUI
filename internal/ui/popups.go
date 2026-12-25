@@ -5,6 +5,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/MattiaPun/MxTUI/internal/config"
+	"github.com/MattiaPun/MxTUI/internal/matrix"
+	"github.com/charmbracelet/x/ansi"
 )
 
 func (m model) confirmDeleteKeys(key string) (tea.Model, tea.Cmd) {
@@ -20,8 +22,13 @@ func (m model) confirmDeleteKeys(key string) (tea.Model, tea.Cmd) {
 }
 
 func (m model) deletePopup() string {
-	return m.popup(popupText, boldStyle.Render("Delete message?"),
-		[]string{"Everyone in the room sees it as deleted."}, "[y] Delete", "[n] Cancel")
+	body := []string{"Everyone in the room sees it as deleted."}
+	if i := indexOf(m.timeline, m.confirmDelete); i >= 0 {
+		msg := &m.timeline[i]
+		text := matrix.OneLine(msg.SenderName + ": " + preview(msg))
+		body = append([]string{subtleStyle.Render(ansi.Truncate(text, m.popupWidth(popupText), "…")), ""}, body...)
+	}
+	return m.popup(popupText, boldStyle.Render("Delete message?"), body, "[y] Delete", "[n] Cancel")
 }
 
 func (m model) logoutPopup() string {

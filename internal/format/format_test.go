@@ -104,3 +104,9 @@ func TestStylesEndOnEachLine(t *testing.T) {
 		t.Errorf("bold lost after a wrap: %q", lines)
 	}
 }
+
+func TestCleanKeepsOrder(t *testing.T) {
+	if got := Clean("a\u202egnp.exe\u2069\x1b[2J\u200fb\n"); got != "agnp.exe[2J\u200fb\n" {
+		t.Errorf("%q", got)
+	}
+}

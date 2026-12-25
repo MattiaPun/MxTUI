@@ -5,14 +5,17 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/MattiaPun/MxTUI/internal/config"
+	"maunium.net/go/mautrix/oauth"
 )
 
 func TestSSOLogin(t *testing.T) {
@@ -42,7 +45,7 @@ func TestSSOLogin(t *testing.T) {
 	}
 
 	// The browser lands on the loopback listener with the token
-	resp, err := http.Get("http://" + s.ln.Addr().String() + "/?loginToken=tok123")
+	resp, err := http.Get("http://" + s.ln.Addr().String() + s.path + "?loginToken=tok123")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -253,5 +256,121 @@ func TestSignOutOnAccountPage(t *testing.T) {
 		if !errors.As(err, &approve) || approve.URL != tc.want || deleted {
 			t.Errorf("got %v (deleted %v), want %s", err, deleted, tc.want)
 		}
+	}
+}
+
+// Another page of the browser can reach the listener, but not the path.
+func TestSSOWantsItsOwnPath(t *testing.T) {
+	s := &SSOLogin{path: "/secret", token: make(chan string, 1)}
+	for _, target := range []string{"/?loginToken=evil", "/secret"} {
+		w := httptest.NewRecorder()
+		s.ServeHTTP(w, httptest.NewRequest(http.MethodGet, target, nil))
+		if w.Code != http.StatusBadRequest || len(s.token) != 0 {
+			t.Errorf("%s: %d, %d tokens", target, w.Code, len(s.token))
+		}
+	}
+}
+
+func TestOAuthWaitSurvivesNetworkErrors(t *testing.T) {
+	old := oauthPoll
+	oauthPoll = time.Millisecond
+	defer func() { oauthPoll = old }()
+	answers := []string{"", `{"error":"authorization_pending"}`, "", `{"access_token":"at","refresh_token":"rt","token_type":"Bearer","expires_in":300}`}
+	polls := 0
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/auth_metadata"):
+			_, _ = fmt.Fprintf(w, `{"issuer":"%[1]s/","authorization_endpoint":"%[1]s/a","token_endpoint":"%[1]s/token","device_authorization_endpoint":"%[1]s/d"}`, srv.URL)
+		case strings.HasSuffix(r.URL.Path, "/whoami"):
+			_, _ = w.Write([]byte(`{"user_id":"@alice:example.org"}`))
+		case r.URL.Path == "/token":
+			answer := answers[min(polls, len(answers)-1)]
+			polls++
+			if answer == "" { // The connection breaks
+				conn, _, _ := w.(http.Hijacker).Hijack()
+				_ = conn.Close()
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			if strings.Contains(answer, "error") {
+				w.WriteHeader(http.StatusBadRequest)
+			}
+			_, _ = w.Write([]byte(answer))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	cli, err := newMautrix(srv.URL, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	o := &OAuthLogin{cli: cli, homeserver: srv.URL, clientID: "id", deviceID: "DEV", code: &oauth.DeviceCodeResponse{DeviceCode: "code"}}
+	o.code.ExpiresIn.Duration = 20 * time.Second
+	acc, err := o.Wait(context.Background())
+	if err != nil || acc.AccessToken != "at" || acc.UserID != "@alice:example.org" {
+		t.Errorf("%+v, %v after %d polls", acc, err, polls)
+	}
+}
+
+// slidingServer answers the sync requests in order, then lets them wait.
+func slidingServer(t *testing.T, answers ...string) (*Client, *atomic.Int32) {
+	t.Helper()
+	var n atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasSuffix(r.URL.Path, "/sync") {
+			_, _ = w.Write([]byte(`{}`))
+			return
+		}
+		i := int(n.Add(1)) - 1
+		if i >= len(answers) {
+			_, _ = io.Copy(io.Discard, r.Body)
+			<-r.Context().Done()
+			return
+		}
+		if strings.Contains(answers[i], "errcode") {
+			w.WriteHeader(http.StatusNotFound)
+		}
+		_, _ = w.Write([]byte(answers[i]))
+	}))
+	t.Cleanup(srv.Close)
+	c, err := New(config.Account{Homeserver: srv.URL, UserID: "@a:b", AccessToken: "x"}, func(any) {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c, &n
+}
+
+func TestSlidingHiccup(t *testing.T) {
+	const unknown = `{"errcode":"M_UNRECOGNIZED"}`
+	c, _ := slidingServer(t, unknown)
+	if err := c.runSliding(context.Background()); !errors.Is(err, errSlidingUnsupported) {
+		t.Errorf("never worked: %v", err)
+	}
+
+	c, n := slidingServer(t, `{"pos":"1"}`, unknown, `{"pos":"2"}`)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- c.runSliding(ctx) }()
+	waitFor(t, func() bool { return n.Load() == 4 })
+	cancel()
+	if err := <-done; err != nil {
+		t.Errorf("one 404 ended sliding sync: %v", err)
+	}
+}
+
+// A server that forgets each connection must not get requests in a loop.
+func TestUnknownPosWaits(t *testing.T) {
+	const lost = `{"errcode":"M_UNKNOWN_POS"}`
+	c, n := slidingServer(t, lost, lost, lost, lost, lost, lost, lost, lost)
+	c.slide.pos = "saved"
+	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+	defer cancel()
+	if err := c.runSliding(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := n.Load(); got != 2 { // At once for the saved position, then a pause
+		t.Errorf("%d requests in half a second", got)
 	}
 }

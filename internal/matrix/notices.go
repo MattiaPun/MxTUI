@@ -271,7 +271,7 @@ func (c *Client) SearchMessages(ctx context.Context, query string) ([]Hit, error
 				if m.Kind != KindRedacted {
 					add(r, *m) // Knows about edits
 				}
-			} else if m, ok := c.convert(r, res.Event); ok {
+			} else if m, ok := c.convert(r, res.Event); ok && m.Kind != KindRedacted {
 				add(r, m)
 			}
 		}

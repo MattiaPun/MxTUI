@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/pelletier/go-toml/v2"
 )
@@ -235,7 +237,7 @@ func LoadConfig(configDir string) error {
 		return err
 	}
 	if changed {
-		if err := SaveCredentials(); err != nil {
+		if err := saveCredentials(); err != nil {
 			log.Printf("Warning: failed to migrate credential file with new defaults: %v", err)
 		}
 	}
@@ -243,8 +245,39 @@ func LoadConfig(configDir string) error {
 	return nil
 }
 
-// SaveCredentials writes AppCredentials to credentials.toml with mode 0600.
-func SaveCredentials() error {
+// credMu guards AppCredentials.Account: the client saves new tokens from its
+// own goroutines.
+var credMu sync.Mutex
+
+func CurrentAccount() Account {
+	credMu.Lock()
+	defer credMu.Unlock()
+	return AppCredentials.Account
+}
+
+// SetAccount changes and saves the account.
+func SetAccount(acc Account) error {
+	credMu.Lock()
+	defer credMu.Unlock()
+	AppCredentials.Account = acc
+	return saveCredentials()
+}
+
+// SaveTokens saves the refreshed tokens of a device. A refresh that ends
+// after a logout is dropped: the device is not the current one any more.
+func SaveTokens(deviceID, refreshToken, accessToken string, expiry time.Time) error {
+	credMu.Lock()
+	defer credMu.Unlock()
+	acc := &AppCredentials.Account
+	if acc.DeviceID != deviceID {
+		return nil
+	}
+	acc.RefreshToken, acc.AccessToken, acc.TokenExpiry = refreshToken, accessToken, expiry.Unix()
+	return saveCredentials()
+}
+
+// saveCredentials writes AppCredentials to credentials.toml with mode 0600.
+func saveCredentials() error {
 	return SaveConfig(credentialsPath(), AppCredentials, 0600)
 }
 

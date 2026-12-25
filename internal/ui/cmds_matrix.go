@@ -48,7 +48,7 @@ func startSSOCmd(homeserver, user string) tea.Cmd {
 func waitBrowserCmd(ctx context.Context, login browserLogin) tea.Cmd {
 	return func() tea.Msg {
 		acc, err := login.Wait(ctx)
-		return loginResultMsg{acc: acc, err: err}
+		return loginResultMsg{acc: acc, err: err, login: login}
 	}
 }
 

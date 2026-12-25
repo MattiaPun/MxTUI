@@ -190,6 +190,7 @@ func TestSearchMessages(t *testing.T) {
 		_, _ = io.WriteString(w, `{"search_categories":{"room_events":{"count":3,"results":[
 			{"result":{"room_id":"!r:example.org",`+textEvent("$old", "bob", 500, "deploy v1", "")[1:]+`},
 			{"result":{"room_id":"!r:example.org",`+textEvent("$gone", "bob", 600, "deploy x", "")[1:]+`},
+			{"result":{"room_id":"!r:example.org","unsigned":{"redacted_because":{"type":"m.room.redaction","event_id":"$r"}},"type":"m.room.message","event_id":"$del","sender":"@bob:example.org","origin_server_ts":650,"content":{}}},
 			{"result":{"room_id":"!unknown:example.org",`+textEvent("$u", "bob", 700, "deploy", "")[1:]+`}]}}}`)
 	}))
 	defer srv.Close()
@@ -234,5 +235,37 @@ func TestLateNotice(t *testing.T) {
 	lateKey(t, c, sess, key)
 	if len(c.notices) != 1 || c.notices[0].Msg.Body != "news" || len(c.rooms[roomID].late) != 0 {
 		t.Errorf("notices %+v, still waiting %v", c.notices, c.rooms[roomID].late)
+	}
+}
+
+// A message in a room that was not loaded brings the room into the window.
+func TestNewsInUnknownRoom(t *testing.T) {
+	one, none := 1, 0
+	for what, tc := range map[string]struct {
+		synced, noNews bool
+		unread         *int
+		want           int
+	}{
+		"new message":   {true, false, &one, 1},
+		"read":          {true, false, &none, 0},
+		"larger window": {true, true, &one, 0},
+		"first sync":    {false, false, &one, 0},
+	} {
+		c := testClient(t)
+		c.applyAccountData(events(t, testRules))
+		c.synced = tc.synced
+		c.applyRoom(roomID, roomUpdate{Unread: tc.unread, noNews: tc.noNews,
+			Timeline: events(t, textEvent("$1", "bob", 1000, "old", mentionMe), textEvent("$2", "bob", 2000, "new", mentionMe))})
+		if len(c.notices) != tc.want || tc.want == 1 && c.notices[0].Msg.ID != "$2" {
+			t.Errorf("%s: %+v", what, c.notices)
+		}
+	}
+}
+
+func TestClockAhead(t *testing.T) {
+	c := testClient(t)
+	c.applyRoom(roomID, roomUpdate{Timeline: events(t, textEvent("$1", "bob", 1<<50, "from the future", ""))})
+	if now := time.Now().UnixMilli(); c.rooms[roomID].Order > now {
+		t.Error("the room stays on top until that time")
 	}
 }

@@ -6,7 +6,6 @@ import (
 	"encoding/base32"
 	"encoding/base64"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"log"
 	"net"
@@ -117,10 +116,7 @@ func New(acc config.Account, send func(any)) (*Client, error) {
 	if acc.RefreshToken != "" {
 		cli.OAuthSetTokens(acc.OAuthClientID, acc.RefreshToken, acc.AccessToken, time.Unix(acc.TokenExpiry, 0))
 		cli.SaveNewToken = func(_ context.Context, refreshToken, accessToken string, expiry time.Time) error {
-			config.AppCredentials.Account.RefreshToken = refreshToken
-			config.AppCredentials.Account.AccessToken = accessToken
-			config.AppCredentials.Account.TokenExpiry = expiry.Unix()
-			return config.SaveCredentials()
+			return config.SaveTokens(acc.DeviceID, refreshToken, accessToken, expiry)
 		}
 	}
 
@@ -222,6 +218,7 @@ type SSOLogin struct {
 	cli        *mautrix.Client
 	homeserver string
 	url        string
+	path       string // Secret, so no other page can hand us its own token
 	ln         net.Listener
 	token      chan string
 }
@@ -248,17 +245,17 @@ func StartSSO(ctx context.Context, homeserver, user string) (*SSOLogin, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &SSOLogin{cli: cli, homeserver: hs, ln: ln, token: make(chan string, 1)}
+	s := &SSOLogin{cli: cli, homeserver: hs, ln: ln, path: "/" + rand.Text(), token: make(chan string, 1)}
 	s.url = cli.BuildURLWithQuery(mautrix.ClientURLPath{"v3", "login", "sso", "redirect"},
-		map[string]string{"redirectUrl": "http://" + ln.Addr().String() + "/"})
+		map[string]string{"redirectUrl": "http://" + ln.Addr().String() + s.path})
 	go func() { _ = http.Serve(ln, s) }()
 	return s, nil
 }
 
 func (s *SSOLogin) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	token := r.URL.Query().Get("loginToken")
-	if token == "" {
-		http.Error(w, "missing loginToken", http.StatusBadRequest)
+	if token == "" || r.URL.Path != s.path {
+		http.Error(w, "not a login of MxTUI", http.StatusBadRequest)
 		return
 	}
 	select {
@@ -367,11 +364,14 @@ func (o *OAuthLogin) URL() string {
 
 func (o *OAuthLogin) Code() string { return o.code.UserCode }
 
+var oauthPoll = 5 * time.Second // Shorter in tests
+
 // Wait polls the token endpoint until the user approves, denies or the code expires.
 func (o *OAuthLogin) Wait(ctx context.Context) (config.Account, error) {
-	interval := max(o.code.Interval.Duration, 5*time.Second)
+	interval := max(o.code.Interval.Duration, oauthPoll)
 	deadline := time.Now().Add(o.code.ExpiresIn.Duration)
 
+	var failed error
 	for time.Now().Before(deadline) {
 		select {
 		case <-ctx.Done():
@@ -382,15 +382,17 @@ func (o *OAuthLogin) Wait(ctx context.Context) (config.Account, error) {
 		start := time.Now()
 		tok, err := o.cli.OAuthPollDeviceCode(ctx, oauth.PollDeviceCodeParams{DeviceCode: o.code.DeviceCode, ClientID: o.clientID})
 		if err != nil {
-			var httpErr mautrix.HTTPError
-			if errors.As(err, &httpErr) && httpErr.RespError != nil {
-				switch httpErr.RespError.ErrCode {
-				case "authorization_pending":
-					continue
-				case "slow_down":
-					interval += 5 * time.Second
-					continue
-				}
+			switch errCode(err) {
+			case "authorization_pending":
+				failed = nil
+				continue
+			case "slow_down":
+				interval += oauthPoll
+				continue
+			case "": // No answer from the server itself: the user may be approving
+				log.Printf("[AUTH] Poll failed: %v", err)
+				failed = err
+				continue
 			}
 			return config.Account{}, err
 		}
@@ -413,13 +415,16 @@ func (o *OAuthLogin) Wait(ctx context.Context) (config.Account, error) {
 		}, nil
 	}
 
+	if failed != nil {
+		return config.Account{}, fmt.Errorf("login code expired: %w", failed)
+	}
 	return config.Account{}, fmt.Errorf("login code expired, try again")
 }
 
 // Logout invalidates the session on the server. Local state is wiped by the caller.
 func (c *Client) Logout(ctx context.Context) error {
 	c.Stop()
-	if config.AppCredentials.Account.RefreshToken != "" {
+	if config.CurrentAccount().RefreshToken != "" {
 		return c.cli.OAuthRevokeToken(ctx)
 	}
 	_, err := c.cli.Logout(ctx)

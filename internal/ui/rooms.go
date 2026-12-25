@@ -51,6 +51,7 @@ type roomState struct {
 	info     *infoState
 
 	popup  int
+	opened int    // Counts the popups, to know whose result comes in
 	room   string // Room the popup is about
 	user   string // Member the prompt is about
 	err    string
@@ -80,6 +81,7 @@ type infoState struct {
 
 // roomResultMsg ends an action started from a popup or a slash command.
 type roomResultMsg struct {
+	from   int    // The popup that waits for it, see roomState.opened
 	open   string // Room to open, set even if a later step failed
 	status string
 	err    error
@@ -105,6 +107,7 @@ type presenceMsg struct {
 
 func (s *roomState) open(popup int, room string) {
 	s.popup, s.room, s.err, s.busy = popup, room, "", false
+	s.opened++
 }
 
 func (s *roomState) ask(prompt int, room, user string) tea.Cmd {
@@ -232,9 +235,10 @@ func (m *model) handleRoomResult(msg roomResultMsg) tea.Cmd {
 	if m.client == nil {
 		return nil // Logged out meanwhile
 	}
+	waits := s.busy && msg.from == s.opened
 	if msg.err != nil {
 		log.Printf("[ROOMS] %s: %v", msg.status, msg.err)
-		if s.busy && msg.open == "" {
+		if waits && msg.open == "" {
 			s.busy, s.err = false, msg.err.Error() // Keep the popup, so nothing typed is lost
 			return nil
 		}
@@ -242,7 +246,7 @@ func (m *model) handleRoomResult(msg roomResultMsg) tea.Cmd {
 	} else {
 		m.status = msg.status
 	}
-	if s.busy {
+	if waits {
 		s.open(ropNone, "")
 	}
 	if msg.open != "" {
@@ -267,7 +271,7 @@ func (m *model) openWhenSynced() tea.Cmd {
 		return nil
 	}
 	m.rs.openNext = ""
-	if m.rs.popup != ropNone || strings.TrimSpace(m.composer.Value()) != "" {
+	if m.activePopup() != "" || strings.TrimSpace(m.composer.Value()) != "" {
 		return nil
 	}
 	if room.Space {
@@ -523,7 +527,25 @@ func tagCmd(client *matrix.Client, room matrix.Room, tag string, on bool) tea.Cm
 	return action("", func(ctx context.Context) error { return client.SetTag(ctx, room.ID, tag, on) })
 }
 
+// roomPopupKeys marks the result of an action with the popup that waits for
+// it: a slash command or a closed popup may end first.
 func (m model) roomPopupKeys(msg tea.Msg) (tea.Model, tea.Cmd) {
+	next, cmd := m.popupKeys(msg)
+	from := next.rs.opened
+	if cmd == nil || !next.rs.busy {
+		return next, cmd
+	}
+	return next, func() tea.Msg {
+		msg := cmd()
+		if result, ok := msg.(roomResultMsg); ok {
+			result.from = from
+			return result
+		}
+		return msg
+	}
+}
+
+func (m model) popupKeys(msg tea.Msg) (model, tea.Cmd) {
 	s := &m.rs
 	key, client, room := keyOf(msg), m.client, s.room
 	if keyMatches(key, config.AppConfig.Keybinds.Global.Back) {

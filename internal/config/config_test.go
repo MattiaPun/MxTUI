@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestLoadConfigDefaults(t *testing.T) {
@@ -57,7 +58,7 @@ func TestSaveCredentialsMode(t *testing.T) {
 	path := filepath.Join(dir, "credentials.toml")
 	_ = os.Chmod(path, 0644)
 	AppCredentials.Account.AccessToken = "secret"
-	if err := SaveCredentials(); err != nil {
+	if err := saveCredentials(); err != nil {
 		t.Fatal(err)
 	}
 	info, _ := os.Stat(path)
@@ -89,5 +90,23 @@ func TestSaveKeepsSymlink(t *testing.T) {
 	}
 	if files, _ := os.ReadDir(dir); len(files) != 2 {
 		t.Error("temporary file left behind")
+	}
+}
+
+func TestSaveTokensAfterLogout(t *testing.T) {
+	if err := LoadConfig(t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	if err := SetAccount(Account{DeviceID: "DEV", AccessToken: "old"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := SaveTokens("DEV", "r", "new", time.Unix(9, 0)); err != nil || CurrentAccount().AccessToken != "new" {
+		t.Errorf("not saved: %+v, %v", CurrentAccount(), err)
+	}
+	if err := SetAccount(Account{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := SaveTokens("DEV", "r", "late", time.Unix(9, 0)); err != nil || CurrentAccount() != (Account{}) {
+		t.Errorf("a late refresh undid the logout: %+v, %v", CurrentAccount(), err)
 	}
 }

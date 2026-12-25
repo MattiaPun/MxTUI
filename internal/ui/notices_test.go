@@ -147,7 +147,7 @@ func TestNotifyPopup(t *testing.T) {
 	if m.rs.idx != 0 || cmd == nil || !m.rs.busy {
 		t.Error("enter should set the default")
 	}
-	if m = feed(m, roomResultMsg{status: "ok"}); m.rs.popup != ropNone {
+	if m = feed(m, roomResultMsg{from: m.rs.opened, status: "ok"}); m.rs.popup != ropNone {
 		t.Error("popup stays open")
 	}
 }

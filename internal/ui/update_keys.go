@@ -72,7 +72,8 @@ func (m model) handleKeys(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if m.confirmLogout {
 		switch key {
 		case "y", "enter":
-			m.confirmLogout = false
+			m.confirmLogout, m.loading = false, true
+			m.status = "logging out..."
 			return m, logoutCmd(m.client)
 		case "n", "esc", "q":
 			m.confirmLogout = false
@@ -120,7 +121,7 @@ func (m model) handleKeys(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 
 	if keyMatches(key, kb.Other.Logout) {
-		m.confirmLogout = true
+		m.confirmLogout = !m.loading // Not twice
 		return m, nil
 	}
 

@@ -674,7 +674,7 @@ func (m *model) verifyKeys(key string) tea.Cmd {
 
 // oauthAccount reports a login through OAuth (MAS): the server may want an
 // approval in the browser instead of the password.
-func oauthAccount() bool { return config.AppCredentials.Account.RefreshToken != "" }
+func oauthAccount() bool { return config.CurrentAccount().RefreshToken != "" }
 
 // copyText copies to the system clipboard, or through the terminal (OSC 52)
 // when there is none, for example over SSH.

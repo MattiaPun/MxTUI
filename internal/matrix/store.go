@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"time"
 
 	"github.com/MattiaPun/MxTUI/internal/config"
 	"go.mau.fi/util/dbutil"
@@ -110,6 +111,7 @@ func (c *Client) loadState() {
 	}
 	for roomID, r := range st.Rooms {
 		r.ID = roomID
+		r.Order = min(r.Order, time.Now().UnixMilli())
 		if st.Version != stateVersion {
 			r.Timeline, r.PrevBatch, r.UTD = nil, "", nil
 		}

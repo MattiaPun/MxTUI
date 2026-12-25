@@ -33,6 +33,7 @@ func (m model) handleSyncUpdate(msg matrix.UpdateMsg) (tea.Model, tea.Cmd) {
 		// Left or forgotten elsewhere (or with /leave): close it
 		m.closeThread()
 		m.changePlace(func() { m.openRoom, m.timeline = "", nil })
+		m.confirmDelete, m.reacting = "", false
 		if m.focus != focusRooms && m.focus != focusRail {
 			m.composer.Blur()
 			m.focus = focusRooms
@@ -117,6 +118,9 @@ func (m *model) maybePaginate() tea.Cmd {
 }
 
 func (m model) handleLoginResult(msg loginResultMsg) (tea.Model, tea.Cmd) {
+	if msg.login != nil && msg.login != m.browser {
+		return m, nil // Cancelled, and maybe another one runs
+	}
 	m.loading = false
 	m.browser = nil
 	if msg.err != nil {
@@ -131,8 +135,7 @@ func (m model) handleLoginResult(msg loginResultMsg) (tea.Model, tea.Cmd) {
 		m.loginErr = "could not wipe old local data: " + err.Error()
 		return m, nil
 	}
-	config.AppCredentials.Account = msg.acc
-	if err := config.SaveCredentials(); err != nil {
+	if err := config.SetAccount(msg.acc); err != nil {
 		m.loginErr = "could not save credentials: " + err.Error()
 		return m, nil
 	}
@@ -159,39 +162,23 @@ func (m model) handleBrowserStarted(msg browserStartedMsg) (tea.Model, tea.Cmd) 
 }
 
 func (m model) handleLogoutResult(msg logoutResultMsg) (tea.Model, tea.Cmd) {
-	m.loginErr = ""
+	loginErr := ""
 	if msg.err != nil {
 		// The token may already be dead; wipe local state anyway.
 		log.Printf("[AUTH] Logout request failed: %v", msg.err)
-		m.loginErr = "Logged out here, but the server did not confirm: " + msg.err.Error()
+		loginErr = "Logged out here, but the server did not confirm: " + msg.err.Error()
 	}
 
-	acc := config.Account{Homeserver: config.AppCredentials.Account.Homeserver, UserID: config.AppCredentials.Account.UserID}
-	config.AppCredentials.Account = acc
-	if err := config.SaveCredentials(); err != nil {
-		m.loginErr = "could not wipe credentials: " + err.Error()
+	acc := config.CurrentAccount()
+	if err := config.SetAccount(config.Account{Homeserver: acc.Homeserver, UserID: acc.UserID}); err != nil {
+		loginErr = "could not wipe credentials: " + err.Error()
 	}
 	if err := matrix.WipeLocalState(); err != nil {
-		m.loginErr = "could not wipe local data: " + err.Error()
+		loginErr = "could not wipe local data: " + err.Error()
 	}
 
-	m.client = nil
-	m.closeThread()
-	m.art = newArtStore()
-	clear(m.bodies)
-	clear(m.revealed)
-	m.rooms, m.timeline, m.openRoom = nil, nil, ""
-	m.cursorMsg, m.anchor = "", ""
-	m.readSent = make(map[string]string)
-	m.setDraft(draft{})
-	clear(m.drafts)
-	m.atStart = make(map[string]bool)
-	m.cursorRooms, m.roomsOffset, m.scroll = 0, 0, 0
-	m.confirmLogout = false
-	m.e2ee = e2eeState{}
-	m.rs = roomState{}
-	m.closeSearch()
-	m.jump = jumpState{}
-	m.viewMode = viewLogin
-	return m, nil
+	// Nothing of this login may reach the next one
+	fresh := InitialModel(m.send)
+	fresh.loginErr, fresh.quiet, fresh.blurred = loginErr, m.quiet, m.blurred
+	return fresh.Update(tea.WindowSizeMsg{Width: m.width, Height: m.height})
 }

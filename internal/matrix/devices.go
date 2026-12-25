@@ -81,7 +81,7 @@ func (c *Client) RenameDevice(ctx context.Context, deviceID, name string) error 
 // OAuth accounts cannot use the API for it: they sign out on the account
 // page of their server, given in a NeedApprovalError.
 func (c *Client) SignOutDevice(ctx context.Context, deviceID, password string) error {
-	if config.AppCredentials.Account.RefreshToken != "" {
+	if config.CurrentAccount().RefreshToken != "" {
 		page, err := c.accountURL(ctx, deviceID)
 		if err != nil {
 			log.Printf("[CRYPTO] Account page: %v", err)
