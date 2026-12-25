@@ -207,6 +207,9 @@ func (m model) messageKeys(key string) (tea.Model, tea.Cmd, bool) {
 		return m, nil, keyMatches(key, kb.Messages.Reply) || keyMatches(key, kb.Messages.Edit) ||
 			keyMatches(key, kb.Messages.Delete) || keyMatches(key, kb.Messages.React) || keyMatches(key, kb.Messages.Report) || keyMatches(key, kb.Messages.Pin)
 	}
+	if moved(m.openRoomData()) && (keyMatches(key, kb.Messages.Reply) || keyMatches(key, kb.Messages.Edit)) {
+		return m, m.focusComposer(), true // Before a draft starts here
+	}
 	mine := m.client != nil && msg.Sender == m.client.UserID()
 
 	switch {

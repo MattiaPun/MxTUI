@@ -30,6 +30,9 @@ type Room struct {
 	Inviter     string   // User ID of who invited us
 	Avatar      string   // mxc URL of the room, or of the partner in a direct chat
 	Presence    string   // Of the partner in a direct chat, empty when unknown
+
+	Replacement    string // Room ID this one was upgraded to, empty for most
+	ReplacementVia string // Server to join it through
 }
 
 type MessageKind int

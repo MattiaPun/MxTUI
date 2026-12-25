@@ -246,6 +246,8 @@ func (m model) roomLine(r matrix.Room, i, width int) string {
 		right = highlightStyle.Render(fmt.Sprintf("@%d", r.Highlight))
 	case r.Unread > 0:
 		right = fmt.Sprint(r.Unread)
+	case moved(&r):
+		right = subtleStyle.Render("moved")
 	case r.Notify == matrix.NotifyMuted:
 		right = subtleStyle.Render("muted")
 	}
@@ -296,6 +298,10 @@ func (m model) composerContent() string {
 	m.composer.Placeholder = ansi.Truncate("message "+room.Name, max(width-3, 1), "…") // Or it wraps
 	if m.inThread {
 		m.composer.Placeholder = "reply in thread"
+	}
+	if moved(room) {
+		hint := "this room moved: " + join(config.AppConfig.Keybinds.Messages.Compose) + " goes to the new one"
+		m.composer.Placeholder = ansi.Truncate(hint, max(width-3, 1), "…")
 	}
 	content := subtleStyle.Italic(true).Render(typingText(room.Typing)) + "\n" + m.composer.View()
 	if !m.composerAvatar() {

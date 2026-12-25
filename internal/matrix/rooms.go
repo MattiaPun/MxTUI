@@ -52,6 +52,9 @@ type roomData struct {
 	ReadAt       int64                `json:",omitempty"` // Time of our newest read receipt
 	Sent         map[string]bool      `json:",omitempty"` // Own messages the server took, but sync did not bring yet
 
+	Replacement    id.RoomID `json:",omitempty"` // The room this one was upgraded to
+	ReplacementVia string    `json:",omitempty"` // A server that knows it
+
 	typing  []id.UserID
 	pending []*event.Event       // Edits and reactions whose target is not loaded yet
 	threads map[string][]Message // Loaded thread messages from before Timeline, by root
@@ -283,6 +286,10 @@ func (c *Client) applyState(r *roomData, evt *event.Event) {
 		r.Create = evt
 	case event.StatePowerLevels:
 		r.Power = evt.Content.AsPowerLevels()
+	case event.StateTombstone:
+		if next := evt.Content.AsTombstone().ReplacementRoom; next != r.ID {
+			r.Replacement, r.ReplacementVia = next, evt.Sender.Homeserver()
+		}
 	case event.StatePinnedEvents:
 		r.Pinned = evt.Content.AsPinnedEvents().Pinned
 	case event.StateSpaceChild:
@@ -574,6 +581,11 @@ func (c *Client) convert(r *roomData, evt *event.Event) (Message, bool) {
 		msg.Kind, msg.Body = KindState, fmt.Sprintf("%s changed the topic to %q", msg.SenderName, evt.Content.AsTopic().Topic)
 	case event.StateRoomName:
 		msg.Kind, msg.Body = KindState, fmt.Sprintf("%s changed the room name to %q", msg.SenderName, evt.Content.AsRoomName().Name)
+	case event.StateTombstone:
+		msg.Kind, msg.Body = KindState, msg.SenderName+" closed this room"
+		if evt.Content.AsTombstone().ReplacementRoom != "" {
+			msg.Body = msg.SenderName + " replaced this room with a new one"
+		}
 	case event.StatePinnedEvents:
 		msg.Kind, msg.Body = KindState, msg.SenderName+" changed the pinned messages"
 	case event.StateEncryption:
@@ -687,9 +699,13 @@ func (c *Client) snapshot() []Room {
 			LowPriority: r.LowPriority,
 			Notify:      c.notifyLevel[r.ID],
 			Pinned:      pinned,
-			Inviter:     r.Inviter.String(),
-			Avatar:      c.roomAvatar(r),
-			Presence:    c.roomPresence(r),
+
+			Replacement:    r.Replacement.String(),
+			ReplacementVia: r.ReplacementVia,
+
+			Inviter:  r.Inviter.String(),
+			Avatar:   c.roomAvatar(r),
+			Presence: c.roomPresence(r),
 		})
 	}
 	sort.SliceStable(rooms, func(i, j int) bool {

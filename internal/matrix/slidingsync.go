@@ -30,6 +30,7 @@ var listRequiredState = [][2]string{
 	{"m.room.canonical_alias", ""},
 	{"m.room.create", ""},
 	{"m.room.power_levels", ""},
+	{"m.room.tombstone", ""},
 	{"m.space.child", "*"},
 	{"m.room.member", "$ME"},
 }

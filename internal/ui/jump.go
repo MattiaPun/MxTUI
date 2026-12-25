@@ -92,6 +92,23 @@ func (m *model) goToRoom(room matrix.Room) tea.Cmd {
 	return m.showRoom(room)
 }
 
+// moved reports whether a room was upgraded: nobody can write in it any more.
+func moved(room *matrix.Room) bool { return room != nil && room.Replacement != "" }
+
+// followUpgrade goes to the room that replaced this one.
+func (m *model) followUpgrade(room matrix.Room) tea.Cmd {
+	next := m.roomByID(room.Replacement)
+	switch {
+	case next == nil:
+		m.rs.askJoin(room.Replacement, []string{room.ReplacementVia})
+	case next.Invite:
+		m.rs.open(ropInvite, next.ID)
+	default:
+		return m.goToRoom(*next)
+	}
+	return nil
+}
+
 // continueJump selects the message, or loads the next page of history.
 func (m *model) continueJump() tea.Cmd {
 	if m.openRoom != m.jump.room {

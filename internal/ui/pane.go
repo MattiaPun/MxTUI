@@ -174,7 +174,7 @@ func (m *model) cycleFocus(delta int) tea.Cmd {
 	if m.threadRoot == "" || m.layout().threadW > 0 {
 		stops = append(stops, stop{focus: focusTimeline})
 	}
-	if m.openRoom != "" {
+	if m.openRoom != "" && !moved(m.openRoomData()) {
 		stops = append(stops, stop{focus: focusComposer})
 	}
 	if m.threadRoot != "" {

@@ -45,3 +45,31 @@ func TestPinnedPopup(t *testing.T) {
 		t.Errorf("popup=%d room=%s jump=%+v", m.rs.popup, m.openRoom, m.jump)
 	}
 }
+
+func TestMovedRoom(t *testing.T) {
+	m := roomWithTimeline(t, bobMsg, myMsg)
+	m.rooms[0].Replacement, m.rooms[0].ReplacementVia = "!new:example.org", "example.org"
+	shows(t, "moved", m, "moved", "this room moved: i goes")
+
+	// Not joined: ask first, and start no draft here
+	for _, k := range []string{"i", "R", "e"} {
+		next, _ := update(t, m, k)
+		if next.rs.popup != ropJoin || next.rs.room != "!new:example.org" || next.rs.via[0] != "example.org" ||
+			next.focus == focusComposer || next.replyTo != "" || next.editing != "" {
+			t.Errorf("%s: popup=%d room=%s focus=%d draft=%+v", k, next.rs.popup, next.rs.room, next.focus, next.draft)
+		}
+	}
+	for range 4 {
+		if m, _ = update(t, m, "tab"); m.focus == focusComposer || m.rs.popup != ropNone {
+			t.Error("tab stops at the composer")
+		}
+	}
+
+	m.rooms[1].ID = "!new:example.org"
+	if m, _ = update(t, m, "i"); m.openRoom != "!new:example.org" || m.roomList()[m.cursorRooms].ID != m.openRoom {
+		t.Errorf("joined: opened %s", m.openRoom)
+	}
+	if m, _ = update(t, m, "i"); m.focus != focusComposer {
+		t.Error("cannot write in the new room")
+	}
+}

@@ -80,3 +80,21 @@ func TestPinnedList(t *testing.T) {
 		t.Errorf("list: %+v", msgs)
 	}
 }
+
+func TestTombstone(t *testing.T) {
+	c := testClient(t)
+	c.applyRoom(roomID, roomUpdate{Timeline: events(t,
+		`{"type":"m.room.tombstone","event_id":"$t","sender":"@bob:other.org","state_key":"","origin_server_ts":2000,"content":{"body":"moved","replacement_room":"!new"}}`)})
+	if r := c.snapshot()[0]; r.Replacement != "!new" || r.ReplacementVia != "other.org" {
+		t.Errorf("room: %+v", r)
+	}
+	if msgs := c.Timeline(roomID.String()); len(msgs) != 1 || !strings.Contains(msgs[0].Body, "replaced this room") {
+		t.Errorf("state line: %+v", msgs)
+	}
+	c = testClient(t)
+	c.applyRoom(roomID, roomUpdate{state: events(t,
+		`{"type":"m.room.tombstone","sender":"@bob:other.org","state_key":"","content":{"replacement_room":"`+roomID.String()+`"}}`)})
+	if r := c.snapshot()[0]; r.Replacement != "" {
+		t.Errorf("a room that replaces itself: %+v", r)
+	}
+}

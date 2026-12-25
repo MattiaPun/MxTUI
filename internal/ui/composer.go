@@ -61,6 +61,9 @@ func (m *model) focusComposer() tea.Cmd {
 	if m.openRoom == "" {
 		return nil
 	}
+	if room := m.openRoomData(); moved(room) {
+		return m.followUpgrade(*room)
+	}
 	m.focus = focusComposer
 	return m.composer.Focus()
 }
