@@ -75,6 +75,7 @@ Only one instance can run at a time, because two processes sharing one encryptio
 | `d` | Delete the selected message (`r` in the popup adds a reason that everyone sees) |
 | `!` | Report the selected message to the admins of your server |
 | `t` | Open the thread of the selected message, or start one |
+| `O` | Go to the message that the selected one replies to |
 | `o` / `s` | Open / save the file of the selected message |
 | `u` | Send a file (`tab` completes the path) |
 | `v` | Select a range of messages |

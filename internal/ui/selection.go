@@ -156,6 +156,14 @@ func (m model) messageKeys(key string) (tea.Model, tea.Cmd, bool) {
 		return m, copyCmd(matrix.EventLink(m.openRoom, msg.ID), "link"), true
 	}
 
+	if keyMatches(key, kb.Messages.GoToReply) {
+		if msg == nil || msg.ReplyTo == "" {
+			m.status = "this message is not a reply"
+			return m, nil, true
+		}
+		return m, m.jumpToEvent(m.openRoom, msg.ReplyTo), true
+	}
+
 	selectKey := keyMatches(key, kb.Navigation.Select)
 	if msg != nil && msg.Media != nil && msg.Kind == matrix.KindMedia {
 		open := keyMatches(key, kb.Messages.OpenMedia) || selectKey && !hasThread(msg)

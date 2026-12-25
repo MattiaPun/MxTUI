@@ -1,6 +1,8 @@
 package ui
 
 import (
+	"context"
+
 	tea "charm.land/bubbletea/v2"
 	"github.com/MattiaPun/MxTUI/internal/matrix"
 )
@@ -13,9 +15,52 @@ type jumpState struct {
 	room  string
 	event string
 	pages int
+
+	lookup bool // The server is asked for the message first, see jumpToEvent
+}
+
+// jumpMsg is the message that jumpToEvent asked for.
+type jumpMsg struct {
+	room, event string
+	msg         matrix.Message
+	err         error
 }
 
 const jumpStatus = "looking for the message..."
+
+// jumpToEvent selects a message of which only the ID is known. Outside the
+// pane it is looked up first: it may be in a thread.
+func (m *model) jumpToEvent(roomID, eventID string) tea.Cmd {
+	if roomID == m.openRoom {
+		if i := indexOf(m.timeline, eventID); i >= 0 {
+			m.focus = focusTimeline
+			m.setCursor(i)
+			m.scrollToCursor()
+			return m.maybePaginate()
+		}
+	}
+	m.jump = jumpState{room: roomID, event: eventID, lookup: true}
+	m.status = jumpStatus
+	client := m.client
+	return func() tea.Msg {
+		ctx, cancel := context.WithTimeout(context.Background(), requestTimeout)
+		defer cancel()
+		msg, err := client.FetchMessage(ctx, roomID, eventID)
+		return jumpMsg{room: roomID, event: eventID, msg: msg, err: err}
+	}
+}
+
+func (m *model) handleJump(msg jumpMsg) tea.Cmd {
+	if j := m.jump; !j.lookup || j.room != msg.room || j.event != msg.event {
+		return nil // The user went on with something else
+	}
+	m.stopJump()
+	if msg.err != nil {
+		m.status = "could not load the message: " + msg.err.Error()
+		return nil
+	}
+	return m.jumpTo(msg.room, msg.msg)
+}
 
 // jumpTo opens a room and selects a message in it, or opens its thread.
 func (m *model) jumpTo(roomID string, msg matrix.Message) tea.Cmd {

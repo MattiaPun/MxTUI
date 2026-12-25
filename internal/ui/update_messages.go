@@ -89,7 +89,9 @@ func (m model) handlePaginateResult(msg paginateResultMsg) (tea.Model, tea.Cmd) 
 		log.Printf("[SYNC] Paginate %s failed: %v", msg.roomID, msg.err)
 		if msg.roomID == m.openRoom {
 			m.status = "history: " + msg.err.Error()
-			m.jump = jumpState{}
+			if !m.jump.lookup {
+				m.jump = jumpState{}
+			}
 		}
 	}
 	if msg.err != nil || !msg.more {
@@ -98,7 +100,7 @@ func (m model) handlePaginateResult(msg paginateResultMsg) (tea.Model, tea.Cmd) 
 	if msg.roomID == m.openRoom && m.client != nil {
 		m.refreshTimeline()
 	}
-	if m.jump.event != "" {
+	if m.jump.event != "" && !m.jump.lookup {
 		return m, m.continueJump()
 	}
 	return m, m.maybePaginate()

@@ -123,6 +123,9 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.blurred = true
 		return m, nil
 
+	case jumpMsg:
+		return m, m.handleJump(msg)
+
 	case searchMsg:
 		return m, m.handleSearch(msg)
 
