@@ -25,6 +25,7 @@ const (
 	ropPrompt    // One line of text, see the prompt consts
 	ropNotify    // Notification level of a room
 	ropJoin      // Confirm joining a room that is not in the list, see askJoin
+	ropLinks     // Pick a link of a message, see links.go
 )
 
 // What a prompt is for.
@@ -63,6 +64,7 @@ type roomState struct {
 	prompt int
 	input  textinput.Model
 
+	links    []string
 	results  []matrix.PublicRoom
 	idx      int
 	searched string // Query the results belong to
@@ -607,6 +609,9 @@ func (m model) popupKeys(msg tea.Msg) (model, tea.Cmd) {
 
 	case ropNotify:
 		return m, m.notifyKeys(key)
+
+	case ropLinks:
+		return m, m.linkKeys(key)
 
 	case ropPrompt:
 		if key == "enter" {

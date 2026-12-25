@@ -43,6 +43,13 @@ func TestRoomPopupsFit(t *testing.T) {
 			{"invite", func(m *model) { m.rs.open(ropInvite, "!i") }, []string{"[y] Join", "[n] Decline", "[esc] Later"}},
 			{"leave", func(m *model) { m.rs.open(ropLeave, "!r") }, []string{"[y] Leave", "[f] Leave and forget", "[n] Cancel"}},
 			{"join", func(m *model) { m.rs.askJoin("#"+long, nil) }, []string{"[y] Join", "[n] Cancel"}},
+			{"links", func(m *model) {
+				m.rs.open(ropLinks, "!r")
+				for range 60 {
+					m.rs.links = append(m.rs.links, "https://example.org/"+long)
+				}
+				m.rs.idx = 50
+			}, []string{"> https://example.org", "[enter] Open", "[esc] Cancel"}},
 			{"create", func(m *model) {
 				*m, _ = press(t, *m, "C")
 				m.rs.create.Public, m.rs.create.Parent, m.rs.room = true, "!r", "!r"

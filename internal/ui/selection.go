@@ -178,7 +178,9 @@ func (m model) messageKeys(key string) (tea.Model, tea.Cmd, bool) {
 			}
 			return m, saveMediaCmd(m.client, msg.Media), true
 		}
-	} else if keyMatches(key, kb.Messages.OpenMedia) || keyMatches(key, kb.Messages.SaveMedia) {
+	} else if keyMatches(key, kb.Messages.OpenMedia) {
+		return m, m.openLinks(msg), true
+	} else if keyMatches(key, kb.Messages.SaveMedia) {
 		m.status = "no file in this message"
 		return m, nil, true
 	}

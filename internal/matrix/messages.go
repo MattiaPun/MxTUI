@@ -406,3 +406,24 @@ func (c *Client) MyName(roomID string) string {
 func EventLink(roomID, eventID string) string {
 	return id.RoomID(roomID).EventURI(id.EventID(eventID)).MatrixToURL()
 }
+
+// Link is a link to a room, or to a message in it.
+type Link struct {
+	Room  string // Room ID or alias
+	Event string
+	Via   []string // Servers to join the room through
+}
+
+// ParseLink reads a matrix.to link or a matrix: address. ok is false for
+// other links, and for links to users.
+func ParseLink(href string) (link Link, ok bool) {
+	uri, err := id.ParseMatrixURIOrMatrixToURL(href)
+	if err != nil || uri.RoomID() == "" && uri.RoomAlias() == "" {
+		return Link{}, false
+	}
+	link = Link{Room: uri.PrimaryIdentifier(), Event: uri.EventID().String(), Via: uri.Via}
+	if _, server, found := strings.Cut(link.Room, ":"); found && len(link.Via) == 0 && uri.RoomID() != "" {
+		link.Via = []string{server} // The best guess
+	}
+	return link, true
+}

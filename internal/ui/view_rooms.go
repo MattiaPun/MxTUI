@@ -119,6 +119,10 @@ func (m model) roomPopup() string {
 		}
 		hints = []string{"[up/down] Select", "[enter] Set", "[esc] Cancel"}
 
+	case ropLinks:
+		title = "Open a link"
+		hints = []string{"[up/down] Select", "[enter] Open", "[esc] Cancel"}
+
 	case ropPrompt:
 		title = map[int]string{
 			promptDM: "New direct chat", promptInvite: "Invite to " + name,
@@ -144,6 +148,9 @@ func (m model) roomPopup() string {
 		// Lines around the results: title, input, heading, two blanks, and the hints below a blank
 		rows := m.popupHeight() - 5 - len(failed) - 1 - len(flow(hints, width))
 		body = append([]string{s.input.View(), ""}, m.directoryLines(width, clamp(rows, 1, directoryRows))...)
+	}
+	if s.popup == ropLinks { // Lines around them: title, and a blank on each side
+		body = s.linkLines(width, max(m.popupHeight()-3-len(failed)-len(flow(hints, width)), 1))
 	}
 	return m.popup(popupText, boldStyle.Render(title), append(body, failed...), hints...)
 }

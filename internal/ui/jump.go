@@ -69,13 +69,8 @@ func (m *model) jumpTo(roomID string, msg matrix.Message) tea.Cmd {
 		m.status = "this room is no longer in your list"
 		return nil
 	}
-	if m.selectRoom(roomID); m.roomQuery() == "" && !m.inSpace(*room) {
-		m.selectSpace("")
-		m.selectRoom(roomID)
-	}
-	m.fixRoomsOffset()
 	m.jump = jumpState{}
-	show := m.showRoom(*room)
+	show := m.goToRoom(*room)
 	if msg.ThreadRoot != "" {
 		load := m.openThread(msg.ThreadRoot)
 		m.cursorMsg = msg.ID // Selected once the thread is there
@@ -84,6 +79,17 @@ func (m *model) jumpTo(roomID string, msg matrix.Message) tea.Cmd {
 	m.jump = jumpState{room: roomID, event: msg.ID}
 	m.status = jumpStatus
 	return tea.Batch(show, m.continueJump())
+}
+
+// goToRoom opens a room and selects it in the room list, in Home when the
+// selected space does not have it.
+func (m *model) goToRoom(room matrix.Room) tea.Cmd {
+	if m.selectRoom(room.ID); m.roomQuery() == "" && !m.inSpace(room) {
+		m.selectSpace("")
+		m.selectRoom(room.ID)
+	}
+	m.fixRoomsOffset()
+	return m.showRoom(room)
 }
 
 // continueJump selects the message, or loads the next page of history.

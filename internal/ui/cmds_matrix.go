@@ -76,7 +76,10 @@ func openBrowser(url string) tea.Cmd {
 		if runtime.GOOS == "darwin" {
 			name = "open"
 		}
-		_ = exec.Command(name, url).Start()
+		cmd := exec.Command(name, url)
+		if cmd.Start() == nil {
+			go func() { _ = cmd.Wait() }()
+		}
 		return nil
 	}
 }

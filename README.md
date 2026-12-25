@@ -16,7 +16,7 @@ A lightweight, keyboard-first [Matrix](https://matrix.org) client for the termin
 - Timeline grouped by sender, with replies, edits, reactions, redactions, membership changes and read receipts. Scroll up to load older history.
 - Threads in a panel beside the room (or in its place on narrow terminals), with a summary on the first message.
 - Pictures and avatars right in the timeline, drawn with colored half blocks in any terminal, or in full quality with the kitty graphics protocol. Send, save and open files, also in encrypted rooms.
-- Formatted messages: code blocks, quotes, lists, links and spoilers.
+- Formatted messages: code blocks, quotes, lists, links and spoilers. Links open in the browser, links to rooms and messages in MxTUI.
 - Desktop notifications and terminal bell that follow your push rules, with a level per room. Presence of your direct chats.
 - Search for messages, people and public rooms.
 - Composer with Markdown, slash commands, tab completion and typing notifications. Reply, edit, react and delete from the keyboard.
@@ -76,7 +76,8 @@ Only one instance can run at a time, because two processes sharing one encryptio
 | `!` | Report the selected message to the admins of your server |
 | `t` | Open the thread of the selected message, or start one |
 | `O` | Go to the message that the selected one replies to |
-| `o` / `s` | Open / save the file of the selected message |
+| `o` | Open the file or link of the selected message (with several links, pick one) |
+| `s` | Save the file of the selected message |
 | `u` | Send a file (`tab` completes the path) |
 | `v` | Select a range of messages |
 | `y` / `Y` | Copy the message text / a matrix.to link |

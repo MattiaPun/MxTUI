@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -232,5 +233,26 @@ func TestRedactAndReportSendTheReason(t *testing.T) {
 	}
 	if want := []string{"redact spam", "report abuse"}; !slices.Equal(got, want) {
 		t.Errorf("sent %q, want %q", got, want)
+	}
+}
+
+func TestParseLink(t *testing.T) {
+	for href, want := range map[string]string{
+		"https://matrix.to/#/#dev:x.org":                     "#dev:x.org  []",
+		"https://matrix.to/#/%23dev%3Ax.org?via=y.org":       "#dev:x.org  [y.org]",
+		"https://matrix.to/#/!abc:x.org/$ev?via=a.b&via=c.d": "!abc:x.org $ev [a.b c.d]",
+		"matrix:roomid/abc:x.org/e/ev":                       "!abc:x.org $ev [x.org]",
+		EventLink("!abc:x.org", "$ev"):                       "!abc:x.org $ev [x.org]",
+		"https://matrix.to/#/!v12room":                       "!v12room  []",
+	} {
+		link, ok := ParseLink(href)
+		if got := fmt.Sprint(link.Room, " ", link.Event, " ", link.Via); !ok || got != want {
+			t.Errorf("%s: %v %q, want %q", href, ok, got, want)
+		}
+	}
+	for _, href := range []string{"https://matrix.to/#/@bob:x.org", "https://matrix.to/", "https://a.b/#/#dev:x.org", "matrix:r/", ""} {
+		if link, ok := ParseLink(href); ok {
+			t.Errorf("%s: %+v", href, link)
+		}
 	}
 }
