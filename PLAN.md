@@ -2,7 +2,7 @@
 
 > Name: **MxTUI** (module `github.com/MattiaPun/MxTUI`, binary `mxtui`, config `~/.config/mxtui`, env prefix `MXTUI_`). Layout: **Draft C**. Input: vim-like modes. Secrets: `credentials.toml`.
 >
-> Status: all phases (0 to 6) done, see section 12. What is left is the "Later / maybe" list.
+> Status: phases 0 to 6 done, see section 12. Phase 7 (section 13) adds what daily use still lacks.
 
 A lightweight, keyboard-first Matrix client for the terminal. It reuses SubTUI's look (rounded lipgloss borders, pixel-mosaic images, centered popups; layout is Draft C: spaces rail, room list, timeline + composer, thread panel) and its coding style (one Bubble Tea `model`, `update_keys.go`/`update_messages.go`/`view.go` split, `tea.Cmd` wrappers around a thin API package, an embedded TOML config with keybinds and theme).
 
@@ -154,8 +154,8 @@ Grouped by phase. Each phase is shippable.
 
 ### Later / maybe
 - Multiple accounts.
-- Polls (vote only), location as a link.
-- `m.room.pinned_events` view.
+- ~~Polls (vote only)~~ and ~~`m.room.pinned_events` view~~: phase 7.
+- Location as a link.
 - Custom emoji/sticker packs (MSC2545).
 - ~~External editor for long messages (`$EDITOR`, like `ctrl+e`)~~: done in phase 6.
 
@@ -511,3 +511,51 @@ Same approach as SubTUI: plain `go test`, table tests, no framework.
 - `N` toggles notifications (`s` saves a file). A thread opens beside the room from 140 columns on, and in its place below that.
 - The server searches plain rooms only. Encrypted rooms are searched in the messages loaded so far.
 - Not tested: macOS notifications, keyword push rules, other homeservers than Tuwunel, federation.
+
+---
+
+## 13. Phase 7: what daily use still lacks
+
+Fourteen features in three batches. Each one is a commit with its tests, its README lines and its keys in `config.toml`. No new dependencies.
+
+**Shared base**
+- `Client.FetchMessage(room, event)`: one message by ID, from the buffer or the server, decrypted and with its last edit. Jumps and the pinned list use it.
+- `ropJoin` popup: nothing joins a room without asking. Links and upgraded rooms use it.
+- `stateVersion` 4: sync starts over once, to fetch the account data and room state that older state files lack.
+
+**Batch 1: daily annoyances**
+
+| # | Feature | Behaviour |
+|---|---|---|
+| 1 | Open links | `o` opens the link of the selected message in the browser, or a list to pick from when it has several. Only `http`, `https` and `mailto`. Links to rooms and messages open inside MxTUI, after asking when the room is not joined. Files keep priority. Links in a hidden spoiler do not show. |
+| 2 | Go to the replied message | `O` selects the message that the selected one replies to, and loads history or opens its thread when needed. |
+| 3 | "New messages" line | A line above the first message after our last read receipt. It is fixed when the room opens or the terminal loses the focus, and goes away when we send something. |
+| 4 | Show polls | Question, answers, votes and the end of a poll (MSC3381, the unstable names that clients use). Undisclosed polls show counts only after the end. |
+| 5 | Ignore users | `/ignore`, `/unignore`, and `g` in the member list, stored in `m.ignored_user_list`. Hides messages, reactions, typing, invites and notifications, also when the server still sends them. |
+
+**Batch 2: room features**
+
+| # | Feature | Behaviour |
+|---|---|---|
+| 6 | Pinned messages | `p` pins or unpins, `ctrl+p` lists them; `enter` in the list goes to the message. |
+| 7 | Room upgrades | A room with `m.room.tombstone` is marked `moved`. Writing in it goes to the new room, after asking when it is not joined. |
+| 8 | Room settings | In the room info view: `r` name, `t` topic, `p` role of a member, when the power level allows. Also `/roomname`. The power levels are read from the server and sent back with only that user changed. |
+| 9 | Mark as unread | `U`, stored in `m.marked_unread`. Opening or reading the room clears it. |
+| 10 | Report, delete with a reason | `!` reports a message to the server admins. The delete popup takes a reason with `r`; the reason shows in the timeline. |
+
+**Batch 3: nice to have**
+
+| # | Feature | Behaviour |
+|---|---|---|
+| 11 | Captions, pasted pictures | The upload prompt asks for a caption after the path. `alt+v` sends the picture on the clipboard, through `wl-paste`, `xclip` or `osascript`. |
+| 12 | Vote in polls | `enter` on a poll opens it: pick one answer, or several when the poll allows. |
+| 13 | Room key export and import | In the encryption popup: `e` export and `i` import, in the file format of the spec, so other clients read it. |
+| 14 | Directory of other servers | `server:matrix.org words` in the directory search. |
+
+**Decisions**
+- Rows and popups follow the patterns that exist (`roomState`, `e2eeState`, `popup`); no new component layer.
+- Text of other users goes through `clean`/`OneLine` before it shows.
+- Every message that goes to an encrypted room goes through `sendRequest`, poll votes included.
+- Left out: creating polls, upgrading rooms, room avatars, inviting by link.
+
+**Testing**: unit tests per feature, then a review of the whole diff, then a run against the local Tuwunel with two accounts, in plain and encrypted rooms.
