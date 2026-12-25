@@ -41,6 +41,7 @@ type roomData struct {
 	LowPriority  bool
 	Power        *event.PowerLevelsEventContent `json:",omitempty"`
 	Create       *event.Event                   `json:",omitempty"` // Names the creators
+	Pinned       []id.EventID                   `json:",omitempty"` // Oldest pin first
 	Inviter      id.UserID
 	InviteDirect bool // The invite was for a direct chat
 	Avatar       string
@@ -282,6 +283,8 @@ func (c *Client) applyState(r *roomData, evt *event.Event) {
 		r.Create = evt
 	case event.StatePowerLevels:
 		r.Power = evt.Content.AsPowerLevels()
+	case event.StatePinnedEvents:
+		r.Pinned = evt.Content.AsPinnedEvents().Pinned
 	case event.StateSpaceChild:
 		child := id.RoomID(evt.GetStateKey())
 		if len(evt.Content.AsSpaceChild().Via) == 0 {
@@ -571,6 +574,8 @@ func (c *Client) convert(r *roomData, evt *event.Event) (Message, bool) {
 		msg.Kind, msg.Body = KindState, fmt.Sprintf("%s changed the topic to %q", msg.SenderName, evt.Content.AsTopic().Topic)
 	case event.StateRoomName:
 		msg.Kind, msg.Body = KindState, fmt.Sprintf("%s changed the room name to %q", msg.SenderName, evt.Content.AsRoomName().Name)
+	case event.StatePinnedEvents:
+		msg.Kind, msg.Body = KindState, msg.SenderName+" changed the pinned messages"
 	case event.StateEncryption:
 		msg.Kind, msg.Body = KindState, msg.SenderName+" enabled end-to-end encryption"
 	case event.StateCreate:
@@ -658,6 +663,10 @@ func (c *Client) snapshot() []Room {
 		if r.Left || r.Invite && c.ignored[r.Inviter] {
 			continue
 		}
+		pinned := make([]string, len(r.Pinned))
+		for i, eventID := range r.Pinned {
+			pinned[i] = eventID.String()
+		}
 		rooms = append(rooms, Room{
 			ID:         r.ID.String(),
 			Name:       OneLine(r.computeName(c.cli.UserID)),
@@ -677,6 +686,7 @@ func (c *Client) snapshot() []Room {
 			Favourite:   r.Favourite,
 			LowPriority: r.LowPriority,
 			Notify:      c.notifyLevel[r.ID],
+			Pinned:      pinned,
 			Inviter:     r.Inviter.String(),
 			Avatar:      c.roomAvatar(r),
 			Presence:    c.roomPresence(r),

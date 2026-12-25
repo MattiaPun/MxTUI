@@ -97,6 +97,10 @@ func (m model) roomPopup() string {
 		title = "Join a room"
 		hints = []string{"[enter] Search or join", "[up/down] Select", "[esc] Close"}
 
+	case ropPinned:
+		title = "Pinned in " + name
+		hints = []string{"[enter] Go to", "[" + join(config.AppConfig.Keybinds.Messages.Pin) + "] Unpin", "[up/down] Select", "[esc] Close"}
+
 	case ropCreate:
 		title = "Create a room"
 		if s.create.Space {
@@ -169,6 +173,11 @@ func (m model) roomPopup() string {
 		// Lines around the answers: title, three blanks, the question and the hints
 		rows := m.popupHeight() - 4 - len(question) - len(failed) - len(flow(hints, width))
 		body = append(append(question, ""), m.pollRows(width, max(rows, 1))...)
+	}
+	if s.popup == ropPinned {
+		// Title, a blank line below it, and the hints below another one
+		rows := m.popupHeight() - 3 - len(failed) - len(flow(hints, width))
+		body = m.pinnedLines(width, max(rows, 1))
 	}
 	return m.popup(popupText, boldStyle.Render(title), append(body, failed...), hints...)
 }

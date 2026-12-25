@@ -1,0 +1,82 @@
+package matrix
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/MattiaPun/MxTUI/internal/config"
+)
+
+// stateServer keeps one state event, as the server of the room does. It
+// starts without one when content is empty.
+func stateServer(t *testing.T, eventType, content string) (c *Client, state func() string, sent func() int) {
+	t.Helper()
+	puts := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case !strings.Contains(r.URL.Path, "/state/"+eventType):
+			http.NotFound(w, r)
+		case r.Method == http.MethodPut:
+			data, _ := io.ReadAll(r.Body)
+			content = string(data)
+			puts++
+			_, _ = fmt.Fprint(w, `{"event_id":"$state"}`)
+		case content == "":
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = fmt.Fprint(w, `{"errcode":"M_NOT_FOUND","error":"no state"}`)
+		default:
+			_, _ = fmt.Fprint(w, content)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	c, err := New(config.Account{Homeserver: srv.URL, UserID: "@me:example.org", AccessToken: "x"}, func(any) {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c, func() string { return content }, func() int { return puts }
+}
+
+func TestPin(t *testing.T) {
+	c, state, sent := stateServer(t, "m.room.pinned_events", "")
+	ctx := context.Background()
+	for _, step := range []struct {
+		event string
+		on    bool
+		want  string
+	}{
+		{"$a", true, "$a"}, {"$b", true, "$a $b"}, {"$b", true, "$a $b"}, {"$a", false, "$b"}, {"$b", false, ""},
+	} {
+		if err := c.Pin(ctx, roomID.String(), step.event, step.on); err != nil {
+			t.Fatal(err)
+		}
+		var got struct{ Pinned []string }
+		if err := json.Unmarshal([]byte(state()), &got); err != nil || got.Pinned == nil || strings.Join(got.Pinned, " ") != step.want {
+			t.Errorf("%s %v: %s, want %q", step.event, step.on, state(), step.want)
+		}
+	}
+	if sent() != 4 {
+		t.Errorf("%d events sent: pinning twice needs none", sent())
+	}
+}
+
+func TestPinnedList(t *testing.T) {
+	c, _, _ := stateServer(t, "", "")
+	c.applyRoom(roomID, roomUpdate{Timeline: events(t, textEvent("$1", "bob", 1000, "one", ""),
+		`{"type":"m.room.pinned_events","event_id":"$p","sender":"@bob:example.org","state_key":"","origin_server_ts":2000,"content":{"pinned":["$gone","$1"]}}`)})
+	if got := c.snapshot()[0].Pinned; strings.Join(got, " ") != "$gone $1" {
+		t.Errorf("room: %v", got)
+	}
+	if msgs := c.Timeline(roomID.String()); len(msgs) != 2 || msgs[1].Kind != KindState || !strings.Contains(msgs[1].Body, "changed the pinned messages") {
+		t.Errorf("state line: %+v", msgs)
+	}
+	msgs := c.Pinned(context.Background(), roomID.String())
+	if timelineIDs(msgs) != "$1 $gone" || msgs[0].Body != "one" || msgs[1].Sender != "" || msgs[1].Body == "" {
+		t.Errorf("list: %+v", msgs)
+	}
+}

@@ -99,6 +99,9 @@ func (m model) timelineHeader(width int) string {
 	if m.syncMode != matrix.ModeOffline && lipgloss.Width(sync) <= width/2 {
 		right = append(right, sync)
 	}
+	if room := m.openRoomData(); room != nil && len(room.Pinned) > 0 {
+		right = append(right, subtleStyle.Render(fmt.Sprintf("%d pinned", len(room.Pinned))))
+	}
 	for len(right) > 1 && lipgloss.Width(strings.Join(right, "  ")) > width/2 {
 		right = right[:len(right)-1]
 	}

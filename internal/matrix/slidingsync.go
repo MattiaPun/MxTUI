@@ -34,7 +34,7 @@ var listRequiredState = [][2]string{
 	{"m.room.member", "$ME"},
 }
 
-var openRoomRequiredState = append([][2]string{{"m.room.member", "$LAZY"}}, listRequiredState...)
+var openRoomRequiredState = append([][2]string{{"m.room.member", "$LAZY"}, {"m.room.pinned_events", ""}}, listRequiredState...)
 
 type slidingState struct {
 	pos        string

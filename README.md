@@ -15,6 +15,7 @@ A lightweight, keyboard-first [Matrix](https://matrix.org) client for the termin
 - Create rooms, spaces and direct chats. Room info with the member list, roles and presence; invite, remove and ban when your power level allows.
 - Timeline grouped by sender, with replies, edits, reactions, redactions, membership changes and read receipts. A line marks where the new messages start. Scroll up to load older history.
 - Threads in a panel beside the room (or in its place on narrow terminals), with a summary on the first message.
+- Pinned messages in a list, to go to or unpin.
 - Pictures and avatars right in the timeline, drawn with colored half blocks in any terminal, or in full quality with the kitty graphics protocol. Send, save and open files, also in encrypted rooms.
 - Formatted messages: code blocks, quotes, lists, links and spoilers. Links open in the browser, links to rooms and messages in MxTUI.
 - Polls: see the votes and vote. When the poll hides them, they show after its end.
@@ -83,6 +84,7 @@ Only one instance can run at a time, because two processes sharing one encryptio
 | `alt+v` | Send the picture on the clipboard, also from the composer |
 | `v` | Select a range of messages |
 | `y` / `Y` | Copy the message text / a matrix.to link |
+| `p` / `ctrl+p` | Pin or unpin the selected message / list the pinned messages |
 | `tab` / `shift+tab` | Switch pane |
 | `esc` | Leave the composer, end the selection, close the thread, back to the room list |
 | `N` | Notifications on or off until you quit |

@@ -128,6 +128,8 @@ func (m model) messageKeys(key string) (tea.Model, tea.Cmd, bool) {
 		return m, m.rs.ask(promptUpload, m.openRoom, ""), true
 	case keyMatches(key, kb.Messages.PasteImage) && m.openRoom != "":
 		return m, m.pasteImageCmd(), true
+	case keyMatches(key, kb.Messages.PinnedMessages):
+		return m, m.openPinned(), true
 	case keyMatches(key, kb.Messages.Compose):
 		return m, m.focusComposer(), true
 	case keyMatches(key, kb.Messages.ToggleSelection):
@@ -203,7 +205,7 @@ func (m model) messageKeys(key string) (tea.Model, tea.Cmd, bool) {
 
 	if msg == nil || !canRelate(msg) {
 		return m, nil, keyMatches(key, kb.Messages.Reply) || keyMatches(key, kb.Messages.Edit) ||
-			keyMatches(key, kb.Messages.Delete) || keyMatches(key, kb.Messages.React) || keyMatches(key, kb.Messages.Report)
+			keyMatches(key, kb.Messages.Delete) || keyMatches(key, kb.Messages.React) || keyMatches(key, kb.Messages.Report) || keyMatches(key, kb.Messages.Pin)
 	}
 	mine := m.client != nil && msg.Sender == m.client.UserID()
 
@@ -224,6 +226,8 @@ func (m model) messageKeys(key string) (tea.Model, tea.Cmd, bool) {
 		}
 		m.startEdit(msg)
 		return m, m.focusComposer(), true
+	case keyMatches(key, kb.Messages.Pin):
+		return m, m.togglePin(msg.ID), true
 	case keyMatches(key, kb.Messages.Delete):
 		m.confirmDelete = msg.ID
 		return m, nil, true

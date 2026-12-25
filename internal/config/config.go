@@ -156,6 +156,8 @@ type MessageKeybinds struct {
 	GoToReply       []string `toml:"go_to_reply"`
 	Copy            []string `toml:"copy"`
 	CopyLink        []string `toml:"copy_link"`
+	Pin             []string `toml:"pin"`
+	PinnedMessages  []string `toml:"pinned_messages"`
 	OpenMedia       []string `toml:"open_media"`
 	SaveMedia       []string `toml:"save_media"`
 	UploadFile      []string `toml:"upload_file"`

@@ -63,6 +63,13 @@ func TestRoomPopupsFit(t *testing.T) {
 				*m, _ = press(t, *m, "J")
 				m.rs.searched, m.rs.loading = "server:matrix.org rust", false
 			}, []string{"Public rooms on matrix.org", "[esc] Close"}},
+			{"pinned", func(m *model) {
+				m.rs.open(ropPinned, "!r")
+				for range 60 {
+					m.rs.pinned = append(m.rs.pinned, matrix.Message{ID: "$p", Sender: "@bob:x", SenderName: long, Body: long})
+				}
+				m.rs.idx = 40
+			}, []string{"> ", "[enter] Go to", "[p] Unpin", "[esc] Close"}},
 			{"kick", func(m *model) { m.rs.ask(promptKick, "!r", "@"+long) }, []string{"[enter] Confirm", "[esc] Cancel"}},
 			{"report", func(m *model) { m.rs.ask(promptReport, "!r", "$1") }, []string{"Report message", "[enter] Confirm", "[esc] Cancel"}},
 			{"delete reason", func(m *model) { m.rs.ask(promptDelete, "!r", "$1") }, []string{"Delete message", "[enter] Confirm", "[esc] Cancel"}},

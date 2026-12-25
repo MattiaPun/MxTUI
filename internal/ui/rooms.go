@@ -25,6 +25,7 @@ const (
 	ropPrompt    // One line of text, see the prompt consts
 	ropNotify    // Notification level of a room
 	ropPoll      // Vote in a poll, see polls.go
+	ropPinned    // Pinned messages, see pins.go
 	ropJoin      // Confirm joining a room that is not in the list, see askJoin
 	ropLinks     // Pick a link of a message, see links.go
 )
@@ -75,6 +76,8 @@ type roomState struct {
 	idx      int
 	searched string // Query the results belong to
 	loading  bool
+
+	pinned []matrix.Message // Newest pin first
 
 	form   map[int]textinput.Model // Text rows by row const
 	row    int                     // Selected row const
@@ -222,6 +225,12 @@ func (m model) handleRoomMsg(msg tea.Msg) (model, tea.Cmd, bool) {
 		s.loading, s.results, s.idx = false, msg.rooms, 0
 		if msg.err != nil {
 			s.err = msg.err.Error()
+		}
+		return m, nil, true
+
+	case pinnedMsg:
+		if s.popup == ropPinned && s.room == msg.room {
+			s.loading, s.pinned = false, msg.msgs
 		}
 		return m, nil, true
 
@@ -624,6 +633,9 @@ func (m model) popupKeys(msg tea.Msg) (model, tea.Cmd) {
 
 	case ropPoll:
 		return m, m.pollKeys(key)
+
+	case ropPinned:
+		return m, m.pinnedKeys(key)
 
 	case ropPrompt:
 		if key == "enter" {

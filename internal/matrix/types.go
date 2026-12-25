@@ -25,10 +25,11 @@ type Room struct {
 	Spaces      []string // IDs of the joined spaces that contain it
 	Favourite   bool
 	LowPriority bool
-	Notify      string // NotifyMentions, NotifyMuted or empty for the default
-	Inviter     string // User ID of who invited us
-	Avatar      string // mxc URL of the room, or of the partner in a direct chat
-	Presence    string // Of the partner in a direct chat, empty when unknown
+	Notify      string   // NotifyMentions, NotifyMuted or empty for the default
+	Pinned      []string // Event IDs, only complete for rooms that were opened
+	Inviter     string   // User ID of who invited us
+	Avatar      string   // mxc URL of the room, or of the partner in a direct chat
+	Presence    string   // Of the partner in a direct chat, empty when unknown
 }
 
 type MessageKind int
