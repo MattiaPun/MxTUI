@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/MattiaPun/MxTUI/internal/format"
 	"github.com/MattiaPun/MxTUI/internal/matrix"
 	"github.com/boombuler/barcode/qr"
 	"github.com/charmbracelet/lipgloss"
@@ -339,14 +340,14 @@ func (m model) trustLabel(roomID string) string {
 }
 
 // shieldMark is the per-message encryption marker.
-func shieldMark(s matrix.Shield) string {
+func shieldMark(s matrix.Shield) format.Span {
 	switch s {
 	case matrix.ShieldVerified:
-		return specialStyle.Render(" ✓")
+		return format.Span{Text: " ✓", Style: specialStyle}
 	case matrix.ShieldUnverified:
-		return warningStyle.Render(" ⚠ unverified device")
+		return format.Span{Text: " ⚠ unverified device", Style: warningStyle}
 	case matrix.ShieldUnencrypted:
-		return warningStyle.Render(" ⚠ not encrypted")
+		return format.Span{Text: " ⚠ not encrypted", Style: warningStyle}
 	}
-	return ""
+	return format.Span{}
 }

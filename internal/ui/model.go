@@ -19,7 +19,6 @@ type model struct {
 
 	// Sync state
 	rooms    []matrix.Room
-	timeline []matrix.Message
 	openRoom string
 	syncMode string
 	syncErr  string
@@ -28,7 +27,17 @@ type model struct {
 	focus       int
 	cursorRooms int
 	roomsOffset int
-	scroll      int // Timeline lines scrolled up from the bottom
+
+	// The room, or a thread in it: the active one and the other one
+	pane
+	other         pane
+	inThread      bool // The active pane is the thread
+	threadRoot    string
+	threadLoading bool
+	revealed      map[string]bool // Messages whose spoilers show
+
+	art    *artStore
+	bodies map[bodyKey][]string // Cache of bodyLines
 
 	// Back-pagination
 	paginating bool
@@ -61,10 +70,7 @@ type model struct {
 	completion completion
 	typingSent time.Time // Last typing notification, zero when not typing
 
-	// Timeline cursor and visual selection
-	cursorMsg string // Selected message ID; empty follows the newest message
-	anchor    string // Visual selection start; empty when off
-	readSent  map[string]string
+	readSent map[string]string
 
 	// Popups
 	confirmDelete string // Event ID waiting for confirmation

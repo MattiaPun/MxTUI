@@ -112,30 +112,10 @@ func (m model) handleKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	}
 
 	if keyMatches(key, kb.Global.CycleFocusNext) {
-		m.focus = (m.focus + 1) % focusCount
-		if m.focus == focusComposer {
-			if cmd := m.focusComposer(); cmd != nil {
-				return m, cmd
-			}
-			m.focus = focusRail // No room open: skip the composer
-		}
-		if m.focus == focusRail && !m.railShown() {
-			m.focus = focusRooms
-		}
-		return m, nil
+		return m, m.cycleFocus(1)
 	}
 	if keyMatches(key, kb.Global.CycleFocusPrev) {
-		m.focus = (m.focus - 1 + focusCount) % focusCount
-		if m.focus == focusRail && !m.railShown() {
-			m.focus = focusComposer
-		}
-		if m.focus == focusComposer {
-			if cmd := m.focusComposer(); cmd != nil {
-				return m, cmd
-			}
-			m.focus = focusTimeline
-		}
-		return m, nil
+		return m, m.cycleFocus(-1)
 	}
 
 	// Multi-key bindings such as "gg"
@@ -248,7 +228,9 @@ func (m model) openSelectedRoom() (tea.Model, tea.Cmd) {
 func (m *model) showRoom(room matrix.Room) tea.Cmd {
 	m.rs.openNext = ""
 	stop := m.stopTyping()
+	m.closeThread()
 	if room.ID != m.openRoom {
+		clear(m.revealed)
 		m.replyTo, m.editing, m.cursorMsg, m.anchor = "", "", "", ""
 		m.composer.Reset()
 		m.composer.SetHeight(1)
@@ -257,6 +239,7 @@ func (m *model) showRoom(room matrix.Room) tea.Cmd {
 	m.scroll = 0
 	m.status = ""
 	delete(m.atStart, room.ID) // Retry history that failed before
+	m.art.retry()
 	m.timeline = m.client.Timeline(room.ID)
 	m.client.OpenRoom(room.ID)
 	m.composer.Blur()
@@ -280,6 +263,10 @@ func (m model) timelineKeys(key string) (tea.Model, tea.Cmd) {
 		if m.anchor != "" {
 			m.anchor = ""
 			return m, nil
+		}
+		if m.inThread {
+			m.closeThread()
+			return m, m.maybePaginate()
 		}
 		m.focus = focusRooms
 		return m, nil

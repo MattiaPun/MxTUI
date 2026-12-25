@@ -7,7 +7,6 @@ import (
 	"github.com/MattiaPun/MxTUI/internal/config"
 	"github.com/MattiaPun/MxTUI/internal/matrix"
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/x/ansi"
 )
 
 func testModel(t *testing.T) model {
@@ -322,13 +321,16 @@ func TestShortcodeToEmoji(t *testing.T) {
 	}
 }
 
-func TestStyleMentions(t *testing.T) {
-	got := ansi.Strip(styleMentions("hi Me and @bob:example.org, Bob", []string{"Bob"}, []string{"@me:example.org", "Me"}))
-	if got != "hi Me and @bob:example.org, Bob" {
-		t.Errorf("styling changed the text: %q", got)
+func TestSplitMentions(t *testing.T) {
+	text, styled := "", 0
+	for _, sp := range splitMentions("hi Me and @bob:example.org, Bob", subtleStyle, []string{"Bob"}, []string{"@me:example.org", "Me"}) {
+		text += sp.Text
+		if sp.Style.GetForeground() != subtleStyle.GetForeground() {
+			styled++
+		}
 	}
-	if styleMentions("nothing here", nil, nil) != "nothing here" {
-		t.Error("plain text got styled")
+	if text != "hi Me and @bob:example.org, Bob" || styled != 3 {
+		t.Errorf("text=%q styled=%d, want the same text with 3 mentions", text, styled)
 	}
 }
 

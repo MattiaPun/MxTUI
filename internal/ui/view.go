@@ -57,6 +57,7 @@ type layout struct {
 	rail      bool
 	listW     int
 	mainW     int
+	threadW   int // 0 when there is no thread, or no room for it beside the timeline
 	listH     int
 	timelineH int
 }
@@ -67,6 +68,10 @@ func (m model) layout() layout {
 	used := l.listW + 2
 	if l.rail {
 		used += railWidth + 2
+	}
+	if m.threadRoot != "" && m.width >= threadBreakpoint {
+		l.threadW = m.width/4 - 2
+		used += l.threadW + 2
 	}
 	l.mainW = m.width - used - 2
 	l.listH = m.height - 2
@@ -79,9 +84,23 @@ func (m model) composerHeight() int { return composerInner - 1 + m.composerRows(
 
 // Content area of the timeline: one cell of padding each side, a cursor
 // gutter, header + blank line on top.
-func (m model) timelineWidth() int      { return max(m.layout().mainW-3, 10) }
-func (m model) timelineBodyHeight() int { return max(m.layout().timelineH-2, 1) }
-func (m model) roomListHeight() int     { return max(m.layout().listH-3, 1) }
+func (m model) timelineWidth() int {
+	l := m.layout()
+	if m.inThread && l.threadW > 0 {
+		return max(l.threadW-3, 10)
+	}
+	return max(l.mainW-3, 10)
+}
+
+func (m model) timelineBodyHeight() int {
+	l := m.layout()
+	if m.inThread && l.threadW > 0 {
+		return max(l.listH-2, 1)
+	}
+	return max(l.timelineH-2, 1)
+}
+
+func (m model) roomListHeight() int { return max(m.layout().listH-3, 1) }
 
 // box renders content into a bordered pane of an exact inner size.
 func box(style lipgloss.Style, w, h int, content string) string {
@@ -120,9 +139,22 @@ func (m model) BaseView() string {
 
 	cols = append(cols, box(m.border(focusRooms), l.listW, l.listH, m.roomListContent(l.listW-2)))
 
-	timeline := box(m.border(focusTimeline), l.mainW, l.timelineH, m.timelineContent())
-	composer := titledBox(m.border(focusComposer), l.mainW, m.composerHeight(), m.composerTitle(), m.composerContent(l.mainW-2))
+	room, thread := m, m
+	if l.threadW > 0 {
+		// Both show: the inactive one is not the active pane of its copy
+		behind := &room
+		if !m.inThread {
+			behind = &thread
+		}
+		behind.swapPane()
+		behind.focus = -1
+	}
+	timeline := box(room.border(focusTimeline), l.mainW, l.timelineH, room.timelineContent())
+	composer := titledBox(m.border(focusComposer), l.mainW, m.composerHeight(), m.composerTitle(), m.composerContent())
 	cols = append(cols, lipgloss.JoinVertical(lipgloss.Left, timeline, composer))
+	if l.threadW > 0 {
+		cols = append(cols, box(thread.border(focusTimeline), l.threadW, l.listH, thread.timelineContent()))
+	}
 
 	return lipgloss.JoinHorizontal(lipgloss.Top, cols...)
 }
@@ -220,14 +252,43 @@ func (m model) roomLine(r matrix.Room, i, width int) string {
 	return cursor + nameStyle.Render(name) + gap + right
 }
 
-func (m model) composerContent(width int) string {
+// composerAvatar reports whether the own avatar shows left of the input.
+func (m model) composerAvatar() bool {
+	return avatarsOn() && m.client != nil && m.openRoom != "" && m.layout().mainW >= 50
+}
+
+func (m model) composerWidth() int {
+	width := m.layout().mainW - 2
+	if m.composerAvatar() {
+		width -= avatarW + 1
+	}
+	return width
+}
+
+func (m model) composerContent() string {
 	room := m.openRoomData()
 	if room == nil {
 		return "\n" + subtleStyle.Render("> select a room")
 	}
 	m.composer.Placeholder = "message " + room.Name
-	m.composer.SetWidth(width)
-	return subtleStyle.Italic(true).Render(typingText(room.Typing)) + "\n" + m.composer.View()
+	if m.inThread {
+		m.composer.Placeholder = "reply in thread"
+	}
+	m.composer.SetWidth(m.composerWidth())
+	content := subtleStyle.Italic(true).Render(typingText(room.Typing)) + "\n" + m.composer.View()
+	if !m.composerAvatar() {
+		return content
+	}
+	avatar := m.avatarLines(m.client.MyAvatar(m.openRoom), m.client.UserID())
+	lines := strings.Split(content, "\n")
+	for i, line := range lines {
+		if i < len(avatar) {
+			lines[i] = avatar[i] + " " + line
+		} else {
+			lines[i] = indent + line
+		}
+	}
+	return strings.Join(lines, "\n")
 }
 
 func typingText(names []string) string {
@@ -244,16 +305,20 @@ func typingText(names []string) string {
 
 // composerTitle is the border label: what the next message does.
 func (m model) composerTitle() string {
+	where := ""
+	if m.inThread {
+		where = " IN THREAD"
+	}
 	switch {
 	case m.editing != "":
 		return "EDITING"
 	case m.replyTo != "":
 		if i := indexOf(m.timeline, m.replyTo); i >= 0 {
-			return "REPLYING TO " + strings.ToUpper(m.timeline[i].SenderName)
+			return "REPLYING TO " + strings.ToUpper(m.timeline[i].SenderName) + where
 		}
-		return "REPLYING"
+		return "REPLYING" + where
 	}
-	return ""
+	return strings.TrimSpace(where)
 }
 
 // titledBox is box with a label in the top border, like SubTUI's QUEUE label.

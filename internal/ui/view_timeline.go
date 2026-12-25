@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/MattiaPun/MxTUI/internal/config"
+	"github.com/MattiaPun/MxTUI/internal/format"
 	"github.com/MattiaPun/MxTUI/internal/matrix"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
@@ -21,6 +22,9 @@ func (m model) timelineContent() string {
 	height := m.timelineBodyHeight()
 
 	header := m.timelineHeader(width)
+	if m.inThread {
+		header = m.threadHeader(width)
+	}
 	room := m.openRoomData()
 	if room == nil {
 		hint := subtleStyle.Render("Select a room with enter.")
@@ -34,11 +38,10 @@ func (m model) timelineContent() string {
 	}
 
 	lines, owner := m.timelineRows()
-	end := len(lines) - m.scroll
-	start := max(end-height, 0)
+	start, end := m.visibleRange(len(lines))
 	visible := make([]string, 0, height+1)
 	lo, hi := m.selectedRange()
-	for i := start; i < max(end, start); i++ {
+	for i := start; i < end; i++ {
 		gutter := " "
 		if m.focus == focusTimeline && owner[i] >= lo && owner[i] <= hi {
 			gutter = cursorFocusedStyle.Render("▌")
@@ -46,8 +49,12 @@ func (m model) timelineContent() string {
 		visible = append(visible, gutter+lines[i])
 	}
 
-	if m.paginating && start == 0 {
-		visible = append([]string{" " + subtleStyle.Render("Loading history...")}, visible...)
+	if start == 0 && (m.inThread && m.threadLoading || !m.inThread && m.paginating) {
+		what := "Loading history..."
+		if m.inThread {
+			what = "Loading thread..."
+		}
+		visible = append([]string{" " + subtleStyle.Render(what)}, visible...)
 	}
 
 	// Chat sticks to the bottom: pad short timelines on top
@@ -59,6 +66,15 @@ func (m model) timelineContent() string {
 	}
 
 	return header + "\n\n" + strings.Join(visible, "\n")
+}
+
+// threadHeader also shows the status when the thread hides the room header.
+func (m model) threadHeader(width int) string {
+	right := subtleStyle.Render(join(config.AppConfig.Keybinds.Global.Back) + " close")
+	if m.status != "" && m.layout().threadW == 0 {
+		right = warningStyle.Render(ansi.Truncate(matrix.OneLine(m.status), width*2/3, "…"))
+	}
+	return headerLine(lipgloss.NewStyle().Bold(true).Render("THREAD"), right, width)
 }
 
 func (m model) timelineHeader(width int) string {
@@ -86,12 +102,14 @@ func (m model) timelineHeader(width int) string {
 	default:
 		right = append(right, subtleStyle.Render(m.syncMode))
 	}
-	rightText := strings.Join(right, "  ")
+	return headerLine(left, strings.Join(right, "  "), width)
+}
 
-	leftWidth := max(width-lipgloss.Width(rightText)-1, 1)
+func headerLine(left, right string, width int) string {
+	leftWidth := max(width-lipgloss.Width(right)-1, 1)
 	left = lipgloss.NewStyle().MaxWidth(leftWidth).Render(left)
-	gap := strings.Repeat(" ", max(width-lipgloss.Width(left)-lipgloss.Width(rightText), 1))
-	return left + gap + rightText
+	gap := strings.Repeat(" ", max(width-lipgloss.Width(left)-lipgloss.Width(right), 1))
+	return left + gap + right
 }
 
 func firstLine(s string) string {
@@ -99,24 +117,19 @@ func firstLine(s string) string {
 	return line
 }
 
-// timelineRows renders the open room's timeline at the current width.
-func (m model) timelineRows() ([]string, []int) {
+// timelineRows renders the messages of the active pane, grouped by sender,
+// like Draft C: a 2-line avatar, the sender and time, then the body indented
+// under it, with the quoted reply above and reactions and read receipts
+// below. owner maps each line to its message index, -1 for spacing.
+// ponytail: joins the whole buffer per frame, only the bodies are cached.
+func (m model) timelineRows() (lines []string, owner []int) {
 	var me []string
 	if m.client != nil {
 		me = []string{m.client.UserID(), m.client.MyName(m.openRoom)}
 	}
-	return timelineLines(m.timeline, m.timelineWidth(), me)
-}
-
-// timelineLines renders messages grouped by sender, like Draft C: a 2-line
-// avatar block, the sender and time, then the body indented under it, with
-// the quoted reply above and reactions and read receipts below. owner maps
-// each line to its message index, -1 for spacing. me holds the own user ID
-// and name, highlighted where they appear.
-// ponytail: re-renders the whole buffer per frame; cache per message if it gets slow.
-func timelineLines(msgs []matrix.Message, width int, me []string) (lines []string, owner []int) {
-	var prev *matrix.Message
+	width := m.timelineWidth()
 	bodyWidth := max(width-len(indent), 1)
+	msgs := m.timeline
 	byID := make(map[string]*matrix.Message, len(msgs))
 	for i := range msgs {
 		byID[msgs[i].ID] = &msgs[i]
@@ -128,8 +141,19 @@ func timelineLines(msgs []matrix.Message, width int, me []string) (lines []strin
 		}
 	}
 
+	var prev *matrix.Message
+	day := ""
 	for i := range msgs {
 		msg := &msgs[i]
+
+		if d := dayText(msg.Time); d != day {
+			day = d
+			if len(lines) > 0 {
+				add(-1, "")
+			}
+			add(-1, dayLine(d, width))
+			prev = nil
+		}
 
 		if msg.Kind == matrix.KindState {
 			for _, l := range wrap(msg.Body, bodyWidth) {
@@ -139,12 +163,23 @@ func timelineLines(msgs []matrix.Message, width int, me []string) (lines []strin
 			continue
 		}
 
-		body := wrap(styledBody(msg, me), bodyWidth)
-		if msg.ReplyTo != "" {
-			body = append([]string{replyLine(byID[msg.ReplyTo], bodyWidth)}, body...)
+		if msg.ThreadNote {
+			text := "↳ " + matrix.OneLine(msg.SenderName) + " in a thread: " + matrix.OneLine(firstLine(preview(msg)))
+			add(i, indent+subtleStyle.Render(ansi.Truncate(text, bodyWidth, "…")))
+			prev = nil
+			continue
 		}
+
+		var body []string
+		if msg.ReplyTo != "" {
+			body = append(body, replyLine(byID[msg.ReplyTo], bodyWidth))
+		}
+		body = append(body, m.bodyLines(msg, bodyWidth, me)...)
 		if len(msg.Reactions) > 0 {
 			body = append(body, wrap(reactionsLine(msg, me), bodyWidth)...)
+		}
+		if msg.ThreadCount > 0 {
+			body = append(body, threadLine(msg, bodyWidth))
 		}
 		if len(msg.SeenBy) > 0 {
 			body = append(body, wrap(subtleStyle.Render("seen by "+strings.Join(msg.SeenBy, ", ")), bodyWidth)...)
@@ -163,13 +198,12 @@ func timelineLines(msgs []matrix.Message, width int, me []string) (lines []strin
 		if len(lines) > 0 {
 			add(-1, "")
 		}
-		nick := nickStyle(msg.Sender)
-		avatar := nick.Render("▓▓") + " "
-		stamp := subtleStyle.Render(msg.Time.Format(config.AppConfig.App.TimestampFormat))
-		add(i, avatar+nick.Bold(true).Render(msg.SenderName)+" "+stamp)
+		avatar := m.avatarLines(msg.Avatar, msg.Sender)
+		stamp := subtleStyle.Render(msg.Time.Local().Format(config.AppConfig.App.TimestampFormat))
+		add(i, avatar[0]+" "+nickStyle(msg.Sender).Bold(true).Render(msg.SenderName)+" "+stamp)
 		for j, l := range body {
 			if j == 0 {
-				add(i, avatar+l)
+				add(i, avatar[1]+" "+l)
 			} else {
 				add(i, indent+l)
 			}
@@ -178,13 +212,42 @@ func timelineLines(msgs []matrix.Message, width int, me []string) (lines []strin
 	return lines, owner
 }
 
+func dayText(t time.Time) string {
+	if t.IsZero() || config.AppConfig.App.DateFormat == "" {
+		return ""
+	}
+	return t.Local().Format(config.AppConfig.App.DateFormat)
+}
+
+func dayLine(text string, width int) string {
+	if text == "" {
+		return ""
+	}
+	text = ansi.Truncate(" "+matrix.OneLine(text)+" ", width, "…")
+	side := max(width-lipgloss.Width(text), 0)
+	return subtleStyle.Render(strings.Repeat("─", side/2) + text + strings.Repeat("─", side-side/2))
+}
+
 // replyLine quotes the first line of the message replied to.
 func replyLine(orig *matrix.Message, width int) string {
 	text := "↳ reply to an older message"
 	if orig != nil {
-		text = "↳ " + orig.SenderName + ": " + firstLine(orig.Body)
+		text = "↳ " + orig.SenderName + ": " + firstLine(preview(orig))
 	}
 	return subtleStyle.Render(ansi.Truncate(text, width, "…"))
+}
+
+// threadLine sums up the thread below a message.
+func threadLine(msg *matrix.Message, width int) string {
+	noun := "replies"
+	if msg.ThreadCount == 1 {
+		noun = "reply"
+	}
+	text := fmt.Sprintf("↳ %d %s in thread", msg.ThreadCount, noun)
+	if last := msg.ThreadLast; last != nil {
+		text += " · " + last.SenderName + ": " + firstLine(preview(last))
+	}
+	return specialStyle.Render(ansi.Truncate(text, width, "…"))
 }
 
 // reactionsLine aggregates reactions like Draft C: [+1 2] [🎉 1]. Our own
@@ -203,36 +266,11 @@ func reactionsLine(msg *matrix.Message, me []string) string {
 	return strings.Join(parts, " ")
 }
 
-func styledBody(msg *matrix.Message, me []string) string {
-	body := msg.Body
-	switch msg.Kind {
-	case matrix.KindText:
-		body = styleMentions(body, msg.Pills, me)
-	case matrix.KindNotice:
-		body = subtleStyle.Render(body)
-	case matrix.KindEmote:
-		body = lipgloss.NewStyle().Italic(true).Render("* "+msg.SenderName+" ") + styleMentions(body, msg.Pills, me)
-	case matrix.KindMedia:
-		body = specialStyle.Render(body)
-	case matrix.KindEncrypted:
-		body = warningStyle.Render(body)
-	case matrix.KindRedacted:
-		body = filteredStyle.Italic(true).Render(body)
-	}
-	if msg.Pending {
-		body = filteredStyle.Render(msg.Body) + subtleStyle.Render(" (sending)")
-	}
-	if msg.Edited {
-		body += subtleStyle.Render(" (edited)")
-	}
-	return body + shieldMark(msg.Shield)
-}
-
 var userIDRe = regexp.MustCompile(`@[a-zA-Z0-9._=\-/+]+:[a-zA-Z0-9.\-]+[a-zA-Z0-9]`)
 
-// styleMentions colors pills and user IDs with special, and the own name
-// with highlight.
-func styleMentions(body string, pills, me []string) string {
+// splitMentions colors pills and user IDs with special, and the own name
+// with highlight. The rest keeps the base style.
+func splitMentions(body string, base lipgloss.Style, pills, me []string) []format.Span {
 	type span struct {
 		start, end int
 		me         bool
@@ -261,7 +299,7 @@ func styleMentions(body string, pills, me []string) string {
 		find(name, true)
 	}
 	if len(spans) == 0 {
-		return body
+		return []format.Span{{Text: body, Style: base}}
 	}
 	// Leftmost first; at one spot the longest, then the own name
 	sort.Slice(spans, func(i, j int) bool {
@@ -275,22 +313,21 @@ func styleMentions(body string, pills, me []string) string {
 		return a.me && !b.me
 	})
 
-	var out strings.Builder
+	var out []format.Span
 	pos := 0
 	for _, sp := range spans {
 		if sp.start < pos {
 			continue // Overlaps a span already styled
 		}
-		out.WriteString(body[pos:sp.start])
-		style := specialStyle
+		out = append(out, format.Span{Text: body[pos:sp.start], Style: base})
+		style := base.Foreground(Theme.Special)
 		if sp.me {
-			style = highlightStyle.Bold(true)
+			style = base.Foreground(Theme.Highlight).Bold(true)
 		}
-		out.WriteString(style.Render(body[sp.start:sp.end]))
+		out = append(out, format.Span{Text: body[sp.start:sp.end], Style: style})
 		pos = sp.end
 	}
-	out.WriteString(body[pos:])
-	return out.String()
+	return append(out, format.Span{Text: body[pos:], Style: base})
 }
 
 // wrap breaks text to width, keeping ANSI styles. Always returns at least one line.

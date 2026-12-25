@@ -34,6 +34,7 @@ var (
 	cursorStyle        lipgloss.Style
 	cursorFocusedStyle lipgloss.Style
 	errorStyle         lipgloss.Style
+	codeStyle          lipgloss.Style
 )
 
 func checkColors(colors []string) lipgloss.AdaptiveColor {
@@ -102,6 +103,8 @@ func InitStyles() {
 	cursorFocusedStyle = lipgloss.NewStyle().
 		Foreground(Theme.Highlight).
 		Bold(true)
+
+	codeStyle = lipgloss.NewStyle().Background(lipgloss.AdaptiveColor{Light: "#E8E8E8", Dark: "#2B2B2B"})
 
 	errorStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("196")).Bold(true)
 }

@@ -15,7 +15,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 )
 
-var commands = []string{"/dm", "/html", "/invite", "/join", "/leave", "/me", "/nick", "/plain", "/react", "/shrug", "/topic"}
+var commands = []string{"/dm", "/html", "/invite", "/join", "/leave", "/me", "/nick", "/plain", "/react", "/shrug", "/topic", "/upload"}
 
 const shrug = `¯\_(ツ)_/¯`
 
@@ -152,9 +152,9 @@ func (m model) submit() (tea.Model, tea.Cmd) {
 		draft.Text = text[1:] // Escaped slash
 	}
 
-	draft.ReplyTo = m.replyTo
+	draft.ReplyTo, draft.Thread = m.replyTo, m.activeThread()
 	if m.editing != "" {
-		draft.EditOf, draft.ReplyTo, draft.Emote = m.editing, "", m.editEmote
+		draft.EditOf, draft.ReplyTo, draft.Thread, draft.Emote = m.editing, "", "", m.editEmote
 	}
 	m.replyTo, m.editing = "", ""
 	m.composer.Reset()
@@ -177,10 +177,11 @@ func parseCommand(text string) (name, args string, ok bool) {
 }
 
 // runCommand returns a draft to send, or a command to run, or an error text.
-func (m model) runCommand(name, args string) (*matrix.Draft, tea.Cmd, string) {
+func (m *model) runCommand(name, args string) (*matrix.Draft, tea.Cmd, string) {
 	needArgs := map[string]string{
 		"join": "<#alias or !id>", "invite": "<@user:server>", "nick": "<name>", "dm": "<@user:server>",
 		"react": "<emoji>", "me": "<action>", "plain": "<text>", "html": "<html>",
+		"upload": "<path>",
 	}
 	if usage, ok := needArgs[name]; ok && args == "" {
 		return nil, nil, fmt.Sprintf("usage: /%s %s", name, usage)
@@ -208,6 +209,12 @@ func (m model) runCommand(name, args string) (*matrix.Draft, tea.Cmd, string) {
 		return nil, topicCmd(m.client, room, args), ""
 	case "dm":
 		return nil, dmCmd(m.client, args), ""
+	case "upload":
+		cmd, err := m.upload(args)
+		if err != nil {
+			return nil, nil, err.Error()
+		}
+		return nil, cmd, ""
 	case "react":
 		target := m.selectedMessage()
 		if target == nil || !canRelate(target) {

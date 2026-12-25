@@ -1,9 +1,11 @@
 package ui
 
 import (
+	"cmp"
 	"strings"
 
 	"github.com/MattiaPun/MxTUI/internal/config"
+	"github.com/MattiaPun/MxTUI/internal/format"
 	"github.com/MattiaPun/MxTUI/internal/matrix"
 	tea "github.com/charmbracelet/bubbletea"
 )
@@ -109,6 +111,12 @@ func canRelate(msg *matrix.Message) bool {
 	return !msg.Pending && msg.Kind != matrix.KindState && msg.Kind != matrix.KindRedacted
 }
 
+// hasThread reports whether enter on a message opens a thread.
+func hasThread(msg *matrix.Message) bool { return msg.ThreadNote || msg.ThreadCount > 0 }
+
+// threadOf is the root of the thread a message is in, or can start.
+func threadOf(msg *matrix.Message) string { return cmp.Or(msg.ThreadRoot, msg.ID) }
+
 // messageKeys handles the actions on the selected message. ok is false for
 // keys that are not message actions.
 func (m model) messageKeys(key string) (tea.Model, tea.Cmd, bool) {
@@ -116,6 +124,8 @@ func (m model) messageKeys(key string) (tea.Model, tea.Cmd, bool) {
 	msg := m.selectedMessage()
 
 	switch {
+	case keyMatches(key, kb.Messages.UploadFile) && m.openRoom != "":
+		return m, m.rs.ask(promptUpload, m.openRoom, ""), true
 	case keyMatches(key, kb.Messages.Compose):
 		return m, m.focusComposer(), true
 	case keyMatches(key, kb.Messages.ToggleSelection):
@@ -146,6 +156,35 @@ func (m model) messageKeys(key string) (tea.Model, tea.Cmd, bool) {
 		return m, copyCmd(matrix.EventLink(m.openRoom, msg.ID), "link"), true
 	}
 
+	selectKey := keyMatches(key, kb.Navigation.Select)
+	if msg != nil && msg.Media != nil && msg.Kind == matrix.KindMedia {
+		open := keyMatches(key, kb.Messages.OpenMedia) || selectKey && !hasThread(msg)
+		if open || keyMatches(key, kb.Messages.SaveMedia) {
+			if msg.Media.URL == "" {
+				m.status = "the file is still uploading"
+				return m, nil, true
+			}
+			m.status = "downloading " + msg.Media.Name + "..."
+			if open {
+				return m, openMediaCmd(m.client, msg.Media), true
+			}
+			return m, saveMediaCmd(m.client, msg.Media), true
+		}
+	} else if keyMatches(key, kb.Messages.OpenMedia) || keyMatches(key, kb.Messages.SaveMedia) {
+		m.status = "no file in this message"
+		return m, nil, true
+	}
+	if msg != nil && selectKey && format.HasSpoiler(msg.HTML) {
+		m.revealed[msg.ID] = !m.revealed[msg.ID]
+		return m, nil, true
+	}
+	if msg != nil && (keyMatches(key, kb.Messages.OpenThread) || selectKey && hasThread(msg)) {
+		if m.inThread || !canRelate(msg) && !hasThread(msg) {
+			return m, nil, true
+		}
+		return m, m.openThread(threadOf(msg)), true
+	}
+
 	if msg == nil || !canRelate(msg) {
 		return m, nil, keyMatches(key, kb.Messages.Reply) || keyMatches(key, kb.Messages.Edit) ||
 			keyMatches(key, kb.Messages.Delete) || keyMatches(key, kb.Messages.React)
@@ -154,6 +193,12 @@ func (m model) messageKeys(key string) (tea.Model, tea.Cmd, bool) {
 
 	switch {
 	case keyMatches(key, kb.Messages.Reply):
+		if msg.ThreadNote { // The answer belongs in the thread too
+			id := msg.ID
+			load := m.openThread(threadOf(msg))
+			m.replyTo, m.editing = id, ""
+			return m, tea.Batch(load, m.focusComposer()), true
+		}
 		m.replyTo, m.editing = msg.ID, ""
 		return m, m.focusComposer(), true
 	case keyMatches(key, kb.Messages.Edit):

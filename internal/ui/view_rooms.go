@@ -101,10 +101,13 @@ func (m model) roomPopup() string {
 	case ropPrompt:
 		head := map[int]string{
 			promptDM: "New direct chat", promptInvite: "Invite to " + name,
-			promptKick: "Remove " + s.user, promptBan: "Ban " + s.user,
+			promptKick: "Remove " + s.user, promptBan: "Ban " + s.user, promptUpload: "Send a file to " + name,
 		}[s.prompt]
 		lines = []string{title.Render(matrix.OneLine(head)), "", s.input.View()}
 		keys = "[enter] Confirm   [esc] Cancel"
+		if s.prompt == promptUpload {
+			keys = "[tab] Complete   [enter] Send   [esc] Cancel"
+		}
 	}
 
 	if s.err != "" {
@@ -212,9 +215,18 @@ func (m model) infoContent(width, height int) string {
 		return subtleStyle.Render(lipgloss.NewStyle().Width(15).Render(name)) + value
 	}
 
+	var avatar []string
+	if avatarsOn() && width >= 70 {
+		avatar = m.art.art[artKey{room.Avatar, infoAvatarW, infoAvatarH}].lines
+	}
+	side := 0
+	if len(avatar) > 0 {
+		side = infoAvatarW + 2
+	}
+
 	lines := []string{lipgloss.NewStyle().Bold(true).Render(matrix.OneLine(room.Name)), ""}
 	if room.Topic != "" {
-		topic := strings.Split(lipgloss.NewStyle().Width(max(width-15, 10)).Render(matrix.OneLine(room.Topic)), "\n")
+		topic := strings.Split(lipgloss.NewStyle().Width(max(width-15-side, 10)).Render(matrix.OneLine(room.Topic)), "\n")
 		for i, line := range topic[:min(len(topic), 3)] {
 			lines = append(lines, field([]string{"Topic", "", ""}[i], line))
 		}
@@ -241,6 +253,18 @@ func (m model) infoContent(width, height int) string {
 		lines = append(lines, field("Tag", "favourite"))
 	case room.LowPriority:
 		lines = append(lines, field("Tag", "low priority"))
+	}
+	if side > 0 {
+		for len(lines) < infoAvatarH {
+			lines = append(lines, "")
+		}
+		for i := range lines {
+			left := strings.Repeat(" ", infoAvatarW)
+			if i < len(avatar) {
+				left = avatar[i]
+			}
+			lines[i] = left + "  " + lines[i]
+		}
 	}
 	lines = append(lines, "")
 
@@ -300,14 +324,9 @@ func memberLine(mem matrix.Member, presence string, selected bool, width int) st
 	if selected {
 		cursor = cursorFocusedStyle.Render("> ")
 	}
-	dot := "  "
-	switch presence {
-	case "online":
-		dot = specialStyle.Render("● ")
-	case "unavailable":
-		dot = warningStyle.Render("● ")
-	case "offline":
-		dot = subtleStyle.Render("○ ")
+	dot := presenceDot(presence)
+	if dot == "" {
+		dot = "  "
 	}
 	var right []string
 	if mem.Verified {
@@ -329,6 +348,19 @@ func memberLine(mem matrix.Member, presence string, selected bool, width int) st
 	name = ansi.Truncate(name, max(width-5-lipgloss.Width(rightText), 1), "…")
 	gap := strings.Repeat(" ", max(width-4-lipgloss.Width(name)-lipgloss.Width(rightText), 1))
 	return cursor + dot + name + gap + rightText
+}
+
+// presenceDot is empty when the presence is unknown.
+func presenceDot(presence string) string {
+	switch presence {
+	case "online":
+		return specialStyle.Render("● ")
+	case "unavailable":
+		return warningStyle.Render("● ")
+	case "offline":
+		return subtleStyle.Render("○ ")
+	}
+	return ""
 }
 
 // roleName names a power level the way other clients do.

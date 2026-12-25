@@ -1,0 +1,315 @@
+package ui
+
+import (
+	"image"
+	"image/color"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/MattiaPun/MxTUI/internal/config"
+	"github.com/MattiaPun/MxTUI/internal/matrix"
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
+	"github.com/muesli/termenv"
+)
+
+func trueColor(t *testing.T) {
+	t.Helper()
+	old := lipgloss.ColorProfile()
+	lipgloss.SetColorProfile(termenv.TrueColor)
+	t.Cleanup(func() { lipgloss.SetColorProfile(old) })
+}
+
+func TestDrawImage(t *testing.T) {
+	trueColor(t)
+	img := image.NewNRGBA(image.Rect(0, 0, 100, 50))
+	for x := range 100 {
+		for y := range 25 {
+			img.Set(x, y, color.NRGBA{255, 0, 0, 255}) // The lower half stays transparent
+		}
+	}
+	for _, size := range [][2]int{{40, 12}, {10, 3}, {1, 1}} {
+		lines := drawImage(img, size[0], size[1], false)
+		if len(lines) == 0 || len(lines) > size[1] || lipgloss.Width(lines[0]) > size[0] {
+			t.Errorf("%v: %d lines of %d cells", size, len(lines), lipgloss.Width(lines[0]))
+		}
+	}
+	lines := drawImage(img, 40, 12, false)
+	if !strings.Contains(lines[0], "38;2;255;0;0") || strings.TrimSpace(ansi.Strip(lines[len(lines)-1])) != "" {
+		t.Errorf("top %q, bottom %q: want red and empty", lines[0], lines[len(lines)-1])
+	}
+	if lines := drawImage(img, 2, 2, true); len(lines) != 2 || lipgloss.Width(lines[0]) != 2 {
+		t.Errorf("an avatar has a fixed size, got %q", lines)
+	}
+	if drawImage(image.NewNRGBA(image.Rectangle{}), 4, 4, false) != nil {
+		t.Error("an empty picture drew something")
+	}
+}
+
+func TestKittyImage(t *testing.T) {
+	transmit, lines, err := kittyImage(image.NewNRGBA(image.Rect(0, 0, 800, 500)), 40, 12, false)
+	if err != nil || !strings.HasPrefix(string(transmit), "\x1b_G") || !strings.Contains(string(transmit), "U=1") {
+		t.Fatalf("err=%v transmit=%.40q", err, transmit)
+	}
+	if len(lines) != 12 || lipgloss.Width(lines[0]) != 38 || ansi.Truncate(lines[0], 38, "") != lines[0] {
+		t.Errorf("%d lines of %d cells", len(lines), lipgloss.Width(lines[0]))
+	}
+}
+
+func TestFit(t *testing.T) {
+	for _, c := range [][6]int{
+		{800, 500, 40, 12, 38, 12}, {16, 16, 40, 12, 16, 8}, {0, 0, 40, 12, 40, 12},
+		{10000, 1, 40, 12, 40, 1}, {1, 10000, 40, 12, 1, 12},
+	} {
+		if w, h := fit(c[0], c[1], c[2], c[3]); w != c[4] || h != c[5] {
+			t.Errorf("fit(%v) = %d, %d", c, w, h)
+		}
+	}
+}
+
+// A picture of unknown size arrives above the screen: the text stays put.
+func TestArtKeepsScrollPosition(t *testing.T) {
+	trueColor(t)
+	media := matrix.Message{ID: "$pic", Sender: "@bob:example.org", Kind: matrix.KindMedia, Media: &matrix.Media{Type: "image", Name: "a.png", URL: "mxc://x/y"}}
+	msgs := []matrix.Message{media}
+	for i := range 60 {
+		msgs = append(msgs, matrix.Message{ID: "$" + string(rune('A'+i)), Sender: "@bob:example.org", SenderName: "Bob", Body: "line " + string(rune('A'+i))})
+	}
+	m := roomWithTimeline(t, msgs...)
+	m, _ = update(t, m, "g", "g")
+	m.scroll -= 5
+	before := strings.Split(m.timelineContent(), "\n")
+	w, h := artSize(media.Media, m.timelineWidth()-len(indent))
+	key := artKey{"mxc://x/y", w, h}
+	if !m.art.art[key].loading {
+		t.Fatal("the visible picture does not load")
+	}
+	m, _ = sendMsg(t, m, artMsg{store: m.art, key: key, lines: strings.Split(strings.Repeat("ART\n", h-3), "\n")})
+	after := strings.Split(m.timelineContent(), "\n")
+	if got, want := after[len(after)-1], before[len(before)-1]; got != want {
+		t.Errorf("bottom line moved from %q to %q", want, got)
+	}
+	// A picture for a session that ended changes nothing
+	version := m.art.version
+	m, _ = sendMsg(t, m, artMsg{store: newArtStore(), key: key})
+	if m.art.version != version {
+		t.Error("a result of another store was taken")
+	}
+}
+
+func TestMediaLabel(t *testing.T) {
+	got := mediaLabel(&matrix.Media{Type: "video", Name: "a.mp4", Size: 1_500_000, Width: 640, Height: 480, Duration: 3725 * time.Second})
+	if got != "[video] a.mp4 · 1.5 MB · 640x480 · 1:02:05" {
+		t.Error(got)
+	}
+	for n, want := range map[int64]string{999: "999 B", 1000: "1.0 kB", 999_999: "1.0 MB", 45_000: "45 kB", 5e12: "5000 GB"} {
+		if got := sizeText(n); got != want {
+			t.Errorf("sizeText(%d) = %q, want %q", n, got, want)
+		}
+	}
+}
+
+func TestPaths(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	for _, name := range []string{"report one.pdf", "report two.pdf", ".hidden", "äb", "äc"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("x"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Mkdir(filepath.Join(dir, "sub"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	for in, want := range map[string]string{
+		"~/r": "~/report ", "~/s": "~/sub/", "~/nope": "~/nope", "~/ä": "~/ä", "": "", dir + "/report o": dir + "/report one.pdf",
+	} {
+		if got := completePath(in); got != want {
+			t.Errorf("completePath(%q) = %q, want %q", in, got, want)
+		}
+	}
+	file := filepath.Join(dir, "report one.pdf")
+	for _, in := range []string{file, " " + file + " ", "'" + file + "'", `"~/report one.pdf"`, strings.ReplaceAll(file, " ", `\ `), "file://" + strings.ReplaceAll(file, " ", "%20")} {
+		if got := cleanPath(in); got != file {
+			t.Errorf("cleanPath(%q) = %q", in, got)
+		}
+	}
+}
+
+func TestUploadPrompt(t *testing.T) {
+	m := roomWithTimeline(t, bobMsg)
+	m, _ = update(t, m, "u", "/no/such/file", "enter")
+	if m.rs.popup != ropPrompt || !strings.Contains(m.rs.err, "no such file") {
+		t.Fatalf("popup=%d err=%q, want the prompt to stay with an error", m.rs.popup, m.rs.err)
+	}
+	file := filepath.Join(t.TempDir(), "a.txt")
+	if err := os.WriteFile(file, []byte("x"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	m.rs.input.SetValue(file)
+	m, cmd := update(t, m, "enter")
+	if m.rs.popup != ropNone || cmd == nil || !strings.Contains(m.status, "a.txt") {
+		t.Errorf("popup=%d status=%q, want an upload", m.rs.popup, m.status)
+	}
+	// A typo in /upload keeps the text
+	m, _ = update(t, m, "i", "/upload /nope", "enter")
+	if m.composer.Value() != "/upload /nope" {
+		t.Errorf("composer=%q", m.composer.Value())
+	}
+}
+
+// --- THREADS ---
+
+func threadModel(t *testing.T, width int) model {
+	t.Helper()
+	root := matrix.Message{ID: "$root", Sender: "@bob:example.org", SenderName: "Bob", Body: "topic", ThreadCount: 2, ThreadLast: &matrix.Message{SenderName: "Al", Body: "last"}}
+	note := matrix.Message{ID: "$reply", Sender: "@al:example.org", SenderName: "Al", Body: "last", ThreadRoot: "$root", ThreadNote: true}
+	m := roomWithTimeline(t, root, myMsg, note)
+	next, _ := m.Update(tea.WindowSizeMsg{Width: width, Height: 40})
+	return next.(model)
+}
+
+func TestThreadPanes(t *testing.T) {
+	m := threadModel(t, 160)
+	if !strings.Contains(ansi.Strip(m.View()), "↳ 2 replies in thread · Al: last") {
+		t.Error("no summary under the root")
+	}
+	m, cmd := update(t, m, "enter") // On the note
+	if m.threadRoot != "$root" || !m.inThread || cmd == nil {
+		t.Fatalf("root=%q inThread=%v", m.threadRoot, m.inThread)
+	}
+	m.timeline = []matrix.Message{{ID: "$root", Body: "topic"}, {ID: "$reply", Body: "last", ThreadRoot: "$root"}}
+	if view := ansi.Strip(m.View()); !strings.Contains(view, "THREAD") || !strings.Contains(view, "hello") {
+		t.Error("wide terminals show the room and the thread")
+	}
+
+	// Tab goes composer, then the room; writing there leaves the thread
+	m, _ = update(t, m, "i")
+	if m.activeThread() != "$root" || m.composerTitle() != "IN THREAD" {
+		t.Errorf("thread=%q title=%q", m.activeThread(), m.composerTitle())
+	}
+	m, _ = update(t, m, "esc", "tab", "tab")
+	if m.focus != focusTimeline || m.inThread || m.activeThread() != "" {
+		t.Errorf("focus=%d inThread=%v, want the room", m.focus, m.inThread)
+	}
+	if len(m.timeline) != 3 || len(m.other.timeline) != 2 {
+		t.Errorf("panes mixed up: %d and %d messages", len(m.timeline), len(m.other.timeline))
+	}
+
+	// Too narrow for both: the thread takes over
+	next, _ := m.Update(tea.WindowSizeMsg{Width: 100, Height: 40})
+	m = next.(model)
+	if !m.inThread || strings.Contains(ansi.Strip(m.View()), "hello") {
+		t.Error("a narrow terminal still shows the room")
+	}
+	m, _ = update(t, m, "esc")
+	if m.threadRoot != "" || m.inThread || len(m.timeline) != 3 || m.focus != focusTimeline {
+		t.Error("esc does not go back to the room")
+	}
+}
+
+func TestDeletedRootOpensThread(t *testing.T) {
+	m := roomWithTimeline(t, matrix.Message{ID: "$root", Kind: matrix.KindRedacted, ThreadCount: 1})
+	if m, _ = update(t, m, "t"); m.threadRoot != "$root" {
+		t.Error("the replies to a deleted message are out of reach")
+	}
+}
+
+func TestResizeKeepsTextOnScreen(t *testing.T) {
+	m := roomWithTimeline(t, bobMsg, myMsg)
+	m.scroll = 500
+	next, _ := m.Update(tea.WindowSizeMsg{Width: 200, Height: 60})
+	if !strings.Contains(ansi.Strip(next.View()), "hello") {
+		t.Error("scrolled past the text")
+	}
+}
+
+func TestThreadReloadsAfterGap(t *testing.T) {
+	m, _ := update(t, threadModel(t, 160), "enter")
+	reloads := func(gaps map[string]bool) bool {
+		_, cmd := m.Update(matrix.UpdateMsg{Rooms: m.rooms, Gaps: gaps})
+		return slices.ContainsFunc(results(cmd), func(msg tea.Msg) bool { _, ok := msg.(threadMsg); return ok })
+	}
+	if !reloads(map[string]bool{"!a": true}) {
+		t.Error("the open thread keeps its hole")
+	}
+	if reloads(map[string]bool{"!b": true}) {
+		t.Error("a gap in another room loads the thread")
+	}
+}
+
+// results runs a command and the ones it batches.
+func results(cmd tea.Cmd) []tea.Msg {
+	if cmd == nil {
+		return nil
+	}
+	msg := cmd()
+	batch, ok := msg.(tea.BatchMsg)
+	if !ok {
+		return []tea.Msg{msg}
+	}
+	var out []tea.Msg
+	for _, c := range batch {
+		out = append(out, results(c)...)
+	}
+	return out
+}
+
+func TestThreadClosesWithRoom(t *testing.T) {
+	m := threadModel(t, 160)
+	m, _ = update(t, m, "enter")
+	next, _ := m.Update(matrix.UpdateMsg{Rooms: []matrix.Room{{ID: "!b", Name: "bees"}}})
+	m = next.(model)
+	if m.openRoom != "" || m.threadRoot != "" || m.inThread {
+		t.Errorf("open=%q thread=%q", m.openRoom, m.threadRoot)
+	}
+	// The answer to a load that ended late
+	m, _ = sendMsg(t, m, threadMsg{room: "!a", root: "$root", err: errTest})
+	if m.status != "" {
+		t.Errorf("status=%q", m.status)
+	}
+}
+
+func TestDaysAndSpoilers(t *testing.T) {
+	day := time.Date(2026, 3, 1, 23, 59, 0, 0, time.Local)
+	m := roomWithTimeline(t,
+		matrix.Message{ID: "$1", Sender: "@bob:example.org", SenderName: "Bob", Body: "late", Time: day},
+		matrix.Message{ID: "$2", Sender: "@bob:example.org", SenderName: "Bob", Body: "x", HTML: "a <span data-mx-spoiler>secret</span>", Time: day.Add(2 * time.Minute)})
+	view := ansi.Strip(m.View())
+	if !strings.Contains(view, "Sun, 1 Mar 2026") || !strings.Contains(view, "Mon, 2 Mar 2026") || strings.Count(view, "Bob ") != 2 {
+		t.Error("a new day needs a line and a new header")
+	}
+	reveal := func(m model) bool { return m.revealed["$2"] }
+	m, _ = update(t, m, "enter")
+	if !reveal(m) {
+		t.Error("enter does not reveal the spoiler")
+	}
+	config.AppConfig.App.DateFormat = ""
+	if strings.Contains(ansi.Strip(m.View()), "2026") {
+		t.Error("an empty date format hides the line")
+	}
+}
+
+func TestViewFitsWithThread(t *testing.T) {
+	trueColor(t)
+	for _, size := range [][2]int{{50, 25}, {90, 30}, {139, 40}, {140, 40}, {200, 60}} {
+		m := threadModel(t, 160)
+		m, _ = update(t, m, "enter")
+		next, _ := m.Update(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
+		m = next.(model)
+		lines := strings.Split(m.View(), "\n")
+		if len(lines) != size[1] {
+			t.Errorf("%v: %d lines", size, len(lines))
+		}
+		for _, l := range lines {
+			if lipgloss.Width(l) != size[0] {
+				t.Errorf("%v: a line of %d cells: %q", size, lipgloss.Width(l), ansi.Strip(l))
+				break
+			}
+		}
+	}
+}

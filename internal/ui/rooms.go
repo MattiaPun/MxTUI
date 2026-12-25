@@ -31,6 +31,7 @@ const (
 	promptInvite
 	promptKick
 	promptBan
+	promptUpload
 )
 
 // Rows of the create form.
@@ -111,6 +112,9 @@ func (s *roomState) ask(prompt int, room, user string) tea.Cmd {
 	label := "Reason (optional): "
 	if prompt == promptDM || prompt == promptInvite {
 		label = "User: "
+	}
+	if prompt == promptUpload {
+		label = "File: "
 	}
 	s.input = popupInput(label, 40)
 	return s.input.Focus()
@@ -565,6 +569,11 @@ func (m model) roomPopupKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if key == "enter" {
 			return m, m.submitPrompt(strings.TrimSpace(s.input.Value()))
 		}
+		if key == "tab" && s.prompt == promptUpload {
+			s.input.SetValue(completePath(s.input.Value()))
+			s.input.CursorEnd()
+			return m, nil
+		}
 		var cmd tea.Cmd
 		s.input, cmd = s.input.Update(msg)
 		return m, cmd
@@ -580,6 +589,19 @@ func (m *model) submitPrompt(value string) tea.Cmd {
 			s.err = "Enter a full user ID, like @alice:example.org"
 			return nil
 		}
+	}
+	if s.prompt == promptUpload {
+		if room != m.openRoom {
+			s.open(ropNone, "") // Closed meanwhile
+			return nil
+		}
+		cmd, err := m.upload(value)
+		if err != nil {
+			s.err = err.Error()
+			return nil
+		}
+		s.open(ropNone, "")
+		return cmd
 	}
 	s.busy, s.err = true, ""
 	switch s.prompt {

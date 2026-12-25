@@ -31,6 +31,7 @@ func (m model) handleSyncUpdate(msg matrix.UpdateMsg) (tea.Model, tea.Cmd) {
 	}
 	if m.openRoom != "" && m.openRoomData() == nil {
 		// Left or forgotten elsewhere (or with /leave): close it
+		m.closeThread()
 		m.openRoom, m.timeline, m.replyTo, m.editing = "", nil, "", ""
 		if m.focus != focusRooms && m.focus != focusRail {
 			m.composer.Blur()
@@ -38,7 +39,11 @@ func (m model) handleSyncUpdate(msg matrix.UpdateMsg) (tea.Model, tea.Cmd) {
 		}
 	}
 
-	return m, tea.Batch(m.maybePaginate(), m.markRead(), m.openWhenSynced())
+	var reload tea.Cmd
+	if m.threadRoot != "" && msg.Gaps[m.openRoom] {
+		reload = loadThreadCmd(m.client, m.openRoom, m.threadRoot)
+	}
+	return m, tea.Batch(m.maybePaginate(), m.markRead(), m.openWhenSynced(), reload)
 }
 
 // markRead moves the read marker to the newest message of the open room.
@@ -46,18 +51,12 @@ func (m *model) markRead() tea.Cmd {
 	if m.client == nil || m.openRoom == "" {
 		return nil
 	}
-	for i := len(m.timeline) - 1; i >= 0; i-- {
-		msg := m.timeline[i]
-		if msg.Pending {
-			continue
-		}
-		if m.readSent[m.openRoom] == msg.ID {
-			return nil
-		}
-		m.readSent[m.openRoom] = msg.ID
-		return markReadCmd(m.client, m.openRoom, msg.ID)
+	newest := m.client.NewestEvent(m.openRoom)
+	if newest == "" || m.readSent[m.openRoom] == newest {
+		return nil
 	}
-	return nil
+	m.readSent[m.openRoom] = newest
+	return markReadCmd(m.client, m.openRoom, newest)
 }
 
 func (m model) handleActionResult(msg actionResultMsg) (tea.Model, tea.Cmd) {
@@ -74,27 +73,6 @@ func (m model) handleActionResult(msg actionResultMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// refreshTimeline reloads the open room. When scrolled up and new messages
-// arrive at the bottom, the scroll offset grows so the view stays put.
-func (m *model) refreshTimeline() {
-	oldLast := lastID(m.timeline)
-	oldLines, _ := m.timelineRows()
-
-	m.timeline = m.client.Timeline(m.openRoom)
-
-	if m.scroll > 0 && lastID(m.timeline) != oldLast {
-		newLines, _ := m.timelineRows()
-		m.scroll += len(newLines) - len(oldLines)
-	}
-}
-
-func lastID(msgs []matrix.Message) string {
-	if len(msgs) == 0 {
-		return ""
-	}
-	return msgs[len(msgs)-1].ID
-}
-
 func (m model) handlePaginateResult(msg paginateResultMsg) (tea.Model, tea.Cmd) {
 	m.paginating = false
 	if msg.err != nil {
@@ -106,15 +84,15 @@ func (m model) handlePaginateResult(msg paginateResultMsg) (tea.Model, tea.Cmd) 
 	if !msg.more {
 		m.atStart[msg.roomID] = true
 	}
-	if msg.roomID == m.openRoom {
-		m.timeline = m.client.Timeline(m.openRoom)
+	if msg.roomID == m.openRoom && m.client != nil {
+		m.refreshTimeline()
 	}
 	return m, m.maybePaginate()
 }
 
 // maybePaginate loads older history when the view reaches the top of the buffer.
 func (m *model) maybePaginate() tea.Cmd {
-	if m.client == nil || m.openRoom == "" || m.paginating || m.atStart[m.openRoom] || m.width == 0 {
+	if m.client == nil || m.openRoom == "" || m.inThread || m.paginating || m.atStart[m.openRoom] || m.width == 0 {
 		return nil
 	}
 	if room := m.openRoomData(); room != nil && room.Invite {
@@ -188,6 +166,10 @@ func (m model) handleLogoutResult(msg logoutResultMsg) (tea.Model, tea.Cmd) {
 	}
 
 	m.client = nil
+	m.closeThread()
+	m.art = newArtStore()
+	clear(m.bodies)
+	clear(m.revealed)
 	m.rooms, m.timeline, m.openRoom = nil, nil, ""
 	m.cursorMsg, m.anchor, m.replyTo, m.editing = "", "", "", ""
 	m.readSent = make(map[string]string)
