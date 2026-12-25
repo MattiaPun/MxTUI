@@ -46,7 +46,7 @@ func (m model) View() string {
 	}
 
 	if m.showHelp {
-		return overlay.New(m.helpModel, BackgroundWrapper{RenderedView: base}, overlay.Center, overlay.Center, 0, 0).View()
+		return overlay.New(ContentModel{Content: m.helpPopup()}, BackgroundWrapper{RenderedView: base}, overlay.Center, overlay.Center, 0, 0).View()
 	}
 
 	return base

@@ -90,13 +90,14 @@ func (m model) handleKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	}
 
 	if keyMatches(key, kb.Global.Help) {
-		m.showHelp = !m.showHelp
+		m.showHelp, m.helpScroll = !m.showHelp, 0
 		return m, nil
 	}
 	if m.showHelp {
 		if keyMatches(key, kb.Global.Back) || keyMatches(key, kb.Global.Quit) {
 			m.showHelp = false
 		}
+		m.scrollHelp(key)
 		return m, nil
 	}
 

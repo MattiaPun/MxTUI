@@ -80,13 +80,11 @@ type model struct {
 	// View states
 	showHelp      bool
 	confirmLogout bool
-	helpModel     HelpModel
+	helpScroll    int
 
 	e2ee e2eeState // Encryption status and popups, see e2ee.go
 	rs   roomState // Spaces, room popups and the room info view, see rooms.go
 }
-
-type HelpModel struct{}
 
 type ContentModel struct {
 	Content string

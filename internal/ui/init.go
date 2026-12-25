@@ -20,7 +20,6 @@ func InitialModel(send func(tea.Msg)) model {
 		atStart:     make(map[string]bool),
 		loginInputs: initialLoginInputs(),
 		loginFocus:  inputUser,
-		helpModel:   HelpModel{},
 		composer:    newComposer(),
 		readSent:    make(map[string]string),
 		reactInput:  newInput("emoji or :shortcode: "),
