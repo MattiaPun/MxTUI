@@ -33,15 +33,16 @@ func (c *Client) Devices(ctx context.Context) ([]Device, error) {
 	if err != nil {
 		return nil, err
 	}
+	mach := c.refs().mach
 	var trusted map[id.DeviceID]bool
-	if c.mach != nil {
+	if mach != nil {
 		trusted = make(map[id.DeviceID]bool)
-		keys, err := c.mach.FetchKeys(ctx, []id.UserID{c.cli.UserID}, true)
+		keys, err := mach.FetchKeys(ctx, []id.UserID{c.cli.UserID}, true)
 		if err != nil {
 			log.Printf("[CRYPTO] Fetch own devices: %v", err)
 		}
 		for deviceID, dev := range keys[c.cli.UserID] {
-			trust, _ := c.mach.ResolveTrustContext(ctx, dev)
+			trust, _ := mach.ResolveTrustContext(ctx, dev)
 			trusted[deviceID] = trust >= id.TrustStateCrossSignedVerified
 		}
 	}
@@ -57,8 +58,8 @@ func (c *Client) Devices(ctx context.Context) ([]Device, error) {
 		if d.LastSeenTS > 0 {
 			dev.LastSeen = time.UnixMilli(d.LastSeenTS)
 		}
-		if dev.Current && c.mach != nil {
-			_, dev.Verified, _ = c.mach.GetOwnVerificationStatus(ctx)
+		if dev.Current && mach != nil {
+			_, dev.Verified, _ = mach.GetOwnVerificationStatus(ctx)
 		}
 		devices = append(devices, dev)
 	}

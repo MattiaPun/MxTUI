@@ -201,7 +201,7 @@ func (c *Client) SetupCrossSigning(ctx context.Context, password string) error {
 // ResetRecovery replaces the cross-signing keys, the recovery key and the
 // key backup. Other users must verify us again afterwards.
 func (c *Client) ResetRecovery(ctx context.Context, password string) error {
-	if c.mach == nil {
+	if c.refs().mach == nil {
 		return errNoCrypto
 	}
 	old, _ := c.mach.GetOwnCrossSigningPublicKeys(ctx)
@@ -249,7 +249,7 @@ func (c *Client) ssssKey(ctx context.Context, input string) (*ssss.Key, error) {
 // loads the cross-signing keys from secret storage, signs this device and
 // restores the key backup.
 func (c *Client) Unlock(ctx context.Context, input string) error {
-	if c.mach == nil {
+	if c.refs().mach == nil {
 		return errNoCrypto
 	}
 	key, err := c.ssssKey(ctx, input)

@@ -10,6 +10,7 @@ import (
 
 	"go.mau.fi/util/jsontime"
 	"maunium.net/go/mautrix"
+	"maunium.net/go/mautrix/crypto"
 	"maunium.net/go/mautrix/crypto/verificationhelper"
 	"maunium.net/go/mautrix/event"
 	"maunium.net/go/mautrix/id"
@@ -113,14 +114,37 @@ func cancelReason(code event.VerificationCancelCode, reason string) string {
 // both sync APIs (see dispatchVerification). We show our QR code but never
 // scan, a terminal has no camera.
 func (c *Client) initVerification(ctx context.Context) error {
-	c.vsyncer = mautrix.NewDefaultSyncer()
+	vsyncer := mautrix.NewDefaultSyncer()
 	main := c.cli.Syncer
-	c.cli.Syncer = c.vsyncer // Init registers its handlers on the client's syncer
-	c.vstore = &lockedStore{s: verificationhelper.NewInMemoryVerificationStore()}
-	c.verify = verificationhelper.NewVerificationHelper(c.cli, c.mach, c.vstore, verifier{c}, true, false, true)
-	err := c.verify.Init(ctx)
+	c.cli.Syncer = vsyncer // Init registers its handlers on the client's syncer
+	vstore := &lockedStore{s: verificationhelper.NewInMemoryVerificationStore()}
+	verify := verificationhelper.NewVerificationHelper(c.cli, c.mach, vstore, verifier{c}, true, false, true)
+	err := verify.Init(ctx)
 	c.cli.Syncer = main
-	return err
+	if err != nil {
+		return err
+	}
+	c.mu.Lock()
+	c.vsyncer, c.vstore, c.verify = vsyncer, vstore, verify
+	c.mu.Unlock()
+	return nil
+}
+
+// cryptoRefs are the E2EE parts startCrypto sets on the sync goroutine.
+type cryptoRefs struct {
+	mach    *crypto.OlmMachine
+	verify  *verificationhelper.VerificationHelper
+	vsyncer *mautrix.DefaultSyncer
+	vstore  *lockedStore
+}
+
+// refs copies them under c.mu, for user actions that run beside sync.
+// Each is set once: helpers called after a non-nil check through refs may
+// read the fields directly.
+func (c *Client) refs() cryptoRefs {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return cryptoRefs{mach: c.mach, verify: c.verify, vsyncer: c.vsyncer, vstore: c.vstore}
 }
 
 // isVerification reports to-device and in-room verification events, and the
@@ -139,7 +163,8 @@ func isVerification(evt *event.Event) bool {
 // dispatchVerification hands verification events to the helper. Runs on
 // the sync goroutine, outside c.mu: the helper answers over the network.
 func (c *Client) dispatchVerification(ctx context.Context, evts []*event.Event) {
-	if c.vsyncer == nil {
+	vsyncer := c.refs().vsyncer // retryUTD calls in from its own goroutine
+	if vsyncer == nil {
 		return
 	}
 	c.vmu.Lock()
@@ -166,7 +191,7 @@ func (c *Client) dispatchVerification(ctx context.Context, evts []*event.Event) 
 		if c.holdVerification(evt) {
 			continue
 		}
-		c.vsyncer.Dispatch(c.cli.Log.WithContext(ctx), evt)
+		vsyncer.Dispatch(c.cli.Log.WithContext(ctx), evt)
 	}
 }
 
@@ -195,7 +220,8 @@ func (c *Client) holdVerification(evt *event.Event) bool {
 // userID), or another user. With a DM room the request goes in the room,
 // as other clients expect for users; otherwise to-device.
 func (c *Client) StartVerification(ctx context.Context, userID, roomID string) (string, error) {
-	if c.verify == nil {
+	v := c.refs()
+	if v.verify == nil {
 		return "", errNoCrypto
 	}
 	if userID == "" {
@@ -203,15 +229,15 @@ func (c *Client) StartVerification(ctx context.Context, userID, roomID string) (
 	}
 	c.refreshKeys(ctx, id.UserID(userID))
 	if userID == c.cli.UserID.String() {
-		txn, err := c.verify.StartVerification(ctx, c.cli.UserID)
+		txn, err := v.verify.StartVerification(ctx, c.cli.UserID)
 		return txn.String(), err
 	}
 	if roomID == "" {
-		txn, err := c.verify.StartVerification(ctx, id.UserID(userID))
+		txn, err := v.verify.StartVerification(ctx, id.UserID(userID))
 		return txn.String(), err
 	}
 	c.setVerifyRoom(id.RoomID(roomID))
-	txn, err := c.verify.StartInRoomVerification(ctx, id.RoomID(roomID), id.UserID(userID))
+	txn, err := v.verify.StartInRoomVerification(ctx, id.RoomID(roomID), id.UserID(userID))
 	if err != nil {
 		c.setVerifyRoom("")
 	}
@@ -226,7 +252,8 @@ var verifyMethods = []event.VerificationMethod{event.VerificationMethodSAS, even
 // StartVerification asks all of them, so the request goes out here and the
 // helper learns of it through its store, saved as StartVerification would.
 func (c *Client) VerifyDevice(ctx context.Context, deviceID string) (string, error) {
-	if c.verify == nil {
+	v := c.refs()
+	if v.verify == nil {
 		return "", errNoCrypto
 	}
 	device := id.DeviceID(deviceID)
@@ -237,7 +264,7 @@ func (c *Client) VerifyDevice(ctx context.Context, deviceID string) (string, err
 	txnID := id.NewVerificationTransactionID()
 	now := time.Now()
 	// Saved first: their answer may come back before the send returns
-	err := c.vstore.SaveVerificationTransaction(ctx, verificationhelper.VerificationTransaction{
+	err := v.vstore.SaveVerificationTransaction(ctx, verificationhelper.VerificationTransaction{
 		ExpirationTime:    jsontime.UM(now.Add(verifyMaxAge)),
 		VerificationState: verificationhelper.VerificationStateRequested,
 		TransactionID:     txnID,
@@ -257,12 +284,12 @@ func (c *Client) VerifyDevice(ctx context.Context, deviceID string) (string, err
 		Messages: map[id.UserID]map[id.DeviceID]*event.Content{c.cli.UserID: {device: content}},
 	})
 	if err != nil {
-		_ = c.vstore.DeleteVerification(ctx, txnID)
+		_ = v.vstore.DeleteVerification(ctx, txnID)
 		return "", err
 	}
 	time.AfterFunc(verifyMaxAge, func() {
 		// Fails once the verification ended: then there is nothing to time out
-		if c.verify.CancelVerification(context.Background(), txnID, event.VerificationCancelCodeTimeout, "verification timed out") == nil {
+		if v.verify.CancelVerification(context.Background(), txnID, event.VerificationCancelCodeTimeout, "verification timed out") == nil {
 			c.send(VerifyMsg{TxnID: txnID.String(), Step: VerifyCancelled, Reason: cancelReason(event.VerificationCancelCodeTimeout, "")})
 		}
 	})
@@ -307,25 +334,28 @@ func (l *lockedStore) GetAllVerificationTransactions(ctx context.Context) ([]ver
 }
 
 func (c *Client) AcceptVerification(ctx context.Context, txnID string) error {
-	if c.verify == nil {
+	v := c.refs()
+	if v.verify == nil {
 		return errNoCrypto
 	}
-	return c.verify.AcceptVerification(ctx, id.VerificationTransactionID(txnID))
+	return v.verify.AcceptVerification(ctx, id.VerificationTransactionID(txnID))
 }
 
 func (c *Client) StartSAS(ctx context.Context, txnID string) error {
-	if c.verify == nil {
+	v := c.refs()
+	if v.verify == nil {
 		return errNoCrypto
 	}
-	return c.verify.StartSAS(ctx, id.VerificationTransactionID(txnID))
+	return v.verify.StartSAS(ctx, id.VerificationTransactionID(txnID))
 }
 
 func (c *Client) ConfirmSAS(ctx context.Context, txnID string) error {
-	if c.verify == nil {
+	v := c.refs()
+	if v.verify == nil {
 		return errNoCrypto
 	}
 	txn := id.VerificationTransactionID(txnID)
-	if err := c.verify.ConfirmSAS(ctx, txn); err != nil {
+	if err := v.verify.ConfirmSAS(ctx, txn); err != nil {
 		return err
 	}
 	c.vmu.Lock()
@@ -337,36 +367,42 @@ func (c *Client) ConfirmSAS(ctx context.Context, txnID string) error {
 	held := c.heldVerify[txn]
 	delete(c.heldVerify, txn)
 	for _, evt := range held {
-		c.vsyncer.Dispatch(c.cli.Log.WithContext(ctx), evt)
+		v.vsyncer.Dispatch(c.cli.Log.WithContext(ctx), evt)
 	}
 	return nil
 }
 
 func (c *Client) ConfirmQRScanned(ctx context.Context, txnID string) error {
-	if c.verify == nil {
+	v := c.refs()
+	if v.verify == nil {
 		return errNoCrypto
 	}
-	return c.verify.ConfirmQRCodeScanned(ctx, id.VerificationTransactionID(txnID))
+	return v.verify.ConfirmQRCodeScanned(ctx, id.VerificationTransactionID(txnID))
 }
 
 // CancelVerification ends a verification. mismatch reports emoji that did
 // not match, so the other side warns too.
 func (c *Client) CancelVerification(ctx context.Context, txnID string, mismatch bool) error {
-	if c.verify == nil {
+	v := c.refs()
+	if v.verify == nil {
 		return errNoCrypto
 	}
 	code, reason := event.VerificationCancelCodeUser, "The user cancelled the verification."
 	if mismatch {
 		code, reason = event.VerificationCancelCodeSASMismatch, "The emoji did not match."
 	}
-	return c.verify.CancelVerification(ctx, id.VerificationTransactionID(txnID), code, reason)
+	return v.verify.CancelVerification(ctx, id.VerificationTransactionID(txnID), code, reason)
 }
 
 // refreshKeys fetches the devices and cross-signing keys of the other side
 // of a verification: the MAC check compares against them, and a cached
 // copy may predate their cross-signing setup.
 func (c *Client) refreshKeys(ctx context.Context, user id.UserID) {
-	if _, err := c.mach.FetchKeys(ctx, []id.UserID{user}, true); err != nil {
+	mach := c.refs().mach
+	if mach == nil {
+		return
+	}
+	if _, err := mach.FetchKeys(ctx, []id.UserID{user}, true); err != nil {
 		log.Printf("[CRYPTO] Fetch keys of %s: %v", user, err)
 	}
 }
