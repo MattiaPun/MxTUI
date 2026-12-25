@@ -204,37 +204,39 @@ func (c *Client) retryUTDLocked(roomID id.RoomID, sessionID id.SessionID) (verif
 			verify = append(verify, decrypted)
 		}
 		if isRelation(decrypted) {
-			r.Timeline = removeMessage(r.Timeline, eventID.String())
+			r.remove(eventID.String())
+			delete(r.late, eventID)
 			c.applyRelations(r, []*event.Event{decrypted}) // Waits if its target is not loaded
 			continue
 		}
 		msg, ok := c.convert(r, decrypted)
-		for i := range r.Timeline {
-			if r.Timeline[i].ID != eventID.String() {
-				continue
+		if old := r.find(eventID.String()); old != nil && ok {
+			// Keep what other events already attached to the placeholder.
+			msg.Reactions, msg.SeenBy = old.Reactions, old.SeenBy
+			if old.ThreadCount > msg.ThreadCount {
+				msg.ThreadCount, msg.ThreadLast, msg.ThreadLatest = old.ThreadCount, old.ThreadLast, old.ThreadLatest
 			}
-			if ok {
-				// Keep what other events already attached to the placeholder.
-				msg.Reactions, msg.SeenBy = r.Timeline[i].Reactions, r.Timeline[i].SeenBy
-				r.Timeline[i] = msg
-			} else {
-				r.Timeline = removeMessage(r.Timeline, eventID.String())
-			}
-			break
+			*old = msg
+		} else if !ok {
+			r.remove(eventID.String())
 		}
+		if _, late := r.late[eventID]; late && ok {
+			c.judge(r, decrypted, msg)
+		}
+		delete(r.late, eventID)
 	}
 	c.retryPending(r) // Edits that waited for their target to decrypt
 	c.emit()
 	return verify
 }
 
-func removeMessage(msgs []Message, eventID string) []Message {
-	for i := range msgs {
-		if msgs[i].ID == eventID {
-			return append(msgs[:i], msgs[i+1:]...)
-		}
+// remove drops a message that turned out to be none.
+func (r *roomData) remove(eventID string) {
+	is := func(m Message) bool { return m.ID == eventID }
+	r.Timeline = slices.DeleteFunc(r.Timeline, is)
+	for root := range r.threads {
+		r.threads[root] = slices.DeleteFunc(r.threads[root], is)
 	}
-	return msgs
 }
 
 // utdBody explains why a message could not be decrypted.
@@ -272,7 +274,7 @@ func (c *Client) refreshShields(ctx context.Context) {
 	mach := c.mach
 	seen := make(map[sender]Shield)
 	for _, r := range c.rooms {
-		for _, m := range r.Timeline {
+		for m := range r.messages() {
 			if m.DeviceID != "" {
 				seen[sender{id.UserID(m.Sender), id.DeviceID(m.DeviceID)}] = ShieldNone
 			}
@@ -299,8 +301,7 @@ func (c *Client) refreshShields(ctx context.Context) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	for roomID, r := range c.rooms {
-		for i := range r.Timeline {
-			m := &r.Timeline[i]
+		for m := range r.messages() {
 			if m.DeviceID == "" {
 				continue
 			}
@@ -409,10 +410,14 @@ func (c *Client) RoomTrust(ctx context.Context, roomID string) (RoomTrust, error
 func (c *Client) DMPartner(roomID string) string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	r, ok := c.rooms[id.RoomID(roomID)]
-	if !ok {
-		return ""
+	if r, ok := c.rooms[id.RoomID(roomID)]; ok {
+		return c.partner(r)
 	}
+	return ""
+}
+
+// partner is DMPartner for callers that hold c.mu.
+func (c *Client) partner(r *roomData) string {
 	if !c.isDirect(r) && r.MemberSize != 2 {
 		return ""
 	}

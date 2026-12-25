@@ -3,7 +3,7 @@ package matrix
 import (
 	"context"
 	"fmt"
-	"maps"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -43,9 +43,17 @@ type roomData struct {
 	Create       *event.Event                   `json:",omitempty"` // Names the creators
 	Inviter      id.UserID
 	InviteDirect bool // The invite was for a direct chat
+	Avatar       string
+	Avatars      map[id.UserID]string `json:",omitempty"` // Of members, mxc URLs
+	Mentions     int                  `json:",omitempty"` // Highlights in an encrypted room, which the server cannot count
+	MentionAt    int64                `json:",omitempty"` // Time of the newest of them
+	LastEvent    id.EventID           `json:",omitempty"` // Newest event sync brought, of any type
+	ReadAt       int64                `json:",omitempty"` // Time of our newest read receipt
 
 	typing  []id.UserID
-	pending []*event.Event // Edits and reactions whose target is not loaded yet
+	pending []*event.Event       // Edits and reactions whose target is not loaded yet
+	threads map[string][]Message // Loaded thread messages from before Timeline, by root
+	late    map[id.EventID]bool  // New undecryptable messages, to judge once readable; true may notify
 }
 
 // roomUpdate is one room's slice of a sync response, from either sync API.
@@ -61,6 +69,7 @@ type roomUpdate struct {
 	Highlight  *int
 	MemberSize *int
 	isDM       *bool
+	noNews     bool // The room list window grew: an invite in it is not new
 }
 
 func (c *Client) room(roomID id.RoomID) *roomData {
@@ -75,6 +84,10 @@ func (c *Client) room(roomID id.RoomID) *roomData {
 // applyRoom merges one room update. Caller holds c.mu.
 func (c *Client) applyRoom(roomID id.RoomID, u roomUpdate) {
 	r := c.room(roomID)
+	wasInvite, lastOrder := r.Invite, r.Order
+	if r.Left {
+		lastOrder = 0 // Joined again: what happened meanwhile is not news
+	}
 
 	if u.ServerName != "" {
 		r.ServerName = u.ServerName
@@ -102,12 +115,18 @@ func (c *Client) applyRoom(roomID id.RoomID, u roomUpdate) {
 	for _, evt := range u.state {
 		c.applyState(r, evt)
 	}
+	if r.Invite && !wasInvite && !u.noNews {
+		c.notice(Notice{RoomID: roomID.String(), RoomName: OneLine(r.computeName(c.cli.UserID)),
+			Msg: Message{Sender: r.Inviter.String(), SenderName: r.displayName(r.Inviter), Body: "invited you"}})
+	}
 
 	// Messages first, then edits and redactions, which may target this batch
 	var msgs []Message
 	var relations []*event.Event
-	for _, evt := range u.Timeline {
+	news := r.newsFrom(u.Timeline, lastOrder)
+	for i, evt := range u.Timeline {
 		evt.RoomID = roomID
+		r.LastEvent = evt.ID
 		parse(evt)
 		if evt.StateKey != nil {
 			c.applyState(r, evt)
@@ -128,7 +147,17 @@ func (c *Client) applyRoom(roomID id.RoomID, u roomUpdate) {
 			if utdErr != nil {
 				msg.Body = utdBody(utdErr)
 			}
-			msgs = append(msgs, msg)
+			if old := r.find(msg.ID); old != nil {
+				old.Time = msg.Time // An echo has the time of our own clock
+			} else if i >= news {
+				r.countReply(msg)
+				if utdErr == nil {
+					c.judge(r, evt, msg)
+				} else {
+					r.keepLate(evt.ID, c.synced)
+				}
+			}
+			msgs = append(msgs, r.takeThreadMessage(msg))
 		}
 	}
 
@@ -136,6 +165,9 @@ func (c *Client) applyRoom(roomID id.RoomID, u roomUpdate) {
 		c.changed[roomID.String()] = true
 		var replaced bool
 		r.Timeline, replaced = mergeTimeline(r.Timeline, msgs, u.limited)
+		if replaced {
+			c.gaps[roomID.String()] = true
+		}
 		if replaced || r.PrevBatch == "" {
 			r.PrevBatch = u.PrevBatch
 		}
@@ -144,6 +176,25 @@ func (c *Client) applyRoom(roomID id.RoomID, u roomUpdate) {
 		c.retryPending(r)
 	}
 	c.applyRelations(r, relations)
+}
+
+// newsFrom is the index of the first event in a sync batch that is news. A
+// room new to us (no lastOrder) brings history, and growing the timeline
+// limit sends older events again, up to the last one we know. Timestamps
+// only decide for state saved before LastEvent was: clocks differ, and
+// messages sent at once are out of order.
+func (r *roomData) newsFrom(evts []*event.Event, lastOrder int64) int {
+	switch {
+	case lastOrder == 0:
+		return len(evts)
+	case r.LastEvent == "":
+		i := slices.IndexFunc(evts, func(evt *event.Event) bool { return evt.Timestamp > lastOrder })
+		if i < 0 {
+			return len(evts)
+		}
+		return i
+	}
+	return slices.IndexFunc(evts, func(evt *event.Event) bool { return evt.ID == r.LastEvent }) + 1
 }
 
 // mergeTimeline appends new messages. A gap (limited) replaces the buffer,
@@ -189,6 +240,8 @@ func (c *Client) applyState(r *roomData, evt *event.Event) {
 		r.Alias = evt.Content.AsCanonicalAlias().Alias.String()
 	case event.StateTopic:
 		r.Topic = evt.Content.AsTopic().Topic
+	case event.StateRoomAvatar:
+		r.Avatar = string(evt.Content.AsRoomAvatar().URL)
 	case event.StateEncryption:
 		r.Encrypted = true
 	case event.StateCreate:
@@ -211,6 +264,9 @@ func (c *Client) applyState(r *roomData, evt *event.Event) {
 		uid := id.UserID(evt.GetStateKey())
 		if _, known := r.Members[uid]; mem.Displayname != "" || !known {
 			r.Members[uid] = mem.Displayname // Empty: known member without a name
+		}
+		if mem.Membership == event.MembershipJoin || mem.Membership == event.MembershipInvite {
+			r.setAvatar(uid, string(mem.AvatarURL))
 		}
 		if uid == c.cli.UserID {
 			r.Invite = mem.Membership == event.MembershipInvite
@@ -260,6 +316,13 @@ func (r *roomData) find(eventID string) *Message {
 			return &r.Timeline[i]
 		}
 	}
+	for _, msgs := range r.threads {
+		for i := range msgs {
+			if msgs[i].ID == eventID {
+				return &msgs[i]
+			}
+		}
+	}
 	return nil
 }
 
@@ -302,8 +365,7 @@ func (c *Client) applyRelation(r *roomData, evt *event.Event) bool {
 		// Pagination brings edits newest first
 		at := time.UnixMilli(evt.Timestamp)
 		if msg.Sender == evt.Sender.String() && msg.Kind != KindRedacted && !at.Before(msg.EditedAt) {
-			msg.Body = content.NewContent.Body
-			msg.Pills = pills(content.NewContent)
+			fillContent(msg, content.NewContent)
 			msg.Edited, msg.EditedAt = true, at
 			c.changed[r.ID.String()] = true
 		}
@@ -315,13 +377,20 @@ func (c *Client) applyRelation(r *roomData, evt *event.Event) bool {
 func (c *Client) redact(r *roomData, target string) {
 	delete(r.UTD, id.EventID(target)) // Its key arriving later must not bring it back
 	if msg := r.find(target); msg != nil {
+		if root := r.find(msg.ThreadRoot); root != nil && msg.Kind != KindRedacted {
+			root.ThreadCount = max(root.ThreadCount-1, 0)
+			if root.ThreadLast != nil && root.ThreadLast.ID == msg.ID {
+				root.ThreadLast = nil
+			}
+		}
 		msg.Kind, msg.Body = KindRedacted, "message deleted"
 		msg.Reactions, msg.Pills, msg.ReplyTo, msg.Edited = nil, nil, "", false
+		msg.HTML, msg.Media = "", nil
 		c.changed[r.ID.String()] = true
 		return
 	}
-	for i := range r.Timeline {
-		if removeReaction(&r.Timeline[i], target) {
+	for msg := range r.messages() {
+		if removeReaction(msg, target) {
 			c.changed[r.ID.String()] = true
 			return
 		}
@@ -412,29 +481,26 @@ func (c *Client) convert(r *roomData, evt *event.Event) (Message, bool) {
 	case event.EventMessage:
 		content := evt.Content.AsMessage()
 		content.RemoveReplyFallback()
-		msg.Body = content.Body
-		msg.ReplyTo = content.RelatesTo.GetReplyTo().String()
-		msg.Pills = pills(content)
-		switch content.MsgType {
-		case event.MsgNotice:
-			msg.Kind = KindNotice
-		case event.MsgEmote:
-			msg.Kind = KindEmote
-		case event.MsgVerificationRequest:
-			msg.Kind, msg.Body = KindState, msg.SenderName+" sent a verification request"
-		case event.MsgImage, event.MsgFile, event.MsgVideo, event.MsgAudio:
-			msg.Kind = KindMedia
-			msg.Body = fmt.Sprintf("[%s] %s", strings.TrimPrefix(string(content.MsgType), "m."), content.Body)
-		default:
-			msg.Kind = KindText
+		fillContent(&msg, content)
+		msg.relate(content.RelatesTo)
+		c.bundledThread(r, &msg, evt)
+		if content.MsgType == event.MsgVerificationRequest {
+			msg.Kind, msg.Body, msg.HTML = KindState, msg.SenderName+" sent a verification request", ""
 		}
 		if len(evt.Content.VeryRaw) <= 2 {
 			msg.Kind, msg.Body = KindRedacted, "message deleted"
 		}
 	case event.EventSticker:
-		msg.Kind, msg.Body = KindMedia, "[sticker] "+evt.Content.AsMessage().Body
+		content := evt.Content.AsMessage()
+		msg.setMedia("sticker", content)
+		msg.relate(content.RelatesTo)
+		c.bundledThread(r, &msg, evt)
 	case event.EventEncrypted:
 		msg.Kind, msg.Body = KindEncrypted, "Unable to decrypt"
+		if content, ok := evt.Content.Parsed.(*event.EncryptedEventContent); ok {
+			msg.relate(content.RelatesTo) // Not encrypted: it still belongs in its thread
+		}
+		c.bundledThread(r, &msg, evt)
 	case event.StateMember:
 		msg.Kind = KindState
 		msg.Body = memberChange(r, evt)
@@ -538,7 +604,7 @@ func (c *Client) snapshot() []Room {
 			Topic:      clean(r.Topic),
 			Alias:      OneLine(r.Alias),
 			Unread:     r.Unread,
-			Highlight:  r.Highlight,
+			Highlight:  max(r.Highlight, r.Mentions),
 			IsDirect:   c.isDirect(r),
 			Encrypted:  r.Encrypted,
 			Invite:     r.Invite,
@@ -552,6 +618,8 @@ func (c *Client) snapshot() []Room {
 			LowPriority: r.LowPriority,
 			Notify:      c.notifyLevel[r.ID],
 			Inviter:     r.Inviter.String(),
+			Avatar:      c.roomAvatar(r),
+			Presence:    c.roomPresence(r),
 		})
 	}
 	sort.SliceStable(rooms, func(i, j int) bool {
@@ -582,11 +650,12 @@ func (c *Client) forward(ctx context.Context) {
 		case <-c.notify:
 		}
 		c.mu.Lock()
-		msg := UpdateMsg{Rooms: c.snapshot(), Changed: c.changed, Mode: c.mode, Err: c.lastErr}
+		msg := UpdateMsg{Rooms: c.snapshot(), Changed: c.changed, Gaps: c.gaps, Mode: c.mode, Err: c.lastErr, Notices: c.notices}
+		c.notices = nil
 		if msg.Err == "" {
 			msg.Err = c.cryptoErr
 		}
-		c.changed = make(map[string]bool)
+		c.changed, c.gaps = make(map[string]bool), make(map[string]bool)
 		c.mu.Unlock()
 		c.send(msg)
 	}
@@ -600,39 +669,6 @@ func (c *Client) setMode(mode, errText string) {
 	}
 	c.mode, c.lastErr = mode, errText
 	c.emit()
-}
-
-// Timeline returns a copy of the buffered messages of a room, oldest first.
-func (c *Client) Timeline(roomID string) []Message {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	r, ok := c.rooms[id.RoomID(roomID)]
-	if !ok {
-		return nil
-	}
-	msgs := append([]Message(nil), r.Timeline...)
-	// Names resolve late: member state can arrive after the message
-	for i := range msgs {
-		msgs[i].SenderName = r.displayName(id.UserID(msgs[i].Sender))
-		msgs[i].Body = clean(msgs[i].Body)
-		if ps := msgs[i].Pills; ps != nil {
-			msgs[i].Pills = make([]string, len(ps))
-			for j, p := range ps {
-				msgs[i].Pills[j] = clean(p)
-			}
-		}
-		// Sync changes reactions in place while the UI renders the copy
-		if rs := msgs[i].Reactions; rs != nil {
-			msgs[i].Reactions = make([]Reaction, len(rs))
-			for j, re := range rs {
-				msgs[i].Reactions[j] = Reaction{Key: OneLine(re.Key), Events: maps.Clone(re.Events)}
-			}
-		}
-	}
-	if n := len(msgs); n > 0 {
-		msgs[n-1].SeenBy = r.seenBy(msgs[n-1], c.cli.UserID)
-	}
-	return msgs
 }
 
 // Paginate loads older messages into the room buffer. Returns false when the
@@ -659,22 +695,10 @@ func (c *Client) Paginate(ctx context.Context, roomID string) (bool, error) {
 	var older []Message
 	var relations []*event.Event
 	for i := len(resp.Chunk) - 1; i >= 0; i-- { // Chunk is newest first
-		evt := resp.Chunk[i]
-		evt.RoomID = r.ID
-		parse(evt)
-		var utdErr error
-		if evt.Type == event.EventEncrypted {
-			evt, utdErr = c.decrypt(r, evt)
-		}
-		if isRelation(evt) {
-			relations = append(relations, evt)
-			continue
-		}
-		if msg, ok := c.convert(r, evt); ok {
-			if utdErr != nil {
-				msg.Body = utdBody(utdErr)
-			}
+		if evt, msg, ok := c.receive(r, resp.Chunk[i]); ok {
 			older = append(older, msg)
+		} else if isRelation(evt) {
+			relations = append(relations, evt)
 		}
 	}
 
@@ -691,7 +715,7 @@ func (c *Client) Paginate(ctx context.Context, roomID string) (bool, error) {
 	merged := make([]Message, 0, len(older)+len(r.Timeline))
 	for _, m := range older {
 		if !seen[m.ID] && (first.IsZero() || !m.Time.After(first)) {
-			merged = append(merged, m)
+			merged = append(merged, r.takeThreadMessage(m))
 		}
 	}
 	r.Timeline = append(merged, r.Timeline...)

@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/base32"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	"github.com/MattiaPun/MxTUI/internal/config"
+	"github.com/MattiaPun/MxTUI/internal/mediacache"
 	"github.com/rs/zerolog"
 	"go.mau.fi/util/dbutil"
 	"maunium.net/go/mautrix"
@@ -25,6 +27,7 @@ import (
 	"maunium.net/go/mautrix/event"
 	"maunium.net/go/mautrix/id"
 	"maunium.net/go/mautrix/oauth"
+	"maunium.net/go/mautrix/pushrules"
 )
 
 const (
@@ -46,11 +49,20 @@ type Client struct {
 	notifyLevel map[id.RoomID]string // From m.push_rules, only rooms that differ from the default
 	lastErr     string
 	changed     map[string]bool
+	gaps        map[string]bool // See UpdateMsg.Gaps
 	notify      chan struct{}
 	slide       slidingState
 	nextBatch   string // /sync v2 token, saved with the room state
 	dirty       bool   // Room state changed since the last save
 	cryptoErr   string // Shown while encryption could not start
+
+	media    *mediacache.Cache // nil: no disk cache
+	synced   bool              // The first sync of this run is in: what follows is news
+	notices  []Notice          // For the next UpdateMsg
+	rules    *pushrules.PushRuleset
+	rawRules json.RawMessage      // m.push_rules as received, saved with the state
+	presence map[id.UserID]string // Of the partners in direct chats
+	own      string               // Own presence, see SetPresence
 
 	pickleKey string
 	crypto    *cryptohelper.CryptoHelper // nil until sync starts, or when it failed
@@ -111,13 +123,20 @@ func New(acc config.Account, send func(any)) (*Client, error) {
 		}
 	}
 
+	cache, err := mediaCache()
+	if err != nil {
+		log.Printf("[MEDIA] No cache: %v", err)
+	}
 	return &Client{
+		media:     cache,
+		own:       config.AppConfig.App.Presence,
 		cli:       cli,
 		send:      send,
 		pickleKey: acc.PickleKey,
 		rooms:     make(map[id.RoomID]*roomData),
 		direct:    make(map[id.RoomID]bool),
 		changed:   make(map[string]bool),
+		gaps:      make(map[string]bool),
 		notify:    make(chan struct{}, 1),
 		mode:      ModeConnecting,
 	}, nil

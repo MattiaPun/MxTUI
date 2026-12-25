@@ -1,6 +1,9 @@
 package matrix
 
-import "time"
+import (
+	"encoding/json"
+	"time"
+)
 
 // Flat structs the UI renders. No mautrix types cross into the ui package.
 
@@ -24,6 +27,8 @@ type Room struct {
 	LowPriority bool
 	Notify      string // NotifyMentions, NotifyMuted or empty for the default
 	Inviter     string // User ID of who invited us
+	Avatar      string // mxc URL of the room, or of the partner in a direct chat
+	Presence    string // Of the partner in a direct chat, empty when unknown
 }
 
 type MessageKind int
@@ -54,6 +59,40 @@ type Message struct {
 	SeenBy     []string   // Names whose read receipt is on this message (last message only)
 	Shield     Shield
 	DeviceID   string // Sender device of a decrypted message, to refresh its shield
+	HTML       string // formatted_body as sent: only internal/format may show it
+	Media      *Media // Attachment, never changed once set
+	Avatar     string // mxc URL of the sender, set by Timeline
+
+	ThreadRoot   string   // Event ID of the thread this message is in
+	ThreadCount  int      // Replies in the thread below this message
+	ThreadLast   *Message // Newest of them, if known
+	ThreadLatest string   // Newest reply that the count of the server includes, event ID
+	ThreadNote   bool     // The newest reply of a thread, shown as a pointer in the room
+}
+
+// Media is an attachment.
+type Media struct {
+	Type      string // image, video, audio, file or sticker
+	Name      string
+	Caption   string
+	Mime      string
+	Size      int64 // Bytes, 0 when unknown
+	Width     int
+	Height    int
+	Duration  time.Duration
+	URL       string          // mxc URL, empty while uploading
+	File      json.RawMessage `json:",omitempty"` // Decryption keys, for encrypted rooms
+	Thumb     string          `json:",omitempty"` // Thumbnail the sender made
+	ThumbFile json.RawMessage `json:",omitempty"`
+}
+
+// Notice is a message or invite the push rules want the user to know about.
+type Notice struct {
+	RoomID    string
+	RoomName  string
+	Direct    bool
+	Highlight bool
+	Msg       Message // For an invite only the sender and the body are set
 }
 
 // Reaction aggregates the m.annotation events with one key.
@@ -65,6 +104,8 @@ type Reaction struct {
 type Member struct {
 	ID   string
 	Name string
+
+	Avatar string // mxc URL
 
 	// Only set by RoomInfo
 	Membership string // join, invite, knock or ban
@@ -94,6 +135,8 @@ const (
 type UpdateMsg struct {
 	Rooms   []Room
 	Changed map[string]bool // Rooms whose timeline changed
+	Gaps    map[string]bool // Rooms that lost their buffer to a sync gap: an open thread must load again
 	Mode    string
 	Err     string
+	Notices []Notice
 }

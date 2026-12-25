@@ -15,7 +15,7 @@ func testClient(t *testing.T) *Client {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &Client{cli: cli, rooms: map[id.RoomID]*roomData{}, direct: map[id.RoomID]bool{}, changed: map[string]bool{}, notify: make(chan struct{}, 1)}
+	return &Client{cli: cli, rooms: map[id.RoomID]*roomData{}, direct: map[id.RoomID]bool{}, changed: map[string]bool{}, gaps: map[string]bool{}, notify: make(chan struct{}, 1)}
 }
 
 func events(t *testing.T, raw ...string) []*event.Event {

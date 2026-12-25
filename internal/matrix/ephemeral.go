@@ -24,6 +24,11 @@ func (c *Client) applyEphemeral(roomID id.RoomID, evt *event.Event) {
 			r.Receipts = make(map[id.UserID]string)
 		}
 		for eventID, receipts := range *content {
+			for _, kind := range []event.ReceiptType{event.ReceiptTypeRead, event.ReceiptTypeReadPrivate} {
+				if own, ok := receipts[kind][c.cli.UserID]; ok {
+					r.read(own.Timestamp.UnixMilli())
+				}
+			}
 			for uid, rec := range receipts[event.ReceiptTypeRead] {
 				if rec.ThreadID == "" || rec.ThreadID == event.ReadReceiptThreadMain {
 					r.Receipts[uid] = eventID.String()

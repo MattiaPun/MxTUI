@@ -40,6 +40,7 @@ type slidingState struct {
 	pos        string
 	end        int // Inclusive end of the list window
 	count      int // Rooms the server has in the list
+	asked, got int // Window end of the last request, and of the last response
 	open       id.RoomID
 	verifyRoom id.RoomID          // Room of a running in-room verification
 	cancel     context.CancelFunc // Aborts the running long poll so new params apply now
@@ -108,6 +109,7 @@ type ssExtensionsResponse struct {
 type ssHero struct {
 	UserID      id.UserID `json:"user_id"`
 	Displayname string    `json:"displayname"`
+	AvatarURL   string    `json:"avatar_url"`
 }
 
 type ssRoom struct {
@@ -139,6 +141,7 @@ func (s *slidingState) request() ssRequest {
 	if s.end == 0 {
 		s.end = slidingPageSize - 1
 	}
+	s.asked = s.end
 	req := ssRequest{Lists: map[string]ssList{
 		"all": {Ranges: [][2]int{{0, s.end}}, RequiredState: listRequiredState, TimelineLimit: 1},
 		// Quiet spaces sit far down the list, but the rail shows all of them
@@ -222,7 +225,7 @@ func (c *Client) runSliding(ctx context.Context) error {
 }
 
 func (c *Client) slidingRequest(ctx context.Context, pos string, body ssRequest, poll bool) (*ssResponse, error) {
-	query := map[string]string{"timeout": "0"}
+	query := map[string]string{"timeout": "0", "set_presence": c.OwnPresence()}
 	if pos != "" {
 		query["pos"] = pos
 	}
@@ -259,6 +262,8 @@ func (c *Client) applySliding(resp *ssResponse) []*event.Event {
 	}
 	var stateEvents []*event.Event
 
+	grew := c.slide.asked > c.slide.got
+	c.slide.got = c.slide.asked
 	c.slide.pos = resp.Pos
 	if list, ok := resp.Lists["all"]; ok {
 		c.slide.count = list.Count
@@ -275,6 +280,7 @@ func (c *Client) applySliding(resp *ssResponse) []*event.Event {
 			Highlight:  room.HighlightCount,
 			MemberSize: room.JoinedCount,
 			isDM:       room.IsDM,
+			noNews:     grew,
 		}
 		if len(room.Heroes) > 0 {
 			u.heroNames = make(map[id.UserID]string, len(room.Heroes))
@@ -284,6 +290,11 @@ func (c *Client) applySliding(resp *ssResponse) []*event.Event {
 			}
 		}
 		c.applyRoom(roomID, u)
+		for _, h := range room.Heroes {
+			if h.AvatarURL != "" {
+				c.rooms[roomID].setAvatar(h.UserID, h.AvatarURL)
+			}
+		}
 		for _, evt := range u.state {
 			evt.RoomID = roomID
 			stateEvents = append(stateEvents, evt)
@@ -309,6 +320,7 @@ func (c *Client) applySliding(resp *ssResponse) []*event.Event {
 	}
 
 	c.mode, c.lastErr = ModeSliding, ""
+	c.synced = true
 	c.emit()
 	return stateEvents
 }

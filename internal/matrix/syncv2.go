@@ -39,10 +39,12 @@ func (c *Client) setupSyncer() {
 			c.fetchSenderDevices(ctx, roomID, room.Timeline.Events)
 		}
 		c.applyV2(resp)
+		c.cli.SyncPresence = event.Presence(c.OwnPresence()) // Only the sync goroutine reads it
 		return true
 	})
 	c.cli.Syncer = v2Syncer{DefaultSyncer: syncer, c: c}
 	c.cli.Store = c
+	c.cli.SyncPresence = event.Presence(c.OwnPresence()) // Else syncing makes us online
 }
 
 // afterV2Crypto runs after the crypto helper handled a /sync v2 batch: the
@@ -142,6 +144,7 @@ func (c *Client) applyV2(resp *mautrix.RespSync) {
 	}
 
 	c.mode, c.lastErr = ModeV2, ""
+	c.synced = true
 	c.emit()
 }
 

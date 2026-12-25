@@ -24,9 +24,13 @@ func (c *Client) Start() {
 	c.syncDone = make(chan struct{})
 	c.loadState()
 	c.setupSyncer()
+	if dir, err := openedDir(); err == nil {
+		_ = os.RemoveAll(dir) // Files opened in the last run
+	}
 	helper, cryptoErr := c.openCrypto(ctx)
 	go c.forward(ctx)
 	go c.autosave(ctx)
+	go c.presenceLoop(ctx)
 	go func() {
 		defer close(c.syncDone)
 		sliding := c.supportsSliding(ctx)

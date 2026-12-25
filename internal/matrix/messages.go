@@ -31,6 +31,7 @@ type Draft struct {
 	Format  Format
 	Emote   bool
 	ReplyTo string // Event ID
+	Thread  string // Event ID of the thread root
 	EditOf  string // Event ID of the own message to replace
 }
 
@@ -82,30 +83,11 @@ func (c *Client) Send(ctx context.Context, roomID string, d Draft) error {
 		_, err := c.cli.SendMessageEvent(ctx, rid, event.EventMessage, &content, req)
 		return err
 	}
-	if d.ReplyTo != "" {
-		content.RelatesTo = (&event.RelatesTo{}).SetReplyTo(id.EventID(d.ReplyTo))
-		if sender := c.senderOf(rid, d.ReplyTo); sender != "" && sender != c.cli.UserID {
-			if content.Mentions == nil {
-				content.Mentions = &event.Mentions{}
-			}
-			content.Mentions.Add(sender)
-		}
-	}
+	c.relate(rid, &content, d)
 
-	kind := KindText
-	if d.Emote {
-		kind = KindEmote
-	}
-	c.echo(rid, Message{
-		ID:      txn,
-		Sender:  c.cli.UserID.String(),
-		Time:    time.Now(),
-		Kind:    kind,
-		Body:    content.Body,
-		ReplyTo: d.ReplyTo,
-		Pills:   pills(&content),
-		Pending: true,
-	})
+	msg := Message{ID: txn, Sender: c.cli.UserID.String(), Time: time.Now(), ReplyTo: d.ReplyTo, ThreadRoot: d.Thread, Pending: true}
+	fillContent(&msg, &content)
+	c.echo(rid, msg)
 	resp, err := c.cli.SendMessageEvent(ctx, rid, event.EventMessage, &content, req)
 	var eventID string
 	if err == nil {
@@ -113,6 +95,27 @@ func (c *Client) Send(ctx context.Context, roomID string, d Draft) error {
 	}
 	c.confirmEcho(rid, txn, eventID)
 	return err
+}
+
+// relate makes the content a reply, a thread message, or both.
+func (c *Client) relate(roomID id.RoomID, content *event.MessageEventContent, d Draft) {
+	if d.ReplyTo == "" && d.Thread == "" {
+		return
+	}
+	content.RelatesTo = &event.RelatesTo{}
+	if d.ReplyTo != "" {
+		content.RelatesTo.SetReplyTo(id.EventID(d.ReplyTo))
+		if sender := c.senderOf(roomID, d.ReplyTo); sender != "" && sender != c.cli.UserID {
+			if content.Mentions == nil {
+				content.Mentions = &event.Mentions{}
+			}
+			content.Mentions.Add(sender)
+		}
+	}
+	if d.Thread != "" {
+		// Clients without threads show it as a reply to the newest message in it
+		content.RelatesTo.SetThread(id.EventID(d.Thread), id.EventID(c.lastInThread(roomID, d.Thread)))
+	}
 }
 
 // sendRequest refuses to send into an encrypted room before crypto runs:
@@ -178,6 +181,7 @@ func (c *Client) confirmEcho(roomID id.RoomID, txn, eventID string) {
 		}
 	} else {
 		echo.ID, echo.Pending = eventID, false
+		r.countReply(*echo)
 		c.retryPending(r) // A fast reaction may have arrived first
 	}
 	c.changed[roomID.String()] = true
@@ -226,7 +230,16 @@ func (c *Client) MarkRead(ctx context.Context, roomID, eventID string) error {
 	} else {
 		req.ReadPrivate = id.EventID(eventID)
 	}
-	return c.cli.SetReadMarkers(ctx, id.RoomID(roomID), &req)
+	if err := c.cli.SetReadMarkers(ctx, id.RoomID(roomID), &req); err != nil {
+		return err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if r := c.rooms[id.RoomID(roomID)]; r != nil && r.Mentions > 0 {
+		r.Mentions = 0
+		c.emit()
+	}
+	return nil
 }
 
 // TypingTimeout is how long the server shows us typing without a refresh.
@@ -344,7 +357,7 @@ func (c *Client) Members(roomID string) []Member {
 	}
 	members := make([]Member, 0, len(r.Members))
 	for uid := range r.Members {
-		members = append(members, Member{ID: uid.String(), Name: r.displayName(uid)})
+		members = append(members, Member{ID: uid.String(), Name: r.displayName(uid), Avatar: r.Avatars[uid]})
 	}
 	return members
 }

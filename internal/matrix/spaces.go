@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"slices"
 	"strings"
 	"sync"
@@ -21,6 +22,7 @@ import (
 
 // Notification levels of a room. Empty means the account default.
 const (
+	NotifyAll      = "all messages"
 	NotifyMentions = "mentions only"
 	NotifyMuted    = "muted"
 )
@@ -97,15 +99,27 @@ func (c *Client) applyPushRules(raw json.RawMessage) {
 		return
 	}
 	c.notifyLevel = make(map[id.RoomID]string)
-	read := func(rules []rule, level string) {
-		for _, r := range rules {
-			if strings.HasPrefix(r.ID, "!") && r.Enabled && !slices.Contains(r.Actions, any("notify")) {
-				c.notifyLevel[id.RoomID(r.ID)] = level
+	for _, r := range content.Global.Room {
+		if r.Enabled {
+			c.notifyLevel[id.RoomID(r.ID)] = NotifyMentions
+			if slices.Contains(r.Actions, any("notify")) {
+				c.notifyLevel[id.RoomID(r.ID)] = NotifyAll
 			}
 		}
 	}
-	read(content.Global.Room, NotifyMentions)
-	read(content.Global.Override, NotifyMuted) // Wins, as on the server
+	for _, r := range content.Global.Override { // Wins, as on the server
+		if strings.HasPrefix(r.ID, "!") && r.Enabled && !slices.Contains(r.Actions, any("notify")) {
+			c.notifyLevel[id.RoomID(r.ID)] = NotifyMuted
+		}
+	}
+
+	var rules struct {
+		Global *pushrules.PushRuleset `json:"global"`
+	}
+	if err := json.Unmarshal(raw, &rules); err != nil {
+		log.Printf("[SYNC] Push rules: %v", err)
+	}
+	c.rules, c.rawRules = rules.Global, slices.Clone(raw)
 }
 
 // SetTag adds or removes a room tag. Favourite and low priority exclude
@@ -134,7 +148,7 @@ func (c *Client) SetTag(ctx context.Context, roomID, tag string, on bool) error 
 // SetMuted silences a room, or gives it back its earlier notifications.
 func (c *Client) SetMuted(ctx context.Context, roomID string, muted bool) error {
 	if !muted {
-		return c.cli.DeletePushRule(ctx, "global", pushrules.OverrideRule, roomID)
+		return c.dropRule(ctx, pushrules.OverrideRule, roomID)
 	}
 	return c.cli.PutPushRule(ctx, "global", pushrules.OverrideRule, roomID, &mautrix.ReqPutPushRule{
 		Actions:    []*pushrules.PushAction{},
@@ -142,19 +156,40 @@ func (c *Client) SetMuted(ctx context.Context, roomID string, muted bool) error 
 	})
 }
 
-// MarkRoomRead moves the read marker to the newest message we know.
-func (c *Client) MarkRoomRead(ctx context.Context, roomID string) error {
-	c.mu.Lock()
-	var last string
-	if r := c.rooms[id.RoomID(roomID)]; r != nil {
-		for _, m := range slices.Backward(r.Timeline) {
-			if !m.Pending {
-				last = m.ID
-				break
-			}
+// SetNotify sets the notification level of a room, empty for the account
+// default. Sync brings the result back.
+func (c *Client) SetNotify(ctx context.Context, roomID, level string) error {
+	if level == NotifyMuted {
+		return c.SetMuted(ctx, roomID, true)
+	}
+	if level == "" {
+		if err := c.dropRule(ctx, pushrules.RoomRule, roomID); err != nil {
+			return err
+		}
+	} else {
+		actions := []*pushrules.PushAction{}
+		if level == NotifyAll {
+			actions = append(actions, &pushrules.PushAction{Action: pushrules.ActionNotify})
+		}
+		if err := c.cli.PutPushRule(ctx, "global", pushrules.RoomRule, roomID, &mautrix.ReqPutPushRule{Actions: actions}); err != nil {
+			return err
 		}
 	}
-	c.mu.Unlock()
+	return c.SetMuted(ctx, roomID, false)
+}
+
+// dropRule deletes a push rule that may not exist.
+func (c *Client) dropRule(ctx context.Context, kind pushrules.PushRuleType, roomID string) error {
+	err := c.cli.DeletePushRule(ctx, "global", kind, roomID)
+	if errCode(err) == mautrix.MNotFound.ErrCode {
+		return nil
+	}
+	return err
+}
+
+// MarkRoomRead moves the read marker to the newest message we know.
+func (c *Client) MarkRoomRead(ctx context.Context, roomID string) error {
+	last := c.NewestEvent(roomID)
 	if last == "" {
 		return errors.New("no message to mark as read yet: open the room first")
 	}
@@ -352,7 +387,7 @@ func (c *Client) RoomInfo(ctx context.Context, roomID string) (RoomInfo, error) 
 			continue
 		}
 		uid := id.UserID(evt.GetStateKey())
-		m := Member{ID: uid.String(), Name: content.Displayname, Membership: string(content.Membership), Power: pl.GetUserLevel(uid)}
+		m := Member{ID: uid.String(), Name: content.Displayname, Membership: string(content.Membership), Power: pl.GetUserLevel(uid), Avatar: string(content.AvatarURL)}
 		if m.Name == "" {
 			m.Name = (&roomData{}).displayName(uid)
 		}

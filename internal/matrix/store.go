@@ -27,8 +27,9 @@ const (
 )
 
 // stateVersion grows when sync asks for more room state than before. Older
-// files keep their rooms, but sync starts over to fetch what they lack.
-const stateVersion = 2
+// files keep their rooms, but sync starts over to fetch what they lack, and
+// the messages come again in the current form.
+const stateVersion = 3
 
 // Timeline messages kept per room in the state file.
 const savedTimeline = 100
@@ -45,8 +46,8 @@ type savedState struct {
 	NextBatch     string `json:"next_batch,omitempty"`      // /sync v2
 
 	Direct map[id.RoomID]bool      `json:"direct"`
-	Notify map[id.RoomID]string    `json:"notify,omitempty"`
 	Rooms  map[id.RoomID]*roomData `json:"rooms"`
+	Rules  json.RawMessage         `json:"push_rules,omitempty"`
 }
 
 func dataPath(name string) (string, error) {
@@ -68,6 +69,12 @@ func WipeLocalState() error {
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			errs = append(errs, err)
 		}
+	}
+	if cache, err := mediaCache(); err == nil { // Pictures of the account
+		cache.Clear()
+	}
+	if dir, err := openedDir(); err == nil {
+		errs = append(errs, os.RemoveAll(dir))
 	}
 	return errors.Join(errs...)
 }
@@ -94,13 +101,18 @@ func (c *Client) loadState() {
 
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.notifyLevel = st.Notify
+	if st.Rules != nil {
+		c.applyPushRules(st.Rules)
+	}
 	c.slide.pos, c.slide.toDeviceSince, c.nextBatch = st.Pos, st.ToDeviceSince, st.NextBatch
 	if st.Direct != nil {
 		c.direct = st.Direct
 	}
 	for roomID, r := range st.Rooms {
 		r.ID = roomID
+		if st.Version != stateVersion {
+			r.Timeline, r.PrevBatch, r.UTD = nil, "", nil
+		}
 		if r.Members == nil {
 			r.Members = make(map[id.UserID]string)
 		}
@@ -124,7 +136,7 @@ func (c *Client) saveState() error {
 	c.mu.Lock()
 	st := savedState{
 		Version:       stateVersion,
-		Notify:        c.notifyLevel,
+		Rules:         c.rawRules,
 		UserID:        c.cli.UserID,
 		DeviceID:      c.cli.DeviceID,
 		Pos:           c.slide.pos,

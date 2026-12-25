@@ -62,7 +62,7 @@ func TestTagsAndPushRules(t *testing.T) {
 	if r := byID(c.snapshot(), "!a"); !r.Favourite || r.Notify != NotifyMuted {
 		t.Errorf("favourite=%v notify=%q", r.Favourite, r.Notify)
 	}
-	if c.notifyLevel["!b"] != NotifyMentions || c.notifyLevel["!c"] != "" {
+	if c.notifyLevel["!b"] != NotifyMentions || c.notifyLevel["!c"] != NotifyAll {
 		t.Errorf("levels: %v", c.notifyLevel)
 	}
 	c.applyRoomAccountData("!a", events(t, `{"type":"m.tag","content":{"tags":{}}}`))
