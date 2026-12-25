@@ -2,7 +2,7 @@
 
 > Name: **MxTUI** (module `github.com/MattiaPun/MxTUI`, binary `mxtui`, config `~/.config/mxtui`, env prefix `MXTUI_`). Layout: **Draft C**. Input: vim-like modes. Secrets: `credentials.toml`.
 >
-> Status: phases 0 to 6 done, see section 12. Phase 7 (section 13) adds what daily use still lacks.
+> Status: phases 0 to 7 done, see section 12. Section 13 is the plan of phase 7.
 
 A lightweight, keyboard-first Matrix client for the terminal. It reuses SubTUI's look (rounded lipgloss borders, pixel-mosaic images, centered popups; layout is Draft C: spaces rail, room list, timeline + composer, thread panel) and its coding style (one Bubble Tea `model`, `update_keys.go`/`update_messages.go`/`view.go` split, `tea.Cmd` wrappers around a thin API package, an embedded TOML config with keybinds and theme).
 
@@ -22,7 +22,7 @@ A lightweight, keyboard-first Matrix client for the terminal. It reuses SubTUI's
 - VoIP / Element Call.
 - Multiple accounts at once (the config allows one account; revisit after v1).
 - Widgets, polls creation, location sharing (render them as plain text fallbacks).
-- Room admin UI beyond the basics (power levels are read-only in v1).
+- Room admin UI beyond the basics (name, topic and the role of a member; no other power levels).
 
 ---
 
@@ -495,7 +495,7 @@ Same approach as SubTUI: plain `go test`, table tests, no framework.
 - `state.json` has a version now. An older file keeps its rooms, but sync starts over once to fetch power levels, creators, tags and space children.
 - Mute is an override push rule named after the room, as in other clients. The info view also shows "mentions only"; setting that is phase 6.
 - Presence is one request per member (sliding sync has none), so it only shows in rooms of up to 30 members.
-- Left out: directory search on other servers (joining by address works).
+- Directory search on other servers came in phase 7.
 
 **Phase 5 (2026-12-25)**
 - Tested against the local Tuwunel, in plain and encrypted rooms: upload, preview, save and open of pictures, video and text files; avatars in the timeline, the room info view and beside the composer; the `/sync` v2 fallback; layouts down to 50x25.
@@ -511,6 +511,16 @@ Same approach as SubTUI: plain `go test`, table tests, no framework.
 - `N` toggles notifications (`s` saves a file). A thread opens beside the room from 140 columns on, and in its place below that.
 - The server searches plain rooms only. Encrypted rooms are searched in the messages loaded so far.
 - Not tested: macOS notifications, keyword push rules, other homeservers than Tuwunel, federation.
+
+**Phase 7 (2026-12-25)**
+- Tested against the local Tuwunel with sliding sync: all fourteen features of section 13. With the `/sync` v2 fallback: the "New messages" line, links and jumps, pins, unread marks, upgraded rooms and the directory. In encrypted rooms: captions, pasted pictures, poll votes, and a new session that reads old messages after a key import.
+- The server leaves out what an ignored user writes. When someone leaves the ignore list the buffers are dropped and the history loads anew.
+- The "New messages" line needs a read receipt of our own, so a room that was never read has none.
+- The pinned list loads the newest 50 pins. The count in the header is only known for rooms that were opened.
+- The topic prompt has one line and flattens a longer topic; `/topic` keeps line breaks.
+- Polls only work under their unstable names (`org.matrix.msc3381.*`), which clients use today.
+- An upload whose caption fails to send gives the caption back as a draft, but the file must be picked again.
+- Not tested: the real `wl-paste`, `xclip` and `osascript` (the live run used a stand-in), key files written by other clients, the directory of a remote server, joining an upgraded room over federation.
 
 ---
 
