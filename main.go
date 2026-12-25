@@ -69,7 +69,9 @@ func main() {
 	var p *tea.Program
 	p = tea.NewProgram(ui.InitialModel(func(msg tea.Msg) { p.Send(msg) }))
 
-	if _, err := p.Run(); err != nil {
+	final, err := p.Run()
+	ui.Close(final)
+	if err != nil {
 		fmt.Println("Error while running program:", err)
 		os.Exit(1)
 	}

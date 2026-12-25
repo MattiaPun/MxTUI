@@ -53,9 +53,6 @@ func (m model) handleKeys(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 
 	if keyMatches(key, kb.Global.HardQuit) {
-		if m.client != nil {
-			m.client.Stop()
-		}
 		return m, tea.Quit
 	}
 
@@ -119,7 +116,6 @@ func (m model) handleKeys(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 
 	if keyMatches(key, kb.Global.Quit) {
-		m.client.Stop()
 		return m, tea.Quit
 	}
 

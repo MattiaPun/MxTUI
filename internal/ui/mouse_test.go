@@ -59,3 +59,14 @@ func TestMouse(t *testing.T) {
 		}
 	}
 }
+
+// A finished search shows the room list again: it takes the mouse.
+func TestMouseAfterSearch(t *testing.T) {
+	m := roomWithTimeline(t, bobMsg)
+	m.focus = focusRooms
+	m.search = searchState{mode: searchPeople, query: "x"}
+	m.showRoom(m.rooms[1])
+	if m = click(t, m, tea.MouseLeft, 10, 4); m.openRoom != "!a" {
+		t.Error("a click opens no room")
+	}
+}

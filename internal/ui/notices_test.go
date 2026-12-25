@@ -246,6 +246,17 @@ func TestJump(t *testing.T) {
 	if m.continueJump(); m.jump.event != "" {
 		t.Error("jump goes on in another room")
 	}
+
+	// History of the room before this one failed
+	clear(m.atStart)
+	m.jump, m.status = jumpState{room: "!a", event: "$old"}, jumpStatus
+	m = feed(m, paginateResultMsg{roomID: "!b", err: errTest})
+	if m.jump.event == "" || m.status != jumpStatus || m.atStart["!a"] {
+		t.Errorf("another room ended the jump: %+v %q", m.jump, m.status)
+	}
+	if m = click(t, m, tea.MouseWheelUp, 60, 10); m.jump.event != "" || m.status != "" {
+		t.Error("the wheel should end the jump")
+	}
 }
 
 func TestHelpShowsEveryKeybind(t *testing.T) {

@@ -24,6 +24,7 @@ func (m model) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 		m.rs.info != nil || m.activePopup() != "" {
 		return m, nil
 	}
+	m.stopJump() // As for a key
 
 	l := m.layout()
 	x, y := mouse.X, mouse.Y-1 // Line inside the borders
@@ -110,7 +111,7 @@ func (m model) mouseRail(y, wheel int) (tea.Model, tea.Cmd) {
 }
 
 func (m model) mouseRooms(y, wheel int) (tea.Model, tea.Cmd) {
-	if m.search.mode != searchRooms {
+	if m.filtering && m.search.mode != searchRooms {
 		if wheel != 0 {
 			m.search.idx = clamp(m.search.idx+wheel, 0, m.search.count()-1)
 		}

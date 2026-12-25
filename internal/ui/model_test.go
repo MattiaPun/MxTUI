@@ -1,6 +1,8 @@
 package ui
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -325,4 +327,40 @@ func TestSplitMentions(t *testing.T) {
 	if text != "hi Me and @bob:example.org, Bob" || styled != 3 {
 		t.Errorf("text=%q styled=%d, want the same text with 3 mentions", text, styled)
 	}
+}
+
+// Quitting must not wait in Update: that freezes the screen. The state is
+// saved by Close.
+func TestQuitThenClose(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	m := testModel(t)
+	acc := config.AppCredentials.Account
+	acc.Homeserver = "http://127.0.0.1:1" // Nothing answers
+	if err := m.startClient(acc); err != nil {
+		t.Fatal(err)
+	}
+	m.client.Start()
+	dir, err := config.DataDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	state := filepath.Join(dir, "state.json")
+	for _, k := range []string{"q", "ctrl+c"} {
+		var cmd tea.Cmd
+		m, cmd = press(t, m, k)
+		if cmd == nil {
+			t.Fatalf("%s does not quit", k)
+		}
+		if _, ok := cmd().(tea.QuitMsg); !ok {
+			t.Fatalf("%s does not quit", k)
+		}
+	}
+	if _, err := os.Stat(state); err == nil {
+		t.Error("stopped in Update")
+	}
+	Close(m)
+	if _, err := os.Stat(state); err != nil {
+		t.Error(err)
+	}
+	Close(nil)
 }

@@ -85,3 +85,11 @@ func initialLoginInputs() []textinput.Model {
 
 	return inputs
 }
+
+// Close ends sync and saves its state, once the program has given the
+// terminal back: this can take some seconds.
+func Close(final tea.Model) {
+	if m, ok := final.(model); ok && m.client != nil {
+		m.client.Stop()
+	}
+}
