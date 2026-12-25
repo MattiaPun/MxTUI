@@ -32,7 +32,7 @@ func (m model) handleSyncUpdate(msg matrix.UpdateMsg) (tea.Model, tea.Cmd) {
 	if m.openRoom != "" && m.openRoomData() == nil {
 		// Left or forgotten elsewhere (or with /leave): close it
 		m.closeThread()
-		m.openRoom, m.timeline, m.replyTo, m.editing = "", nil, "", ""
+		m.changePlace(func() { m.openRoom, m.timeline = "", nil })
 		if m.focus != focusRooms && m.focus != focusRail {
 			m.composer.Blur()
 			m.focus = focusRooms
@@ -62,9 +62,16 @@ func (m *model) markRead() tea.Cmd {
 func (m model) handleActionResult(msg actionResultMsg) (tea.Model, tea.Cmd) {
 	if msg.err != nil {
 		log.Printf("[UI] Action failed: %v", msg.err)
+		if msg.unread != "" { // The next update from sync tries again
+			if m.readSent[msg.unread] == msg.unreadID {
+				delete(m.readSent, msg.unread)
+			}
+			return m, nil
+		}
 		m.status = msg.err.Error()
-		if msg.unsent != "" && msg.room == m.openRoom && m.composer.Value() == "" {
-			m.composer.SetValue(msg.unsent)
+		if msg.unsent != nil && m.client != nil {
+			m.status = "send failed: " + m.status
+			m.returnDraft(msg.to, *msg.unsent)
 		}
 	} else if msg.status != "" {
 		m.status = msg.status
@@ -174,9 +181,10 @@ func (m model) handleLogoutResult(msg logoutResultMsg) (tea.Model, tea.Cmd) {
 	clear(m.bodies)
 	clear(m.revealed)
 	m.rooms, m.timeline, m.openRoom = nil, nil, ""
-	m.cursorMsg, m.anchor, m.replyTo, m.editing = "", "", "", ""
+	m.cursorMsg, m.anchor = "", ""
 	m.readSent = make(map[string]string)
-	m.composer.Reset()
+	m.setDraft(draft{})
+	clear(m.drafts)
 	m.atStart = make(map[string]bool)
 	m.cursorRooms, m.roomsOffset, m.scroll = 0, 0, 0
 	m.confirmLogout = false

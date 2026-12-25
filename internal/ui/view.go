@@ -325,8 +325,20 @@ func typingText(names []string) string {
 	return "several people are typing..."
 }
 
-// composerTitle is the border label: what the next message does.
+// composerTitle is the border label: what the next message does, and how
+// many drafts come after it.
 func (m model) composerTitle() string {
+	title := m.draftTitle()
+	if n := m.waiting(); n > 0 {
+		if title != "" {
+			title += ", "
+		}
+		title += "THEN " + strings.ToUpper(plural(n, "draft"))
+	}
+	return title
+}
+
+func (m model) draftTitle() string {
 	where := ""
 	if m.inThread {
 		where = " IN THREAD"

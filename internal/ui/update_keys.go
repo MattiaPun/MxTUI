@@ -252,10 +252,9 @@ func (m *model) showRoom(room matrix.Room) tea.Cmd {
 	m.closeThread()
 	if room.ID != m.openRoom {
 		clear(m.revealed)
-		m.replyTo, m.editing, m.cursorMsg, m.anchor = "", "", "", ""
-		m.composer.Reset()
+		m.cursorMsg, m.anchor = "", ""
+		m.changePlace(func() { m.openRoom = room.ID })
 	}
-	m.openRoom = room.ID
 	m.scroll = 0
 	m.status = ""
 	delete(m.atStart, room.ID) // Retry history that failed before

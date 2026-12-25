@@ -38,8 +38,7 @@ func (m *model) swapPane() {
 // setPane makes the thread or the room the active pane.
 func (m *model) setPane(thread bool) {
 	if m.inThread != thread {
-		m.swapPane()
-		m.replyTo = "" // Points into the pane we leave
+		m.changePlace(m.swapPane)
 	}
 }
 

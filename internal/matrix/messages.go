@@ -1,6 +1,7 @@
 package matrix
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"regexp"
@@ -33,7 +34,11 @@ type Draft struct {
 	ReplyTo string // Event ID
 	Thread  string // Event ID of the thread root
 	EditOf  string // Event ID of the own message to replace
+	Txn     string // From NewTxn; the same one again does not send twice
 }
+
+// NewTxn makes a transaction ID for a Draft.
+func (c *Client) NewTxn() string { return c.cli.TxnID() }
 
 // A user ID at the start or after whitespace. The server part stops at
 // characters that cannot be in a server name.
@@ -69,7 +74,7 @@ func (c *Client) renderDraft(roomID id.RoomID, d Draft) event.MessageEventConten
 // local echo that the server's event replaces.
 func (c *Client) Send(ctx context.Context, roomID string, d Draft) error {
 	rid := id.RoomID(roomID)
-	txn := c.cli.TxnID()
+	txn := cmp.Or(d.Txn, c.NewTxn())
 	req, err := c.sendRequest(rid, txn)
 	if err != nil {
 		return err

@@ -89,9 +89,10 @@ func (m model) composerKeys(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch {
 	case keyMatches(key, kb.Cancel):
 		if m.editing != "" {
-			m.composer.Reset()
+			m.nextDraft()
+		} else {
+			m.replyTo = ""
 		}
-		m.replyTo, m.editing = "", ""
 		m.leaveComposer()
 		return m, m.stopTyping()
 	case keyMatches(key, kb.Send):
@@ -154,7 +155,11 @@ func (m model) submit() (tea.Model, tea.Cmd) {
 			return m, stop // Keep the text to fix it
 		}
 		if d == nil {
-			m.composer.Reset()
+			if m.editing != "" || m.replyTo == "" {
+				m.nextDraft() // The command took the place of the edited text
+			} else {
+				m.composer.Reset()
+			}
 			return m, tea.Batch(stop, cmd)
 		}
 		draft = *d
@@ -166,10 +171,15 @@ func (m model) submit() (tea.Model, tea.Cmd) {
 	if m.editing != "" {
 		draft.EditOf, draft.ReplyTo, draft.Thread, draft.Emote = m.editing, "", "", m.editEmote
 	}
-	m.replyTo, m.editing = "", ""
-	m.composer.Reset()
+	sent := m.currentDraft()
+	if sent.txn == "" || sent.tried != text {
+		sent.txn, sent.tried = m.client.NewTxn(), text
+	}
+	draft.Txn = sent.txn
+	send := sendCmd(m.client, m.place(), draft, sent)
+	m.nextDraft()
 	m.cursorMsg, m.scroll = "", 0 // Jump to the newest message
-	return m, tea.Batch(stop, sendCmd(m.client, m.openRoom, draft, text))
+	return m, tea.Batch(stop, send)
 }
 
 // parseCommand splits "/name args". "//text" is an escaped slash, not a command.

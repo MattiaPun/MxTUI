@@ -64,9 +64,8 @@ type model struct {
 
 	// Composer
 	composer   textarea.Model
-	replyTo    string // Event ID
-	editing    string // Event ID of the own message being edited
-	editEmote  bool
+	draft      // What the text in the composer is for, see drafts.go
+	drafts     map[place]draft
 	completion completion
 	typingSent time.Time // Last typing notification, zero when not typing
 
@@ -127,6 +126,9 @@ type logoutResultMsg struct {
 type actionResultMsg struct {
 	status string
 	err    error
-	room   string // Failed send: its room and composer text
-	unsent string
+
+	unsent *draft // Failed send, and where it belongs
+	to     place
+
+	unread, unreadID string // Failed read marker: its room and event
 }

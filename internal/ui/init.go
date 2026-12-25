@@ -21,6 +21,7 @@ func InitialModel(send func(tea.Msg)) model {
 		loginInputs: initialLoginInputs(),
 		loginFocus:  inputUser,
 		composer:    newComposer(),
+		drafts:      make(map[place]draft),
 		readSent:    make(map[string]string),
 		revealed:    make(map[string]bool),
 		art:         newArtStore(),

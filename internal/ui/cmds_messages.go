@@ -20,14 +20,14 @@ func action(ok string, fn func(ctx context.Context) error) tea.Cmd {
 	}
 }
 
-// sendCmd sends a draft. On failure the result carries the composer text,
+// sendCmd sends a message. On failure the result carries the draft it was,
 // so it can be put back.
-func sendCmd(client *matrix.Client, roomID string, d matrix.Draft, text string) tea.Cmd {
+func sendCmd(client *matrix.Client, to place, d matrix.Draft, sent draft) tea.Cmd {
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), requestTimeout)
 		defer cancel()
-		if err := client.Send(ctx, roomID, d); err != nil {
-			return actionResultMsg{err: err, room: roomID, unsent: text}
+		if err := client.Send(ctx, to.room, d); err != nil {
+			return actionResultMsg{err: err, to: to, unsent: &sent}
 		}
 		return actionResultMsg{}
 	}
@@ -42,7 +42,13 @@ func redactCmd(client *matrix.Client, roomID, eventID string) tea.Cmd {
 }
 
 func markReadCmd(client *matrix.Client, roomID, eventID string) tea.Cmd {
-	return action("", func(ctx context.Context) error { return client.MarkRead(ctx, roomID, eventID) })
+	return func() tea.Msg {
+		msg := action("", func(ctx context.Context) error { return client.MarkRead(ctx, roomID, eventID) })().(actionResultMsg)
+		if msg.err != nil {
+			msg.unread, msg.unreadID = roomID, eventID
+		}
+		return msg
+	}
 }
 
 func typingCmd(client *matrix.Client, roomID string, typing bool) tea.Cmd {

@@ -196,18 +196,17 @@ func (m model) messageKeys(key string) (tea.Model, tea.Cmd, bool) {
 		if msg.ThreadNote { // The answer belongs in the thread too
 			id := msg.ID
 			load := m.openThread(threadOf(msg))
-			m.replyTo, m.editing = id, ""
+			m.startReply(id)
 			return m, tea.Batch(load, m.focusComposer()), true
 		}
-		m.replyTo, m.editing = msg.ID, ""
+		m.startReply(msg.ID)
 		return m, m.focusComposer(), true
 	case keyMatches(key, kb.Messages.Edit):
 		if !mine || (msg.Kind != matrix.KindText && msg.Kind != matrix.KindEmote) {
 			m.status = "only your own text messages can be edited"
 			return m, nil, true
 		}
-		m.editing, m.editEmote, m.replyTo = msg.ID, msg.Kind == matrix.KindEmote, ""
-		m.composer.SetValue(msg.Body)
+		m.startEdit(msg)
 		return m, m.focusComposer(), true
 	case keyMatches(key, kb.Messages.Delete):
 		m.confirmDelete = msg.ID

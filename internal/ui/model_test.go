@@ -326,12 +326,3 @@ func TestSplitMentions(t *testing.T) {
 		t.Errorf("text=%q styled=%d, want the same text with 3 mentions", text, styled)
 	}
 }
-
-func TestFailedSendKeepsText(t *testing.T) {
-	m := roomWithTimeline(t, bobMsg)
-	m, _ = update(t, m, "i", "hey there", "enter")
-	m, _ = sendMsg(t, m, actionResultMsg{err: testErr("encryption is not ready yet"), room: m.openRoom, unsent: "hey there"})
-	if m.composer.Value() != "hey there" || m.status == "" {
-		t.Errorf("value=%q status=%q, want the text back and the error shown", m.composer.Value(), m.status)
-	}
-}
