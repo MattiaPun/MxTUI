@@ -4,7 +4,7 @@ A lightweight, keyboard-first [Matrix](https://matrix.org) client for the termin
 
 ![MxTUI with a room, a picture and an open thread](docs/screenshot.png)
 
-> Early development. The first version is feature complete (see [PLAN.md](PLAN.md)), but it has seen little use on real accounts yet.
+> Early development. All planned features work (see [PLAN.md](PLAN.md)), but so far MxTUI has only been tested on Linux against a local Tuwunel server. Reports from other homeservers and from macOS and FreeBSD are welcome in the [issues](https://git.punjwani.pm/Mattia/MxTUI/issues).
 
 ## Features
 
@@ -29,15 +29,29 @@ A lightweight, keyboard-first [Matrix](https://matrix.org) client for the termin
 
 ## Install
 
+Download an archive for Linux, macOS or FreeBSD (amd64 or arm64), or a `.deb`, `.rpm` or `.apk` package, from the [releases page](https://git.punjwani.pm/Mattia/MxTUI/releases), and check it against `checksums.txt`:
+
 ```sh
-go install -tags goolm github.com/MattiaPun/MxTUI@latest
+sha256sum --check --ignore-missing checksums.txt
+tar -xzf MxTUI_linux_amd64.tar.gz mxtui
+./mxtui -v
 ```
 
-Or build from source:
+With Nix flakes:
 
 ```sh
+nix run git+https://git.punjwani.pm/Mattia/MxTUI
+```
+
+Or build it from source with Go 1.27 or newer:
+
+```sh
+git clone https://git.punjwani.pm/Mattia/MxTUI.git
+cd MxTUI
 CGO_ENABLED=0 go build -tags goolm -o mxtui .
 ```
+
+`go install -tags goolm git.punjwani.pm/Mattia/MxTUI@latest` works too, but names the binary `MxTUI`. The `goolm` tag is required: it selects the encryption library in pure Go.
 
 ## Usage
 
@@ -187,6 +201,17 @@ Local state lives in `~/.local/share/mxtui` (`crypto.db`, `state.json`); logout 
 ```sh
 go test -tags goolm ./...
 golangci-lint run
+```
+
+Gitea Actions runs the workflows in [.gitea/workflows](.gitea/workflows):
+
+- `ci.yml` checks the formatting, lints, tests and builds every target, on pull requests and on `main`.
+- `nix.yml` builds the flake when the Go modules change. When it fails with a hash mismatch, put the hash after `got:` into `vendorHash` in `flake.nix`.
+- `release.yml` publishes a release with GoReleaser when a version tag is pushed:
+
+```sh
+git tag v0.1.0
+git push origin v0.1.0
 ```
 
 ## License

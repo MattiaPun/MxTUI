@@ -1,6 +1,6 @@
 # MxTUI — Planning Document
 
-> Name: **MxTUI** (module `github.com/MattiaPun/MxTUI`, binary `mxtui`, config `~/.config/mxtui`, env prefix `MXTUI_`). Layout: **Draft C**. Input: vim-like modes. Secrets: `credentials.toml`.
+> Name: **MxTUI** (module `git.punjwani.pm/Mattia/MxTUI`, binary `mxtui`, config `~/.config/mxtui`, env prefix `MXTUI_`). Layout: **Draft C**. Input: vim-like modes. Secrets: `credentials.toml`.
 >
 > Status: phases 0 to 7 done, see section 12. Section 13 is the plan of phase 7.
 
@@ -13,7 +13,7 @@ A lightweight, keyboard-first Matrix client for the terminal. It reuses SubTUI's
 **Goals**
 - Daily-driver Matrix client: DMs, rooms, spaces, E2EE, media, notifications.
 - Same feel as SubTUI: vim-style keys, fully remappable, themeable, mouse optional.
-- One static binary (`CGO_ENABLED=0`), same release targets as SubTUI (linux/darwin/freebsd, amd64/arm64, deb/rpm/apk/brew/nix/AUR).
+- One static binary (`CGO_ENABLED=0`), same release targets as SubTUI (linux/darwin/freebsd, amd64/arm64, deb/rpm/apk/nix).
 - Works on matrix.org, Synapse, Conduit/Conduwuit/Tuwunel, Dendrite.
 - Fast startup on large accounts through **sliding sync** (MSC4186), with classic `/sync` v2 as a fallback.
 - Full **device verification**: SAS emoji, QR, recovery key, and cross-signing trust for other users.
@@ -30,7 +30,7 @@ A lightweight, keyboard-first Matrix client for the terminal. It reuses SubTUI's
 
 | Concern | Choice | Why |
 |---|---|---|
-| Language | Go 1.26 | mautrix v0.34 requires it (SubTUI uses 1.25) |
+| Language | Go 1.27 | mautrix v0.34 uses `encoding/json/v2`, which 1.26 lacks by default |
 | TUI | Bubble Tea v2: `charm.land/bubbletea/v2`, `charm.land/bubbles/v2` (textinput, textarea), `charm.land/lipgloss/v2` | SubTUI is still on v1 |
 | Overlays | `lipgloss/v2` compositor, see `modal.go` | No extra dependency; every popup fits the terminal |
 | Mouse | `lrstanley/bubblezone` | Same as SubTUI |
@@ -203,13 +203,13 @@ Keeps SubTUI's layout: `main.go` at the root, everything else in `internal/`, on
 .
 ├── main.go                      # flags, config, instance lock, tea.Program, start sync goroutine
 ├── go.mod / go.sum
-├── flake.nix / flake.lock       # copy from SubTUI, update hash workflow too
+├── flake.nix / flake.lock       # vendorHash checked by nix.yml
 ├── .goreleaser.yaml             # build tag goolm, CGO_ENABLED=0
-├── .golangci.yml
+├── .golangci.yaml              # build tag goolm for the linter
 ├── README.md / LICENSE
-├── screenshots/
-├── .github/
-│   ├── workflows/{pr.yaml,release.yaml,update-nix-hash.yaml}
+├── docs/screenshot.png
+├── .gitea/
+│   ├── workflows/{ci.yml,nix.yml,release.yml}
 │   └── ISSUE_TEMPLATE/{bug_report.md,feature_request.md}
 └── internal/
     ├── config/                  # was api/config.go in SubTUI; Matrix needs its own api package
@@ -442,7 +442,7 @@ Same approach as SubTUI: plain `go test`, table tests, no framework.
 
 - Copy SubTUI's goreleaser config. Add `flags: [-tags=goolm]` to builds. Package dependencies: none (no `mpv` equivalent), unless phase 0 forces libolm.
 - `ldflags` set `main.version` and `main.commit`, as in SubTUI.
-- Homebrew tap, nfpm (deb/rpm/apk), Nix flake, AUR `-git` package: same channels as SubTUI.
+- The code, CI and releases live on Gitea (`git.punjwani.pm`), see `.gitea/workflows`. GoReleaser publishes archives and nfpm packages (deb/rpm/apk) there; the Nix flake builds from the repository. No Homebrew tap or AUR package yet.
 - Conventional commits.
 
 ---
