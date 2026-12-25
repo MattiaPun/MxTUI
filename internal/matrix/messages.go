@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -236,13 +237,59 @@ func (c *Client) Typing(ctx context.Context, roomID string, typing bool) error {
 	return err
 }
 
-// Join joins a room by alias or ID and returns its ID.
-func (c *Client) Join(ctx context.Context, room string) (string, error) {
-	resp, err := c.cli.JoinRoom(ctx, room, nil)
+// Join joins a room by alias or ID, or accepts an invite, and returns its
+// ID. via names servers to join a room ID through.
+func (c *Client) Join(ctx context.Context, room string, via ...string) (string, error) {
+	resp, err := c.cli.JoinRoom(ctx, room, &mautrix.ReqJoinRoom{Via: via})
 	if err != nil {
 		return "", err
 	}
-	return resp.RoomID.String(), nil
+	c.mu.Lock()
+	var partner id.UserID
+	if r := c.rooms[resp.RoomID]; r != nil && r.InviteDirect && !c.direct[r.ID] {
+		partner = r.Inviter
+	}
+	c.mu.Unlock()
+	if partner != "" {
+		err = c.addDirect(ctx, partner, resp.RoomID)
+	}
+	return resp.RoomID.String(), err
+}
+
+// addDirect records a direct chat in m.direct.
+func (c *Client) addDirect(ctx context.Context, user id.UserID, roomID id.RoomID) error {
+	direct := event.DirectChatsEventContent{}
+	if err := c.cli.GetAccountData(ctx, event.AccountDataDirectChats.Type, &direct); err != nil && errCode(err) != mautrix.MNotFound.ErrCode {
+		return err
+	}
+	if slices.Contains(direct[user], roomID) {
+		return nil
+	}
+	direct[user] = append(direct[user], roomID)
+	return c.cli.SetAccountData(ctx, event.AccountDataDirectChats.Type, &direct)
+}
+
+// findDM returns a joined direct chat that the user is still part of, or "".
+func (c *Client) findDM(ctx context.Context, user id.UserID) (id.RoomID, error) {
+	direct := event.DirectChatsEventContent{}
+	if err := c.cli.GetAccountData(ctx, event.AccountDataDirectChats.Type, &direct); err != nil && errCode(err) != mautrix.MNotFound.ErrCode {
+		return "", err
+	}
+	for _, roomID := range direct[user] {
+		c.mu.Lock()
+		r := c.rooms[roomID]
+		joined := r != nil && !r.Left && !r.Invite
+		c.mu.Unlock()
+		if !joined {
+			continue
+		}
+		var mem event.MemberEventContent
+		if err := c.cli.StateEvent(ctx, roomID, event.StateMember, user.String(), &mem); err == nil &&
+			(mem.Membership == event.MembershipJoin || mem.Membership == event.MembershipInvite) {
+			return roomID, nil
+		}
+	}
+	return "", nil
 }
 
 func (c *Client) Leave(ctx context.Context, roomID string) error {
@@ -265,32 +312,26 @@ func (c *Client) SetTopic(ctx context.Context, roomID, topic string) error {
 	return err
 }
 
-// CreateDM creates an encrypted direct chat with a user and records it in
-// m.direct. DMs are encrypted by default.
+// CreateDM returns the direct chat with a user. Without one it creates an
+// encrypted room and records it in m.direct.
 func (c *Client) CreateDM(ctx context.Context, userID string) (string, error) {
 	uid := id.UserID(userID)
 	if _, _, err := uid.Parse(); err != nil {
 		return "", fmt.Errorf("invalid user ID %q", userID)
 	}
+	if roomID, err := c.findDM(ctx, uid); err != nil || roomID != "" {
+		return roomID.String(), err
+	}
 	resp, err := c.cli.CreateRoom(ctx, &mautrix.ReqCreateRoom{
-		Preset:   "trusted_private_chat",
-		IsDirect: true,
-		Invite:   []id.UserID{uid},
-		InitialState: []*event.Event{{
-			Type:     event.StateEncryption,
-			StateKey: new(string),
-			Content:  event.Content{Parsed: &event.EncryptionEventContent{Algorithm: id.AlgorithmMegolmV1}},
-		}},
+		Preset:       "trusted_private_chat",
+		IsDirect:     true,
+		Invite:       []id.UserID{uid},
+		InitialState: []*event.Event{encryptionState()},
 	})
 	if err != nil {
 		return "", err
 	}
-	direct := event.DirectChatsEventContent{}
-	if err := c.cli.GetAccountData(ctx, event.AccountDataDirectChats.Type, &direct); err != nil && errCode(err) != mautrix.MNotFound.ErrCode {
-		return resp.RoomID.String(), err
-	}
-	direct[uid] = append(direct[uid], resp.RoomID)
-	return resp.RoomID.String(), c.cli.SetAccountData(ctx, event.AccountDataDirectChats.Type, &direct)
+	return resp.RoomID.String(), c.addDirect(ctx, uid, resp.RoomID)
 }
 
 // Members lists the known members of a room, for completion.

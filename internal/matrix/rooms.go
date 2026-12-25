@@ -35,6 +35,15 @@ type roomData struct {
 	Receipts   map[id.UserID]string        // m.read receipts: user -> event ID
 	UTD        map[id.EventID]*event.Event `json:",omitempty"` // Undecryptable events, retried when their key arrives
 
+	Space        bool
+	Children     map[id.RoomID]bool `json:",omitempty"` // Rooms of a space
+	Favourite    bool
+	LowPriority  bool
+	Power        *event.PowerLevelsEventContent `json:",omitempty"`
+	Create       *event.Event                   `json:",omitempty"` // Names the creators
+	Inviter      id.UserID
+	InviteDirect bool // The invite was for a direct chat
+
 	typing  []id.UserID
 	pending []*event.Event // Edits and reactions whose target is not loaded yet
 }
@@ -182,6 +191,21 @@ func (c *Client) applyState(r *roomData, evt *event.Event) {
 		r.Topic = evt.Content.AsTopic().Topic
 	case event.StateEncryption:
 		r.Encrypted = true
+	case event.StateCreate:
+		r.Space = evt.Content.AsCreate().Type == event.RoomTypeSpace
+		r.Create = evt
+	case event.StatePowerLevels:
+		r.Power = evt.Content.AsPowerLevels()
+	case event.StateSpaceChild:
+		child := id.RoomID(evt.GetStateKey())
+		if len(evt.Content.AsSpaceChild().Via) == 0 {
+			delete(r.Children, child) // Removed from the space
+			break
+		}
+		if r.Children == nil {
+			r.Children = make(map[id.RoomID]bool)
+		}
+		r.Children[child] = true
 	case event.StateMember:
 		mem := evt.Content.AsMember()
 		uid := id.UserID(evt.GetStateKey())
@@ -191,6 +215,9 @@ func (c *Client) applyState(r *roomData, evt *event.Event) {
 		if uid == c.cli.UserID {
 			r.Invite = mem.Membership == event.MembershipInvite
 			r.Left = mem.Membership == event.MembershipLeave || mem.Membership == event.MembershipBan
+			if r.Invite {
+				r.Inviter, r.InviteDirect = evt.Sender, mem.IsDirect
+			}
 		}
 	}
 }
@@ -491,16 +518,19 @@ func (r *roomData) computeName(me id.UserID) string {
 	return "Empty room"
 }
 
+// isDirect trusts both sources: is_dm goes stale when m.direct changes, as
+// sliding sync only sends it with other news of the room. Caller holds c.mu.
+func (c *Client) isDirect(r *roomData) bool {
+	return c.direct[r.ID] || (r.IsDirect != nil && *r.IsDirect) || (r.Invite && r.InviteDirect)
+}
+
 // snapshot returns the room list sorted by activity. Caller holds c.mu.
 func (c *Client) snapshot() []Room {
 	rooms := make([]Room, 0, len(c.rooms))
+	spaces := c.spacesOf()
 	for _, r := range c.rooms {
 		if r.Left {
 			continue
-		}
-		isDirect := c.direct[r.ID]
-		if r.IsDirect != nil {
-			isDirect = *r.IsDirect
 		}
 		rooms = append(rooms, Room{
 			ID:         r.ID.String(),
@@ -509,12 +539,19 @@ func (c *Client) snapshot() []Room {
 			Alias:      r.Alias,
 			Unread:     r.Unread,
 			Highlight:  r.Highlight,
-			IsDirect:   isDirect,
+			IsDirect:   c.isDirect(r),
 			Encrypted:  r.Encrypted,
 			Invite:     r.Invite,
 			Order:      r.Order,
 			MemberSize: r.MemberSize,
 			Typing:     r.typingNames(c.cli.UserID),
+
+			Space:       r.Space,
+			Spaces:      spaces[r.ID],
+			Favourite:   r.Favourite,
+			LowPriority: r.LowPriority,
+			Notify:      c.notifyLevel[r.ID],
+			Inviter:     r.Inviter.String(),
 		})
 	}
 	sort.SliceStable(rooms, func(i, j int) bool {

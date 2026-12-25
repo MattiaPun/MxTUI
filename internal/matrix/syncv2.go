@@ -132,6 +132,7 @@ func (c *Client) applyV2(resp *mautrix.RespSync) {
 		for _, evt := range room.Ephemeral.Events {
 			c.applyEphemeral(roomID, evt)
 		}
+		c.applyRoomAccountData(roomID, room.AccountData.Events)
 	}
 	for roomID, room := range resp.Rooms.Invite {
 		c.applyRoom(roomID, roomUpdate{state: room.State.Events})
@@ -144,9 +145,13 @@ func (c *Client) applyV2(resp *mautrix.RespSync) {
 	c.emit()
 }
 
-// applyAccountData reads m.direct from global account data. Caller holds c.mu.
+// applyAccountData reads m.direct and m.push_rules from global account data. Caller holds c.mu.
 func (c *Client) applyAccountData(events []*event.Event) {
 	for _, evt := range events {
+		if evt.Type.Type == event.AccountDataPushRules.Type {
+			c.applyPushRules(evt.Content.VeryRaw)
+			continue
+		}
 		if evt.Type.Type != event.AccountDataDirectChats.Type {
 			continue
 		}

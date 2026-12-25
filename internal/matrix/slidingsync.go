@@ -30,6 +30,7 @@ var listRequiredState = [][2]string{
 	{"m.room.canonical_alias", ""},
 	{"m.room.create", ""},
 	{"m.room.power_levels", ""},
+	{"m.space.child", "*"},
 	{"m.room.member", "$ME"},
 }
 
@@ -51,6 +52,11 @@ type ssList struct {
 	Ranges        [][2]int    `json:"ranges"`
 	RequiredState [][2]string `json:"required_state"`
 	TimelineLimit int         `json:"timeline_limit"`
+	Filters       *ssFilters  `json:"filters,omitempty"`
+}
+
+type ssFilters struct {
+	RoomTypes []event.RoomType `json:"room_types,omitempty"`
 }
 
 type ssRoomSub struct {
@@ -92,7 +98,8 @@ type ssExtensionsResponse struct {
 		OTKCount    *mautrix.OTKCount   `json:"device_one_time_keys_count"`
 	} `json:"e2ee"`
 	AccountData *struct {
-		Global []*event.Event `json:"global"`
+		Global []*event.Event               `json:"global"`
+		Rooms  map[id.RoomID][]*event.Event `json:"rooms"`
 	} `json:"account_data"`
 	Receipts *ssEphemeral `json:"receipts"`
 	Typing   *ssEphemeral `json:"typing"`
@@ -134,6 +141,9 @@ func (s *slidingState) request() ssRequest {
 	}
 	req := ssRequest{Lists: map[string]ssList{
 		"all": {Ranges: [][2]int{{0, s.end}}, RequiredState: listRequiredState, TimelineLimit: 1},
+		// Quiet spaces sit far down the list, but the rail shows all of them
+		"spaces": {Ranges: [][2]int{{0, slidingPageSize - 1}}, RequiredState: listRequiredState, TimelineLimit: 1,
+			Filters: &ssFilters{RoomTypes: []event.RoomType{event.RoomTypeSpace}}},
 	}}
 	req.Extensions.AccountData = &ssEnabled{Enabled: true}
 	req.Extensions.Receipts = &ssEnabled{Enabled: true}
@@ -285,6 +295,11 @@ func (c *Client) applySliding(resp *ssResponse) []*event.Event {
 		}
 	}
 
+	if ad := resp.Extensions.AccountData; ad != nil {
+		for roomID, events := range ad.Rooms {
+			c.applyRoomAccountData(roomID, events)
+		}
+	}
 	for _, ext := range []*ssEphemeral{resp.Extensions.Receipts, resp.Extensions.Typing} {
 		if ext != nil {
 			for roomID, evt := range ext.Rooms {
@@ -381,7 +396,7 @@ func (c *Client) LoadMoreRooms() {
 }
 
 // LoadAllRooms widens the sliding window to every room, so the room filter
-// can match rooms that were never scrolled in. The window stays wide.
+// and the spaces can show rooms that were never scrolled in. The window stays wide.
 // ponytail: one large response on accounts with thousands of rooms; switch to
 // a server-side name filter once servers honour one (Tuwunel ignores
 // room_name_like).

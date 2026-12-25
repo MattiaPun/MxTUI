@@ -37,18 +37,19 @@ type Client struct {
 	cli  *mautrix.Client
 	send func(any)
 
-	mu        sync.Mutex
-	saveMu    sync.Mutex // Serializes state file writes
-	rooms     map[id.RoomID]*roomData
-	direct    map[id.RoomID]bool
-	mode      string
-	lastErr   string
-	changed   map[string]bool
-	notify    chan struct{}
-	slide     slidingState
-	nextBatch string // /sync v2 token, saved with the room state
-	dirty     bool   // Room state changed since the last save
-	cryptoErr string // Shown while encryption could not start
+	mu          sync.Mutex
+	saveMu      sync.Mutex // Serializes state file writes
+	rooms       map[id.RoomID]*roomData
+	direct      map[id.RoomID]bool
+	mode        string
+	notifyLevel map[id.RoomID]string // From m.push_rules, only rooms that differ from the default
+	lastErr     string
+	changed     map[string]bool
+	notify      chan struct{}
+	slide       slidingState
+	nextBatch   string // /sync v2 token, saved with the room state
+	dirty       bool   // Room state changed since the last save
+	cryptoErr   string // Shown while encryption could not start
 
 	pickleKey string
 	crypto    *cryptohelper.CryptoHelper // nil until sync starts, or when it failed

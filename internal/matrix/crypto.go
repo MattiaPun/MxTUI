@@ -406,11 +406,7 @@ func (c *Client) DMPartner(roomID string) string {
 	if !ok {
 		return ""
 	}
-	isDirect := c.direct[r.ID]
-	if r.IsDirect != nil {
-		isDirect = *r.IsDirect
-	}
-	if !isDirect && r.MemberSize != 2 {
+	if !c.isDirect(r) && r.MemberSize != 2 {
 		return ""
 	}
 	for _, h := range r.Heroes {

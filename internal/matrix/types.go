@@ -17,6 +17,13 @@ type Room struct {
 	Order      int64 // Higher is more recent
 	MemberSize int
 	Typing     []string // Names of others typing now
+
+	Space       bool     // A space, not a room to talk in
+	Spaces      []string // IDs of the joined spaces that contain it
+	Favourite   bool
+	LowPriority bool
+	Notify      string // NotifyMentions, NotifyMuted or empty for the default
+	Inviter     string // User ID of who invited us
 }
 
 type MessageKind int
@@ -58,6 +65,11 @@ type Reaction struct {
 type Member struct {
 	ID   string
 	Name string
+
+	// Only set by RoomInfo
+	Membership string // join, invite, knock or ban
+	Power      int    // math.MaxInt for a creator of a version 12 room
+	Verified   bool
 }
 
 // Shield is the per-message encryption marker.
