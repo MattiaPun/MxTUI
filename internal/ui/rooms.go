@@ -6,7 +6,6 @@ import (
 	"log"
 	"slices"
 	"strings"
-	"unicode"
 
 	"github.com/MattiaPun/MxTUI/internal/config"
 	"github.com/MattiaPun/MxTUI/internal/matrix"
@@ -402,18 +401,6 @@ func roomRows(rooms []matrix.Room) []int {
 	return rows
 }
 
-// oneLine makes text from other users safe for a single line: no line
-// breaks and no control characters, which could be terminal escapes.
-func oneLine(s string) string {
-	s = strings.Join(strings.Fields(s), " ")
-	return strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) {
-			return -1
-		}
-		return r
-	}, s)
-}
-
 // --- KEYS ---
 
 func (m model) railKeys(key string) (tea.Model, tea.Cmd) {
@@ -523,7 +510,7 @@ func (m model) targetKeys(key string) (tea.Model, tea.Cmd, bool) {
 		if mute {
 			status = "muted "
 		}
-		return m, action(status+oneLine(room.Name), func(ctx context.Context) error { return client.SetMuted(ctx, room.ID, mute) }), true
+		return m, action(status+matrix.OneLine(room.Name), func(ctx context.Context) error { return client.SetMuted(ctx, room.ID, mute) }), true
 	case keyMatches(key, kb.MarkRead):
 		return m, action("marked as read", func(ctx context.Context) error { return client.MarkRoomRead(ctx, room.ID) }), true
 	}

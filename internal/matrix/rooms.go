@@ -375,14 +375,14 @@ func pills(content *event.MessageEventContent) []string {
 }
 
 func (r *roomData) displayName(uid id.UserID) string {
-	if name := r.Members[uid]; name != "" {
+	if name := OneLine(r.Members[uid]); name != "" {
 		return name
 	}
 	local, _, _ := uid.Parse()
 	if local == "" {
-		return uid.String()
+		return OneLine(uid.String())
 	}
-	return local
+	return OneLine(local)
 }
 
 // convert turns a timeline event into a Message. Unknown types are skipped.
@@ -534,9 +534,9 @@ func (c *Client) snapshot() []Room {
 		}
 		rooms = append(rooms, Room{
 			ID:         r.ID.String(),
-			Name:       r.computeName(c.cli.UserID),
-			Topic:      r.Topic,
-			Alias:      r.Alias,
+			Name:       OneLine(r.computeName(c.cli.UserID)),
+			Topic:      clean(r.Topic),
+			Alias:      OneLine(r.Alias),
 			Unread:     r.Unread,
 			Highlight:  r.Highlight,
 			IsDirect:   c.isDirect(r),
@@ -614,11 +614,18 @@ func (c *Client) Timeline(roomID string) []Message {
 	// Names resolve late: member state can arrive after the message
 	for i := range msgs {
 		msgs[i].SenderName = r.displayName(id.UserID(msgs[i].Sender))
+		msgs[i].Body = clean(msgs[i].Body)
+		if ps := msgs[i].Pills; ps != nil {
+			msgs[i].Pills = make([]string, len(ps))
+			for j, p := range ps {
+				msgs[i].Pills[j] = clean(p)
+			}
+		}
 		// Sync changes reactions in place while the UI renders the copy
 		if rs := msgs[i].Reactions; rs != nil {
 			msgs[i].Reactions = make([]Reaction, len(rs))
 			for j, re := range rs {
-				msgs[i].Reactions[j] = Reaction{Key: re.Key, Events: maps.Clone(re.Events)}
+				msgs[i].Reactions[j] = Reaction{Key: OneLine(re.Key), Events: maps.Clone(re.Events)}
 			}
 		}
 	}

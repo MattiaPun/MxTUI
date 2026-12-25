@@ -184,7 +184,7 @@ func (m model) devicesView() []string {
 		if d.Verified {
 			mark = specialStyle.Render("verified  ")
 		}
-		name := d.Name
+		name := matrix.OneLine(d.Name)
 		if name == "" {
 			name = d.ID
 		}
@@ -267,7 +267,7 @@ func (m model) verifyView() string {
 		lines = []string{specialStyle.Bold(true).Render("Verified"), "", what, "", subtleStyle.Render("[enter] Close")}
 
 	case matrix.VerifyCancelled:
-		lines = []string{warningStyle.Bold(true).Render("Verification ended"), "", v.Reason, "", subtleStyle.Render("[enter] Close")}
+		lines = []string{warningStyle.Bold(true).Render("Verification ended"), "", matrix.OneLine(v.Reason), "", subtleStyle.Render("[enter] Close")}
 	}
 	return strings.Join(lines, "\n")
 }

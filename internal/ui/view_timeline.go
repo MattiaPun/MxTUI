@@ -25,7 +25,7 @@ func (m model) timelineContent() string {
 	if room == nil {
 		hint := subtleStyle.Render("Select a room with enter.")
 		if m.syncErr != "" {
-			hint = warningStyle.Render(m.syncErr)
+			hint = warningStyle.Render(matrix.OneLine(m.syncErr))
 		}
 		return header + "\n\n" + hint
 	}
@@ -78,7 +78,7 @@ func (m model) timelineHeader(width int) string {
 		right = append(right, warningStyle.Render("unverified session ("+join(config.AppConfig.Keybinds.Other.VerifySession)+")"))
 	}
 	if m.status != "" {
-		right = append(right, warningStyle.Render(ansi.Truncate(m.status, width/2, "…")))
+		right = append(right, warningStyle.Render(ansi.Truncate(matrix.OneLine(m.status), width/2, "…")))
 	}
 	switch m.syncMode {
 	case matrix.ModeOffline:

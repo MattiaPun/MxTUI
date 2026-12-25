@@ -23,7 +23,7 @@ func (m model) railContent(height int) string {
 		if s.ID == m.rs.space {
 			selected = len(entries)
 		}
-		entries = append(entries, entry{s.ID, strings.ToUpper(oneLine(s.Name))})
+		entries = append(entries, entry{s.ID, strings.ToUpper(matrix.OneLine(s.Name))})
 	}
 	unread := make(map[string]bool)
 	for _, r := range m.rooms {
@@ -61,7 +61,7 @@ func (m model) roomPopup() string {
 	s.input.Width = min(s.input.Width, width-lipgloss.Width(s.input.Prompt)-1) // One cell for the cursor
 	name := "this room"
 	if room := m.roomByID(s.room); room != nil {
-		name = oneLine(room.Name)
+		name = matrix.OneLine(room.Name)
 	}
 	name = ansi.Truncate(name, width-16, "…")
 
@@ -80,7 +80,7 @@ func (m model) roomPopup() string {
 			} else if room.IsDirect {
 				what = "a direct chat"
 			}
-			lines = append(lines, "", oneLine(room.Inviter)+" invited you to "+what+".")
+			lines = append(lines, "", matrix.OneLine(room.Inviter)+" invited you to "+what+".")
 		}
 		keys = "[y] Join   [n] Decline   [esc] Later"
 
@@ -103,12 +103,12 @@ func (m model) roomPopup() string {
 			promptDM: "New direct chat", promptInvite: "Invite to " + name,
 			promptKick: "Remove " + s.user, promptBan: "Ban " + s.user,
 		}[s.prompt]
-		lines = []string{title.Render(oneLine(head)), "", s.input.View()}
+		lines = []string{title.Render(matrix.OneLine(head)), "", s.input.View()}
 		keys = "[enter] Confirm   [esc] Cancel"
 	}
 
 	if s.err != "" {
-		lines = append(lines, "", warningStyle.Width(width).Render(oneLine(s.err)))
+		lines = append(lines, "", warningStyle.Width(width).Render(matrix.OneLine(s.err)))
 	}
 	if s.busy {
 		keys = "Working..."
@@ -145,9 +145,9 @@ func (m model) directoryLines(width int) []string {
 		if r.Joined {
 			right = "joined"
 		}
-		text := oneLine(r.Name)
+		text := matrix.OneLine(r.Name)
 		if r.Topic != "" {
-			text += " · " + oneLine(r.Topic)
+			text += " · " + matrix.OneLine(r.Topic)
 		}
 		text = ansi.Truncate(text, max(width-3-lipgloss.Width(right), 1), "…")
 		gap := strings.Repeat(" ", max(width-2-lipgloss.Width(text)-lipgloss.Width(right), 1))
@@ -212,17 +212,17 @@ func (m model) infoContent(width, height int) string {
 		return subtleStyle.Render(lipgloss.NewStyle().Width(15).Render(name)) + value
 	}
 
-	lines := []string{lipgloss.NewStyle().Bold(true).Render(oneLine(room.Name)), ""}
+	lines := []string{lipgloss.NewStyle().Bold(true).Render(matrix.OneLine(room.Name)), ""}
 	if room.Topic != "" {
-		topic := strings.Split(lipgloss.NewStyle().Width(max(width-15, 10)).Render(oneLine(room.Topic)), "\n")
+		topic := strings.Split(lipgloss.NewStyle().Width(max(width-15, 10)).Render(matrix.OneLine(room.Topic)), "\n")
 		for i, line := range topic[:min(len(topic), 3)] {
 			lines = append(lines, field([]string{"Topic", "", ""}[i], line))
 		}
 	}
 	if room.Alias != "" {
-		lines = append(lines, field("Address", oneLine(room.Alias)))
+		lines = append(lines, field("Address", matrix.OneLine(room.Alias)))
 	}
-	lines = append(lines, field("ID", oneLine(room.ID)))
+	lines = append(lines, field("ID", matrix.OneLine(room.ID)))
 	encryption := "not encrypted"
 	if room.Encrypted {
 		encryption = "end-to-end encrypted"
@@ -247,7 +247,7 @@ func (m model) infoContent(width, height int) string {
 	keys := []string{"[esc] Close", "[" + join(kb.Rooms.ToggleMute) + "] Mute", "[" + join(kb.Rooms.ToggleFavourite) + "] Favourite", "[" + join(kb.Rooms.LeaveRoom) + "] Leave"}
 	switch {
 	case s.err != "":
-		lines = append(lines, warningStyle.Render(oneLine(s.err)))
+		lines = append(lines, warningStyle.Render(matrix.OneLine(s.err)))
 	case !s.loaded:
 		lines = append(lines, subtleStyle.Render("Loading members..."))
 	default:
@@ -286,7 +286,7 @@ func (m model) infoContent(width, height int) string {
 		}
 	}
 
-	footer := append([]string{warningStyle.Render(oneLine(m.status))}, wrap(subtleStyle.Render(strings.Join(keys, "  ")), width)...)
+	footer := append([]string{warningStyle.Render(matrix.OneLine(m.status))}, wrap(subtleStyle.Render(strings.Join(keys, "  ")), width)...)
 	body := max(height-len(footer), 0)
 	for len(lines) < body {
 		lines = append(lines, "")
@@ -325,7 +325,7 @@ func memberLine(mem matrix.Member, presence string, selected bool, width int) st
 		right = append(right, role)
 	}
 	rightText := strings.Join(right, "  ")
-	name := nickStyle(mem.ID).Render(oneLine(mem.Name)) + subtleStyle.Render("  "+oneLine(mem.ID))
+	name := nickStyle(mem.ID).Render(matrix.OneLine(mem.Name)) + subtleStyle.Render("  "+matrix.OneLine(mem.ID))
 	name = ansi.Truncate(name, max(width-5-lipgloss.Width(rightText), 1), "…")
 	gap := strings.Repeat(" ", max(width-4-lipgloss.Width(name)-lipgloss.Width(rightText), 1))
 	return cursor + dot + name + gap + rightText

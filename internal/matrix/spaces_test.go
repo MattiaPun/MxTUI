@@ -149,3 +149,29 @@ func TestJoinDirectInvite(t *testing.T) {
 		t.Errorf("m.direct = %s", saved)
 	}
 }
+
+// Names, topics and messages of others must not reach the terminal with
+// escape sequences in them.
+func TestRemoteTextIsClean(t *testing.T) {
+	c := testClient(t)
+	const evil = `\u001b]0;x\u0007\u001b[2J\r\u009b5m`
+	c.applyRoom(roomID, roomUpdate{state: events(t,
+		`{"type":"m.room.name","state_key":"","content":{"name":"room`+evil+`\nb"}}`,
+		`{"type":"m.room.topic","state_key":"","content":{"topic":"topic`+evil+`"}}`,
+		`{"type":"m.room.member","state_key":"@bob:x","sender":"@bob:x","content":{"membership":"join","displayname":"Bob`+evil+`"}}`),
+		Timeline: events(t,
+			`{"type":"m.room.message","event_id":"$1","sender":"@bob:x","content":{"msgtype":"m.text","body":"one`+evil+`\ntwo\tthree"}}`,
+			`{"type":"m.reaction","event_id":"$2","sender":"@bob:x","content":{"m.relates_to":{"rel_type":"m.annotation","event_id":"$1","key":"k`+evil+`"}}}`)})
+	r, msgs := byID(c.snapshot(), roomID.String()), c.Timeline(roomID.String())
+	if len(msgs) != 1 || len(msgs[0].Reactions) != 1 {
+		t.Fatalf("timeline: %+v", msgs)
+	}
+	if r.Name != "room]0;x[2J 5m b" || msgs[0].Body != "one]0;x[2J5m\ntwo\tthree" {
+		t.Errorf("name=%q body=%q", r.Name, msgs[0].Body)
+	}
+	for _, s := range []string{r.Name, r.Topic, msgs[0].SenderName, msgs[0].Body, msgs[0].Reactions[0].Key} {
+		if strings.ContainsAny(s, "\x1b\x07\r\u009b") {
+			t.Errorf("control characters left in %q", s)
+		}
+	}
+}

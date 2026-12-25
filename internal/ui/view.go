@@ -139,7 +139,7 @@ func (m model) roomListContent(width int) string {
 	}
 	name := "HOME"
 	if space := m.roomByID(m.rs.space); space != nil {
-		name = strings.ToUpper(oneLine(space.Name))
+		name = strings.ToUpper(matrix.OneLine(space.Name))
 	}
 	if !m.layout().rail && len(m.spaces()) > 0 {
 		name = "< " + ansi.Truncate(name, max(width-4, 1), "…") + " >" // Stands in for the rail
