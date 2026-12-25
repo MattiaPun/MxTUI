@@ -192,10 +192,10 @@ func (c *Client) confirmEcho(roomID id.RoomID, txn, eventID string) {
 		}
 	} else {
 		echo.ID, echo.Pending = eventID, false
-		if r.sent == nil {
-			r.sent = make(map[string]bool)
+		if r.Sent == nil {
+			r.Sent = make(map[string]bool)
 		}
-		r.sent[eventID] = true
+		r.Sent[eventID] = true
 		r.countReply(*echo)
 		c.retryPending(r) // A fast reaction may have arrived first
 	}

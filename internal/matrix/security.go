@@ -232,7 +232,8 @@ func (c *Client) SetupCrossSigning(ctx context.Context, password string) error {
 	if err != nil {
 		return err
 	}
-	if len(keys) > 0 {
+	// With the private keys here, it was our own try that failed halfway
+	if len(keys) > 0 && c.mach.CrossSigningKeys == nil {
 		c.sendStatus(ctx)
 		return errors.New("another session set up encryption already: verify this session with it or with the recovery key")
 	}

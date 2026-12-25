@@ -167,6 +167,15 @@ func TestOwnMessageDoesNotHideGap(t *testing.T) {
 	c.applyRoom(roomID, roomUpdate{Timeline: events(t, msgAt(1), msgAt(2))})
 	c.echo(roomID, Message{ID: "txn", Sender: "@me:example.org", Pending: true})
 	c.confirmEcho(roomID, "txn", "$9")
+	// Also when MxTUI restarts in between
+	data, err := json.Marshal(c.rooms[roomID])
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.rooms[roomID] = &roomData{}
+	if err := json.Unmarshal(data, c.rooms[roomID]); err != nil {
+		t.Fatal(err)
+	}
 	c.applyRoom(roomID, roomUpdate{limited: true, PrevBatch: "before9", Timeline: events(t, msgAt(9))})
 	if got := loaded(c); got != "$9" || c.rooms[roomID].PrevBatch != "before9" {
 		t.Errorf("timeline %s, prev_batch %q: 3 to 8 can never load", got, c.rooms[roomID].PrevBatch)

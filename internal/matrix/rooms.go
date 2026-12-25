@@ -49,12 +49,12 @@ type roomData struct {
 	MentionAt    int64                `json:",omitempty"` // Time of the newest of them
 	LastEvent    id.EventID           `json:",omitempty"` // Newest event sync brought, of any type
 	ReadAt       int64                `json:",omitempty"` // Time of our newest read receipt
+	Sent         map[string]bool      `json:",omitempty"` // Own messages the server took, but sync did not bring yet
 
 	typing  []id.UserID
 	pending []*event.Event       // Edits and reactions whose target is not loaded yet
 	threads map[string][]Message // Loaded thread messages from before Timeline, by root
 	late    map[id.EventID]bool  // New undecryptable messages, to judge once readable; true may notify
-	sent    map[string]bool      // Own messages the server took, but sync did not bring yet
 }
 
 // roomUpdate is one room's slice of a sync response, from either sync API.
@@ -135,7 +135,7 @@ func (c *Client) applyRoom(roomID id.RoomID, u roomUpdate) {
 	for i, evt := range u.Timeline {
 		evt.RoomID = roomID
 		r.LastEvent = evt.ID
-		delete(r.sent, evt.ID.String())
+		delete(r.Sent, evt.ID.String())
 		parse(evt)
 		if evt.StateKey != nil {
 			c.applyState(r, evt)
@@ -215,7 +215,7 @@ func (r *roomData) misses(batch []*event.Event) bool {
 	}
 	known := map[string]bool{r.LastEvent.String(): true}
 	for _, m := range r.Timeline {
-		known[m.ID] = !r.sent[m.ID]
+		known[m.ID] = !r.Sent[m.ID]
 	}
 	return !slices.ContainsFunc(batch, func(evt *event.Event) bool { return known[evt.ID.String()] })
 }

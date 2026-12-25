@@ -135,6 +135,24 @@ func TestBootstrapKeepsIdentity(t *testing.T) {
 	}
 }
 
+// A setup that failed halfway published our own keys: they must not stop the
+// next try.
+func TestSetupAgain(t *testing.T) {
+	c, s := secClient(t)
+	ctx := context.Background()
+	s.fail = "/account_data/m.secret_storage.default_key"
+	if err := c.SetupCrossSigning(ctx, "pw"); err == nil {
+		t.Fatal("error hidden")
+	}
+	s.fail = ""
+	if err := c.SetupCrossSigning(ctx, "pw"); err != nil {
+		t.Fatal(err)
+	}
+	if !c.Security().Verified || s.versions != 1 {
+		t.Errorf("verified %v, %d backups", c.Security().Verified, s.versions)
+	}
+}
+
 // The password prompt can wait while another session does the setup.
 func TestSetupKeepsOtherIdentity(t *testing.T) {
 	c, s := secClient(t)

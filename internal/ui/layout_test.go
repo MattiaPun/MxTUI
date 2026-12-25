@@ -264,6 +264,7 @@ func TestKittyCellsSurvive(t *testing.T) {
 		t.Fatal(err)
 	}
 	m = feed(m, artMsg{store: m.art, key: artKey{"mxc://x/y", w, h}, lines: lines})
+	m.atStart["!a"] = true // The client does not have this room: a page of history empties it
 	fills(t, "kitty", m)
 
 	var out bytes.Buffer
