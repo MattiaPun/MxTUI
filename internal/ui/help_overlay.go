@@ -3,6 +3,7 @@ package ui
 import (
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 
 	"charm.land/lipgloss/v2"
@@ -66,10 +67,24 @@ func fillColumns(blocks [][]string, n int) [][]string {
 
 const helpWidth = 3*helpColumn + 2*2
 
-// helpLines is the whole help text, and the number of lines that fit: the
-// title, the hints and the blank lines around them take four.
+// helpHints names the first key of each binding that works in the help.
+func helpHints() []string {
+	kb := config.AppConfig.Keybinds
+	var hints []string
+	if keys := slices.Concat(kb.Global.Back, kb.Global.Quit, kb.Global.Help); len(keys) > 0 {
+		hints = append(hints, "["+keys[0]+"] Close")
+	}
+	if up, down := kb.Navigation.Up, kb.Navigation.Down; len(up) > 0 && len(down) > 0 {
+		hints = append(hints, "["+up[0]+"/"+down[0]+"] Scroll")
+	}
+	return hints
+}
+
+// helpLines is the whole help text, and the number of lines that fit between
+// the title, the hints and the two blank lines.
 func (m model) helpLines() ([]string, int) {
 	inner := m.popupWidth(helpWidth)
+	hints := len(flow(append(helpHints(), "100-100/100"), inner)) // With room for the position
 	width := min(helpColumn, inner)
 	cols := fillColumns(helpSections(width), max((inner+2)/(helpColumn+2), 1))
 	parts := make([]string, 0, 2*len(cols))
@@ -79,7 +94,7 @@ func (m model) helpLines() ([]string, int) {
 		}
 		parts = append(parts, lipgloss.NewStyle().Width(width).Render(strings.Join(col, "\n")))
 	}
-	return strings.Split(lipgloss.JoinHorizontal(lipgloss.Top, parts...), "\n"), max(m.popupHeight()-4, 1)
+	return strings.Split(lipgloss.JoinHorizontal(lipgloss.Top, parts...), "\n"), max(m.popupHeight()-3-hints, 1)
 }
 
 func (m *model) scrollHelp(key string) {
@@ -102,11 +117,13 @@ func (m *model) scrollHelp(key string) {
 
 func (m model) helpPopup() string {
 	lines, height := m.helpLines()
-	hints := []string{"[esc] Close"}
+	hints := helpHints()
 	if len(lines) > height {
 		start := clamp(m.helpScroll, 0, len(lines)-height) // The terminal may have grown
-		hints = append(hints, "[up/down] Scroll", fmt.Sprintf("%d-%d/%d", start+1, start+height, len(lines)))
+		hints = append(hints, fmt.Sprintf("%d-%d/%d", start+1, start+height, len(lines)))
 		lines = lines[start : start+height]
+	} else if len(hints) > 1 {
+		hints = hints[:1] // Nothing to scroll
 	}
 	return m.popup(helpWidth, boldStyle.Render("Keybinds"), lines, hints...)
 }

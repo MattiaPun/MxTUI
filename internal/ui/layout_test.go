@@ -10,6 +10,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/MattiaPun/MxTUI/internal/config"
 	"github.com/MattiaPun/MxTUI/internal/matrix"
 	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/ansi"
@@ -153,6 +154,28 @@ func TestHelpScrolls(t *testing.T) {
 	}
 	if !strings.Contains(ansi.Strip(m.render()), "Logout") {
 		t.Error("the last key is out of reach")
+	}
+}
+
+func TestHelpShowsConfiguredKeys(t *testing.T) {
+	m := resize(testModel(t), minWidth, minHeight)
+	kb := &config.AppConfig.Keybinds
+	kb.Global.Back = []string{"ctrl+shift+backspace"}
+	kb.Navigation.Up, kb.Navigation.Down = []string{"ctrl+shift+up"}, []string{"ctrl+shift+down"}
+	m.showHelp = true
+	fills(t, "long keys", m)
+	view := ansi.Strip(m.helpPopup())
+	for _, want := range []string{"[ctrl+shift+backspace] Close", "[ctrl+shift+up/ctrl+shift+down] Scroll"} {
+		if !strings.Contains(view, want) {
+			t.Errorf("no %q", want)
+		}
+	}
+	if strings.Contains(view, "  …") {
+		t.Error("the hints cut the text")
+	}
+	kb.Global.Back, kb.Navigation.Up = nil, nil
+	if view = ansi.Strip(m.helpPopup()); !strings.Contains(view, "[q] Close") || strings.Contains(view, "Scroll") {
+		t.Error("shows keys that are not set")
 	}
 }
 
