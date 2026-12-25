@@ -98,6 +98,17 @@ func (m model) roomPopup() string {
 		lines = m.createLines(name, width)
 		keys = "[tab] Next   [space] Switch   [enter] Create   [esc] Cancel"
 
+	case ropNotify:
+		lines = []string{title.Render("Notifications of " + name), ""}
+		for i, level := range notifyLevels {
+			cursor := "  "
+			if i == s.idx {
+				cursor = cursorFocusedStyle.Render("> ")
+			}
+			lines = append(lines, cursor+notifyName(level))
+		}
+		keys = "[up/down] Select   [enter] Set   [esc] Cancel"
+
 	case ropPrompt:
 		head := map[int]string{
 			promptDM: "New direct chat", promptInvite: "Invite to " + name,
@@ -243,11 +254,7 @@ func (m model) infoContent(width, height int) string {
 		}
 	}
 	lines = append(lines, field("Encryption", encryption))
-	notify := room.Notify
-	if notify == "" {
-		notify = "account default"
-	}
-	lines = append(lines, field("Notifications", notify))
+	lines = append(lines, field("Notifications", notifyName(room.Notify)))
 	switch {
 	case room.Favourite:
 		lines = append(lines, field("Tag", "favourite"))
@@ -268,7 +275,7 @@ func (m model) infoContent(width, height int) string {
 	}
 	lines = append(lines, "")
 
-	keys := []string{"[esc] Close", "[" + join(kb.Rooms.ToggleMute) + "] Mute", "[" + join(kb.Rooms.ToggleFavourite) + "] Favourite", "[" + join(kb.Rooms.LeaveRoom) + "] Leave"}
+	keys := []string{"[esc] Close", "[" + join(kb.Rooms.Notifications) + "] Notifications", "[" + join(kb.Rooms.ToggleFavourite) + "] Favourite", "[" + join(kb.Rooms.LeaveRoom) + "] Leave"}
 	switch {
 	case s.err != "":
 		lines = append(lines, warningStyle.Render(matrix.OneLine(s.err)))

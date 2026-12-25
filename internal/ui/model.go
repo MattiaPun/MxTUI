@@ -90,6 +90,11 @@ type model struct {
 
 	e2ee e2eeState // Encryption status and popups, see e2ee.go
 	rs   roomState // Spaces, room popups and the room info view, see rooms.go
+
+	blurred bool        // The terminal lost the focus
+	quiet   bool        // Notifications are off for this session
+	search  searchState // Results that replace the room list, see search.go
+	jump    jumpState   // Message to show once its history is loaded, see jump.go
 }
 
 type ContentModel struct {

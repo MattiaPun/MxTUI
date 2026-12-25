@@ -51,6 +51,8 @@ func (m model) handleKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m.loginKeys(msg)
 	}
 
+	m.stopJump() // The user goes on with something else
+
 	if m.e2eeShown() {
 		return m.e2eeKeys(msg)
 	}
@@ -128,6 +130,10 @@ func (m model) handleKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 
+	if next, cmd, ok := m.globalKeys(key); ok {
+		return next, cmd
+	}
+
 	if next, cmd, ok := m.roomActionKeys(key); ok {
 		return next, cmd
 	}
@@ -158,7 +164,7 @@ func (m model) roomKeys(key string) (tea.Model, tea.Cmd) {
 		if m.cursorRooms < len(rooms) {
 			selected = rooms[m.cursorRooms].ID
 		}
-		m.filter.Reset()
+		m.closeSearch()
 		m.cursorRooms = 0
 		m.selectRoom(selected)
 	case keyMatches(key, kb.Messages.Compose):

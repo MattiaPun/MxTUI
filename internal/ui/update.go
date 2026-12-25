@@ -47,6 +47,9 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.fixRoomsOffset()
 		return m, m.maybePaginate()
 
+	case tea.MouseMsg:
+		return m.handleMouse(msg)
+
 	case tea.KeyMsg:
 		return m.handleKeys(msg)
 
@@ -63,6 +66,20 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case threadMsg:
 		m.handleThread(msg)
 		return m, nil
+
+	case tea.FocusMsg:
+		m.blurred = false
+		return m, m.markRead()
+
+	case tea.BlurMsg:
+		m.blurred = true
+		return m, nil
+
+	case searchMsg:
+		return m, m.handleSearch(msg)
+
+	case editorMsg:
+		return m, m.handleEditor(msg)
 
 	case matrix.UpdateMsg:
 		return m.handleSyncUpdate(msg)

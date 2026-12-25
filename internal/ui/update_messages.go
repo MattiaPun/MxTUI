@@ -43,13 +43,13 @@ func (m model) handleSyncUpdate(msg matrix.UpdateMsg) (tea.Model, tea.Cmd) {
 	if m.threadRoot != "" && msg.Gaps[m.openRoom] {
 		reload = loadThreadCmd(m.client, m.openRoom, m.threadRoot)
 	}
-	return m, tea.Batch(m.maybePaginate(), m.markRead(), m.openWhenSynced(), reload)
+	return m, tea.Batch(m.maybePaginate(), m.markRead(), m.openWhenSynced(), m.noticeCmd(msg.Notices), reload)
 }
 
 // markRead moves the read marker to the newest message of the open room.
 func (m *model) markRead() tea.Cmd {
-	if m.client == nil || m.openRoom == "" {
-		return nil
+	if m.client == nil || m.openRoom == "" || m.blurred {
+		return nil // Nobody looks at the room while another window has the focus
 	}
 	newest := m.client.NewestEvent(m.openRoom)
 	if newest == "" || m.readSent[m.openRoom] == newest {
@@ -79,6 +79,7 @@ func (m model) handlePaginateResult(msg paginateResultMsg) (tea.Model, tea.Cmd) 
 		log.Printf("[SYNC] Paginate %s failed: %v", msg.roomID, msg.err)
 		m.status = "history: " + msg.err.Error()
 		m.atStart[msg.roomID] = true // Stop retrying in a loop; reopening the room resets it
+		m.jump = jumpState{}
 		return m, nil
 	}
 	if !msg.more {
@@ -86,6 +87,9 @@ func (m model) handlePaginateResult(msg paginateResultMsg) (tea.Model, tea.Cmd) 
 	}
 	if msg.roomID == m.openRoom && m.client != nil {
 		m.refreshTimeline()
+	}
+	if m.jump.event != "" {
+		return m, m.continueJump()
 	}
 	return m, m.maybePaginate()
 }
@@ -179,6 +183,8 @@ func (m model) handleLogoutResult(msg logoutResultMsg) (tea.Model, tea.Cmd) {
 	m.confirmLogout = false
 	m.e2ee = e2eeState{}
 	m.rs = roomState{}
+	m.closeSearch()
+	m.jump = jumpState{}
 	m.viewMode = viewLogin
 	return m, nil
 }

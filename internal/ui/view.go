@@ -160,6 +160,9 @@ func (m model) BaseView() string {
 }
 
 func (m model) roomListContent(width int) string {
+	if m.filtering && m.search.mode != searchRooms {
+		return m.searchContent(width)
+	}
 	total, unread := 0, 0
 	for _, r := range m.rooms {
 		if m.inSpace(r) {
@@ -176,15 +179,18 @@ func (m model) roomListContent(width int) string {
 	if !m.layout().rail && len(m.spaces()) > 0 {
 		name = "< " + ansi.Truncate(name, max(width-4, 1), "…") + " >" // Stands in for the rail
 	}
+	if m.filtering {
+		name = m.search.title()
+	}
 	header := lipgloss.NewStyle().Bold(true).Render(name)
 	summary := subtleStyle.Render(fmt.Sprintf("%s · %d unread", plural(total, "room"), unread))
-	if m.filtering || m.filter.Value() != "" {
+	if m.filtering || m.roomQuery() != "" {
 		summary = m.filter.View()
 	}
 	rooms := m.roomList()
 
 	lines := []string{header, summary, ""}
-	if len(rooms) == 0 && m.filter.Value() != "" {
+	if len(rooms) == 0 && m.roomQuery() != "" {
 		lines = append(lines, subtleStyle.Render("No matching rooms"))
 		return strings.Join(lines, "\n")
 	}
@@ -230,6 +236,8 @@ func (m model) roomLine(r matrix.Room, i, width int) string {
 		right = subtleStyle.Render("muted")
 	}
 
+	dot := presenceDot(r.Presence)
+	width -= lipgloss.Width(dot)
 	nameWidth := width - lipgloss.Width(cursor) - lipgloss.Width(right) - 1
 	name := ansi.Truncate(r.Name, max(nameWidth, 1), "…")
 	gap := strings.Repeat(" ", max(width-lipgloss.Width(cursor)-lipgloss.Width(name)-lipgloss.Width(right), 1))
@@ -249,7 +257,7 @@ func (m model) roomLine(r matrix.Room, i, width int) string {
 		}
 	}
 
-	return cursor + nameStyle.Render(name) + gap + right
+	return cursor + dot + nameStyle.Render(name) + gap + right
 }
 
 // composerAvatar reports whether the own avatar shows left of the input.

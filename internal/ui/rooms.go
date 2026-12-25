@@ -23,6 +23,7 @@ const (
 	ropDirectory // Join by address, search the directory, browse a space
 	ropCreate    // Create a room or space
 	ropPrompt    // One line of text, see the prompt consts
+	ropNotify    // Notification level of a room
 )
 
 // What a prompt is for.
@@ -481,7 +482,7 @@ func (m model) roomActionKeys(key string) (tea.Model, tea.Cmd, bool) {
 func (m model) targetKeys(key string) (tea.Model, tea.Cmd, bool) {
 	kb := config.AppConfig.Keybinds.Rooms
 	s := &m.rs
-	actions := [][]string{kb.LeaveRoom, kb.RoomInfo, kb.ToggleFavourite, kb.ToggleLowPriority, kb.ToggleMute, kb.MarkRead}
+	actions := [][]string{kb.LeaveRoom, kb.RoomInfo, kb.ToggleFavourite, kb.ToggleLowPriority, kb.ToggleMute, kb.MarkRead, kb.Notifications}
 	if !slices.ContainsFunc(actions, func(b []string) bool { return keyMatches(key, b) }) {
 		return m, nil, false
 	}
@@ -498,6 +499,9 @@ func (m model) targetKeys(key string) (tea.Model, tea.Cmd, bool) {
 	switch {
 	case keyMatches(key, kb.LeaveRoom):
 		s.open(ropLeave, room.ID)
+	case keyMatches(key, kb.Notifications):
+		s.open(ropNotify, room.ID)
+		s.idx = max(slices.Index(notifyLevels, room.Notify), 0)
 	case keyMatches(key, kb.RoomInfo):
 		if s.info != nil {
 			s.info = nil
@@ -564,6 +568,9 @@ func (m model) roomPopupKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 
 	case ropCreate:
 		return m, m.createKeys(msg)
+
+	case ropNotify:
+		return m, m.notifyKeys(key)
 
 	case ropPrompt:
 		if key == "enter" {
@@ -638,23 +645,30 @@ func (m *model) directoryKeys(msg tea.KeyMsg) tea.Cmd {
 			return directoryCmd(m.client, s.room, value)
 		}
 		pick := s.results[s.idx]
+		s.err, s.busy = "", !pick.Joined
 		if pick.Joined {
 			s.open(ropNone, "")
-			s.openNext = pick.ID
-			return m.openWhenSynced()
 		}
-		s.busy, s.err = true, ""
-		target := pick.ID
-		if pick.Alias != "" && len(pick.Via) == 0 {
-			target = pick.Alias // Knows its servers, a bare ID does not
-		}
-		return joinCmd(m.client, target, pick.Via...)
+		return m.openPublic(pick)
 	default:
 		var cmd tea.Cmd
 		s.input, cmd = s.input.Update(msg)
 		return cmd
 	}
 	return nil
+}
+
+// openPublic opens a room of the directory, after joining it when needed.
+func (m *model) openPublic(pick matrix.PublicRoom) tea.Cmd {
+	if pick.Joined {
+		m.rs.openNext = pick.ID
+		return m.openWhenSynced()
+	}
+	target := pick.ID
+	if pick.Alias != "" && len(pick.Via) == 0 {
+		target = pick.Alias // Knows its servers, a bare ID does not
+	}
+	return joinCmd(m.client, target, pick.Via...)
 }
 
 // createRows are the form rows that apply to the current choices.

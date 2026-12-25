@@ -67,7 +67,7 @@ func main() {
 	ui.InitStyles()
 
 	var p *tea.Program
-	p = tea.NewProgram(ui.InitialModel(func(msg tea.Msg) { p.Send(msg) }), tea.WithAltScreen())
+	p = tea.NewProgram(ui.InitialModel(func(msg tea.Msg) { p.Send(msg) }), tea.WithAltScreen(), tea.WithReportFocus())
 
 	if _, err := p.Run(); err != nil {
 		fmt.Println("Error while running program:", err)

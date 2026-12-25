@@ -93,6 +93,12 @@ func (m model) composerKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.composer.InsertString("\n")
 	case keyMatches(key, kb.Complete):
 		m.complete()
+	case keyMatches(key, kb.ExternalEditor):
+		cmd, err := editorCmd(m.openRoom, m.composer.Value())
+		if err != nil {
+			m.status = "editor: " + err.Error()
+		}
+		return m, tea.Batch(cmd, m.stopTyping())
 	default:
 		var cmd tea.Cmd
 		m.composer, cmd = m.composer.Update(msg)
