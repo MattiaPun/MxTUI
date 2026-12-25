@@ -10,11 +10,18 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return next, cmd
 	}
 
+	if next, cmd, ok := m.handleRoomMsg(msg); ok {
+		return next, cmd
+	}
+
 	switch msg := msg.(type) {
 
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
 		m.composer.SetWidth(m.layout().mainW - 2)
+		if m.focus == focusRail && !m.railShown() {
+			m.focus = focusRooms
+		}
 		m.fixRoomsOffset()
 		return m, m.maybePaginate()
 

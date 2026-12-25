@@ -1,7 +1,8 @@
 package ui
 
 const (
-	focusRooms = iota
+	focusRail = iota
+	focusRooms
 	focusTimeline
 	focusComposer
 	focusCount

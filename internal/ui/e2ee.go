@@ -509,15 +509,19 @@ func (m *model) submitInput(value string) tea.Cmd {
 			s.err = "Enter a full user ID, like @alice:example.org"
 			return nil
 		}
-		roomID := ""
-		if client.DMPartner(m.openRoom) == value {
-			roomID = m.openRoom
-		}
-		s.open(popupNone, "", "", false)
-		s.verify = &verifyState{VerifyMsg: matrix.VerifyMsg{Step: matrix.VerifyWaiting}, user: value}
-		return startVerifyCmd(client, value, roomID, "")
+		return m.verifyUser(value, m.openRoom)
 	}
 	return nil
+}
+
+// verifyUser asks another user to verify, in roomID if it is a chat with them.
+func (m *model) verifyUser(user, roomID string) tea.Cmd {
+	if m.client.DMPartner(roomID) != user {
+		roomID = ""
+	}
+	m.e2ee.open(popupNone, "", "", false)
+	m.e2ee.verify = &verifyState{VerifyMsg: matrix.VerifyMsg{Step: matrix.VerifyWaiting}, user: user}
+	return startVerifyCmd(m.client, user, roomID, "")
 }
 
 // verifyKeys drives the verification popup.

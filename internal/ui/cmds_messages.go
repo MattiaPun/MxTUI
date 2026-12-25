@@ -52,11 +52,8 @@ func typingCmd(client *matrix.Client, roomID string, typing bool) tea.Cmd {
 	return action("", func(ctx context.Context) error { return client.Typing(ctx, roomID, typing) })
 }
 
-func joinCmd(client *matrix.Client, room string) tea.Cmd {
-	return action("joined "+room, func(ctx context.Context) error {
-		_, err := client.Join(ctx, room)
-		return err
-	})
+func joinCmd(client *matrix.Client, room string, via ...string) tea.Cmd {
+	return roomCmd("joined "+room, func(ctx context.Context) (string, error) { return client.Join(ctx, room, via...) })
 }
 
 func leaveCmd(client *matrix.Client, roomID string) tea.Cmd {
@@ -76,10 +73,7 @@ func topicCmd(client *matrix.Client, roomID, topic string) tea.Cmd {
 }
 
 func dmCmd(client *matrix.Client, userID string) tea.Cmd {
-	return action("started a chat with "+userID, func(ctx context.Context) error {
-		_, err := client.CreateDM(ctx, userID)
-		return err
-	})
+	return roomCmd("chat with "+userID, func(ctx context.Context) (string, error) { return client.CreateDM(ctx, userID) })
 }
 
 // copyCmd puts text on the clipboard. Without a system clipboard tool

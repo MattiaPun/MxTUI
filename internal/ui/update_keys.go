@@ -1,9 +1,11 @@
 package ui
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/MattiaPun/MxTUI/internal/config"
+	"github.com/MattiaPun/MxTUI/internal/matrix"
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 )
@@ -74,6 +76,12 @@ func (m model) handleKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if m.reacting {
 		return m.reactKeys(msg)
 	}
+	if m.rs.popup != ropNone {
+		return m.roomPopupKeys(msg)
+	}
+	if m.rs.info != nil {
+		return m.infoKeys(key)
+	}
 	if m.filtering {
 		return m.filterKeys(msg)
 	}
@@ -108,12 +116,18 @@ func (m model) handleKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			if cmd := m.focusComposer(); cmd != nil {
 				return m, cmd
 			}
-			m.focus = focusRooms // No room open: skip the composer
+			m.focus = focusRail // No room open: skip the composer
+		}
+		if m.focus == focusRail && !m.railShown() {
+			m.focus = focusRooms
 		}
 		return m, nil
 	}
 	if keyMatches(key, kb.Global.CycleFocusPrev) {
 		m.focus = (m.focus - 1 + focusCount) % focusCount
+		if m.focus == focusRail && !m.railShown() {
+			m.focus = focusComposer
+		}
 		if m.focus == focusComposer {
 			if cmd := m.focusComposer(); cmd != nil {
 				return m, cmd
@@ -133,7 +147,13 @@ func (m model) handleKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 
+	if next, cmd, ok := m.roomActionKeys(key); ok {
+		return next, cmd
+	}
+
 	switch m.focus {
+	case focusRail:
+		return m.railKeys(key)
 	case focusRooms:
 		return m.roomKeys(key)
 	case focusTimeline:
@@ -159,11 +179,7 @@ func (m model) roomKeys(key string) (tea.Model, tea.Cmd) {
 		}
 		m.filter.Reset()
 		m.cursorRooms = 0
-		for i, r := range m.rooms { // Stay on the selected room
-			if r.ID == selected {
-				m.cursorRooms = i
-			}
-		}
+		m.selectRoom(selected)
 	case keyMatches(key, kb.Messages.Compose):
 		return m, m.focusComposer()
 	case keyMatches(key, nav.Up):
@@ -200,12 +216,18 @@ func (m *model) fixRoomsOffset() {
 	rooms := m.roomList()
 	m.cursorRooms = clamp(m.cursorRooms, 0, len(rooms)-1)
 	height := m.roomListHeight()
-	if m.cursorRooms < m.roomsOffset {
-		m.roomsOffset = m.cursorRooms
-	} else if m.cursorRooms >= m.roomsOffset+height {
-		m.roomsOffset = m.cursorRooms - height + 1
+	rows := roomRows(rooms)
+	pos := max(slices.Index(rows, m.cursorRooms), 0)
+	top := pos
+	if pos > 0 && rows[pos-1] < 0 {
+		top-- // Show the section header with its first room
 	}
-	m.roomsOffset = clamp(m.roomsOffset, 0, len(rooms)-height)
+	if top < m.roomsOffset {
+		m.roomsOffset = top
+	} else if pos >= m.roomsOffset+height {
+		m.roomsOffset = pos - height + 1
+	}
+	m.roomsOffset = clamp(m.roomsOffset, 0, len(rows)-height)
 }
 
 func (m model) openSelectedRoom() (tea.Model, tea.Cmd) {
@@ -214,6 +236,16 @@ func (m model) openSelectedRoom() (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	room := rooms[m.cursorRooms]
+	if room.Invite {
+		m.rs.open(ropInvite, room.ID)
+		return m, nil
+	}
+	return m, m.showRoom(room)
+}
+
+// showRoom opens a joined room in the timeline.
+func (m *model) showRoom(room matrix.Room) tea.Cmd {
+	m.rs.openNext = ""
 	stop := m.stopTyping()
 	if room.ID != m.openRoom {
 		m.replyTo, m.editing, m.cursorMsg, m.anchor = "", "", "", ""
@@ -226,8 +258,9 @@ func (m model) openSelectedRoom() (tea.Model, tea.Cmd) {
 	delete(m.atStart, room.ID) // Retry history that failed before
 	m.timeline = m.client.Timeline(room.ID)
 	m.client.OpenRoom(room.ID)
+	m.composer.Blur()
 	m.focus = focusTimeline
-	return m, tea.Batch(stop, m.maybePaginate(), m.markRead(), roomTrustCmd(m.client, room.ID))
+	return tea.Batch(stop, m.maybePaginate(), m.markRead(), roomTrustCmd(m.client, room.ID))
 }
 
 func (m model) timelineKeys(key string) (tea.Model, tea.Cmd) {

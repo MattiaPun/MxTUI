@@ -83,6 +83,7 @@ type model struct {
 	helpModel     HelpModel
 
 	e2ee e2eeState // Encryption status and popups, see e2ee.go
+	rs   roomState // Spaces, room popups and the room info view, see rooms.go
 }
 
 type HelpModel struct{}

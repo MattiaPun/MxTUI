@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/MattiaPun/MxTUI/internal/config"
@@ -8,18 +9,20 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 )
 
-// roomList is the room list after the live filter.
+// roomList is what the room list shows: the rooms of the selected space
+// after the live filter, grouped by section.
 func (m model) roomList() []matrix.Room {
 	query := strings.ToLower(strings.TrimSpace(m.filter.Value()))
-	if query == "" {
-		return m.rooms
-	}
 	var out []matrix.Room
 	for _, r := range m.rooms {
-		if strings.Contains(strings.ToLower(r.Name), query) || strings.Contains(strings.ToLower(r.Alias), query) {
+		if !m.inSpace(r) {
+			continue
+		}
+		if query == "" || strings.Contains(strings.ToLower(r.Name), query) || strings.Contains(strings.ToLower(r.Alias), query) {
 			out = append(out, r)
 		}
 	}
+	slices.SortStableFunc(out, func(a, b matrix.Room) int { return section(a) - section(b) })
 	return out
 }
 

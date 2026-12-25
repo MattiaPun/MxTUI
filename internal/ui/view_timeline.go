@@ -30,7 +30,7 @@ func (m model) timelineContent() string {
 		return header + "\n\n" + hint
 	}
 	if room.Invite {
-		return header + "\n\n" + subtleStyle.Render("You are invited to this room. Accepting invites is not supported yet.")
+		return header + "\n\n" + subtleStyle.Render("You are invited to this room.")
 	}
 
 	lines, owner := m.timelineRows()

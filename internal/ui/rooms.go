@@ -1,0 +1,788 @@
+package ui
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"slices"
+	"strings"
+	"unicode"
+
+	"github.com/MattiaPun/MxTUI/internal/config"
+	"github.com/MattiaPun/MxTUI/internal/matrix"
+	"github.com/charmbracelet/bubbles/textinput"
+	tea "github.com/charmbracelet/bubbletea"
+)
+
+// Spaces, room list sections, the room popups (invite, leave, directory,
+// create, prompts) and the room info view.
+
+const (
+	ropNone      = iota
+	ropInvite    // Accept or decline an invite
+	ropLeave     // Confirm leaving
+	ropDirectory // Join by address, search the directory, browse a space
+	ropCreate    // Create a room or space
+	ropPrompt    // One line of text, see the prompt consts
+)
+
+// What a prompt is for.
+const (
+	promptDM = iota
+	promptInvite
+	promptKick
+	promptBan
+)
+
+// Rows of the create form.
+const (
+	rowName = iota
+	rowTopic
+	rowSpace
+	rowPublic
+	rowAlias
+	rowEncrypted
+)
+
+type roomState struct {
+	space    string // Selected space, empty for Home
+	openNext string // Room to open once sync brings it
+	info     *infoState
+
+	popup  int
+	room   string // Room the popup is about
+	user   string // Member the prompt is about
+	err    string
+	busy   bool
+	prompt int
+	input  textinput.Model
+
+	results  []matrix.PublicRoom
+	idx      int
+	searched string // Query the results belong to
+	loading  bool
+
+	form   map[int]textinput.Model // Text rows by row const
+	row    int                     // Selected row const
+	create matrix.NewRoom          // The switches; text is read from form
+}
+
+// infoState is the full-screen room info view.
+type infoState struct {
+	room     string
+	loaded   bool
+	err      string
+	info     matrix.RoomInfo
+	idx      int
+	presence map[string]string
+}
+
+// roomResultMsg ends an action started from a popup or a slash command.
+type roomResultMsg struct {
+	open   string // Room to open, set even if a later step failed
+	status string
+	err    error
+}
+
+type directoryMsg struct {
+	space string // Space the popup was opened for
+	query string
+	rooms []matrix.PublicRoom
+	err   error
+}
+
+type roomInfoMsg struct {
+	room string
+	info matrix.RoomInfo
+	err  error
+}
+
+type presenceMsg struct {
+	room     string
+	presence map[string]string
+}
+
+func (s *roomState) open(popup int, room string) {
+	s.popup, s.room, s.err, s.busy = popup, room, "", false
+}
+
+func (s *roomState) ask(prompt int, room, user string) tea.Cmd {
+	s.open(ropPrompt, room)
+	s.prompt, s.user = prompt, user
+	label := "Reason (optional): "
+	if prompt == promptDM || prompt == promptInvite {
+		label = "User: "
+	}
+	s.input = popupInput(label, 40)
+	return s.input.Focus()
+}
+
+func popupInput(prompt string, width int) textinput.Model {
+	in := newInput(prompt)
+	in.Width = width
+	return in
+}
+
+// --- COMMANDS ---
+
+func roomCmd(status string, fn func(ctx context.Context) (string, error)) tea.Cmd {
+	return func() tea.Msg {
+		ctx, cancel := context.WithTimeout(context.Background(), requestTimeout)
+		defer cancel()
+		open, err := fn(ctx)
+		return roomResultMsg{open: open, status: status, err: err}
+	}
+}
+
+// memberCmd runs an action that opens no room.
+func memberCmd(status string, fn func(ctx context.Context) error) tea.Cmd {
+	return roomCmd(status, func(ctx context.Context) (string, error) { return "", fn(ctx) })
+}
+
+// directoryCmd lists the rooms of a space, or searches the directory.
+func directoryCmd(client *matrix.Client, space, query string) tea.Cmd {
+	return func() tea.Msg {
+		ctx, cancel := context.WithTimeout(context.Background(), requestTimeout)
+		defer cancel()
+		msg := directoryMsg{space: space, query: query}
+		if space != "" && query == "" {
+			msg.rooms, msg.err = client.SpaceRooms(ctx, space)
+		} else {
+			msg.rooms, msg.err = client.Directory(ctx, query)
+		}
+		return msg
+	}
+}
+
+func roomInfoCmd(client *matrix.Client, room string) tea.Cmd {
+	return func() tea.Msg {
+		ctx, cancel := context.WithTimeout(context.Background(), requestTimeout)
+		defer cancel()
+		info, err := client.RoomInfo(ctx, room)
+		return roomInfoMsg{room: room, info: info, err: err}
+	}
+}
+
+// Larger rooms show no presence: it takes one request per member.
+const presenceMembers = 30
+
+func presenceCmd(client *matrix.Client, room string, members []matrix.Member) tea.Cmd {
+	var users []string
+	for _, mem := range members {
+		if mem.Membership == "join" {
+			users = append(users, mem.ID)
+		}
+	}
+	if len(users) > presenceMembers {
+		return nil
+	}
+	return func() tea.Msg {
+		ctx, cancel := context.WithTimeout(context.Background(), requestTimeout)
+		defer cancel()
+		return presenceMsg{room: room, presence: client.Presence(ctx, users)}
+	}
+}
+
+// --- MESSAGES ---
+
+// handleRoomMsg handles the messages of this file. ok is false for others.
+func (m model) handleRoomMsg(msg tea.Msg) (model, tea.Cmd, bool) {
+	s := &m.rs
+	switch msg := msg.(type) {
+	case roomResultMsg:
+		return m, m.handleRoomResult(msg), true
+
+	case directoryMsg:
+		if s.popup != ropDirectory || msg.space != s.room || msg.query != s.searched {
+			return m, nil, true // Closed, another space, or an older search
+		}
+		s.loading, s.results, s.idx = false, msg.rooms, 0
+		if msg.err != nil {
+			s.err = msg.err.Error()
+		}
+		return m, nil, true
+
+	case roomInfoMsg:
+		if s.info == nil || s.info.room != msg.room || m.client == nil {
+			return m, nil, true
+		}
+		next := *s.info // Bubble Tea copies the model: do not change the old one
+		next.loaded = true
+		if msg.err != nil {
+			next.err = msg.err.Error()
+			s.info = &next
+			return m, nil, true
+		}
+		next.info, next.err = msg.info, ""
+		next.idx = clamp(next.idx, 0, len(msg.info.Members)-1)
+		s.info = &next
+		return m, presenceCmd(m.client, msg.room, msg.info.Members), true
+
+	case presenceMsg:
+		if s.info != nil && s.info.room == msg.room {
+			next := *s.info
+			next.presence = msg.presence
+			s.info = &next
+		}
+		return m, nil, true
+	}
+	return m, nil, false
+}
+
+func (m *model) handleRoomResult(msg roomResultMsg) tea.Cmd {
+	s := &m.rs
+	if m.client == nil {
+		return nil // Logged out meanwhile
+	}
+	if msg.err != nil {
+		log.Printf("[ROOMS] %s: %v", msg.status, msg.err)
+		if s.busy && msg.open == "" {
+			s.busy, s.err = false, msg.err.Error() // Keep the popup, so nothing typed is lost
+			return nil
+		}
+		m.status = msg.err.Error()
+	} else {
+		m.status = msg.status
+	}
+	if s.busy {
+		s.open(ropNone, "")
+	}
+	if msg.open != "" {
+		s.openNext = msg.open
+		s.info = nil
+		status := m.status
+		cmd := m.openWhenSynced()
+		m.status = status
+		return cmd
+	}
+	if s.info != nil {
+		return roomInfoCmd(m.client, s.info.room) // The member list changed
+	}
+	return nil
+}
+
+// openWhenSynced opens the room the user just joined or created, once it is
+// in the room list. It never takes the user away from a draft.
+func (m *model) openWhenSynced() tea.Cmd {
+	room := m.roomByID(m.rs.openNext)
+	if room == nil || room.Invite {
+		return nil
+	}
+	m.rs.openNext = ""
+	if m.rs.popup != ropNone || strings.TrimSpace(m.composer.Value()) != "" {
+		return nil
+	}
+	if room.Space {
+		m.selectSpace(room.ID)
+		return nil
+	}
+	// Stay in the space: a new room arrives before its link to the space
+	m.selectRoom(room.ID)
+	m.fixRoomsOffset()
+	return m.showRoom(*room)
+}
+
+// --- SPACES AND SECTIONS ---
+
+func (m model) roomByID(roomID string) *matrix.Room {
+	for i := range m.rooms {
+		if roomID != "" && m.rooms[i].ID == roomID {
+			return &m.rooms[i]
+		}
+	}
+	return nil
+}
+
+// spaces are the entries of the rail, by name: the top-level spaces, and the
+// selected one when it is a subspace. Spaces that contain each other are all
+// top-level, or none of them would show.
+func (m model) spaces() []matrix.Room {
+	parents := make(map[string][]string)
+	for _, r := range m.rooms {
+		parents[r.ID] = r.Spaces
+	}
+	var out []matrix.Room
+	for _, r := range m.rooms {
+		nested := slices.ContainsFunc(r.Spaces, func(p string) bool { return !slices.Contains(parents[p], r.ID) })
+		if r.Space && !r.Invite && (!nested || r.ID == m.rs.space) {
+			out = append(out, r)
+		}
+	}
+	slices.SortStableFunc(out, func(a, b matrix.Room) int {
+		return strings.Compare(strings.ToLower(a.Name)+a.ID, strings.ToLower(b.Name)+b.ID)
+	})
+	return out
+}
+
+// inSpace reports whether the room list of the selected space shows a room.
+// Joined spaces are in the rail instead; invites to them show like rooms.
+func (m model) inSpace(r matrix.Room) bool {
+	if r.Space && !r.Invite {
+		return false
+	}
+	return m.rs.space == "" || slices.Contains(r.Spaces, m.rs.space)
+}
+
+func (m model) railShown() bool { return m.layout().rail && len(m.spaces()) > 0 }
+
+// checkSpace goes Home when the selected space is gone, and closes the info
+// view of a room we left.
+func (m *model) checkSpace() {
+	gone := func(r matrix.Room) bool { return r.ID == m.rs.space }
+	if m.rs.space != "" && !slices.ContainsFunc(m.spaces(), gone) {
+		m.selectSpace("")
+	}
+	if m.focus == focusRail && !m.railShown() {
+		m.focus = focusRooms
+	}
+	if m.rs.info != nil && m.roomByID(m.rs.info.room) == nil {
+		m.rs.info = nil
+	}
+}
+
+func (m *model) selectSpace(space string) {
+	m.rs.space = space
+	m.cursorRooms, m.roomsOffset = 0, 0
+	if space != "" && m.client != nil {
+		m.client.LoadAllRooms() // Its rooms may be outside the sliding window
+	}
+	m.fixRoomsOffset()
+}
+
+// moveSpace selects the previous or next entry of the rail, Home first.
+func (m *model) moveSpace(delta int) {
+	ids := []string{""}
+	for _, s := range m.spaces() {
+		ids = append(ids, s.ID)
+	}
+	i := clamp(slices.Index(ids, m.rs.space)+delta, 0, len(ids)-1)
+	if ids[i] != m.rs.space {
+		m.selectSpace(ids[i])
+	}
+}
+
+// selectRoom puts the room list cursor on a room if the list shows it.
+func (m *model) selectRoom(roomID string) {
+	for i, r := range m.roomList() {
+		if r.ID == roomID {
+			m.cursorRooms = i
+			return
+		}
+	}
+}
+
+var sectionNames = []string{"INVITES", "FAVOURITES", "DIRECT", "ROOMS", "LOW PRIORITY"}
+
+// section is the index in sectionNames a room belongs to.
+func section(r matrix.Room) int {
+	switch {
+	case r.Invite:
+		return 0
+	case r.Favourite:
+		return 1
+	case r.LowPriority:
+		return 4
+	case r.IsDirect:
+		return 2
+	}
+	return 3
+}
+
+// roomRows lists the lines of the room list: a room index, or -1-section for
+// a header. A single section needs no header.
+func roomRows(rooms []matrix.Room) []int {
+	var rows []int
+	headers := len(rooms) > 0 && section(rooms[0]) != section(rooms[len(rooms)-1])
+	for i, r := range rooms {
+		if headers && (i == 0 || section(rooms[i-1]) != section(r)) {
+			rows = append(rows, -1-section(r))
+		}
+		rows = append(rows, i)
+	}
+	return rows
+}
+
+// oneLine makes text from other users safe for a single line: no line
+// breaks and no control characters, which could be terminal escapes.
+func oneLine(s string) string {
+	s = strings.Join(strings.Fields(s), " ")
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, s)
+}
+
+// --- KEYS ---
+
+func (m model) railKeys(key string) (tea.Model, tea.Cmd) {
+	nav := config.AppConfig.Keybinds.Navigation
+	switch {
+	case keyMatches(key, nav.Up):
+		m.moveSpace(-1)
+	case keyMatches(key, nav.Down):
+		m.moveSpace(1)
+	case keyMatches(key, nav.Top):
+		m.selectSpace("")
+	case keyMatches(key, nav.Bottom):
+		m.moveSpace(len(m.rooms))
+	case keyMatches(key, nav.Select), keyMatches(key, config.AppConfig.Keybinds.Global.Back):
+		m.focus = focusRooms
+	}
+	return m, nil
+}
+
+// targetRoom is the room that room actions apply to: the one on show in the
+// info view, else the selected space, the selected room or the open room.
+func (m model) targetRoom() *matrix.Room {
+	switch {
+	case m.rs.info != nil:
+		return m.roomByID(m.rs.info.room)
+	case m.focus == focusRail:
+		return m.roomByID(m.rs.space)
+	case m.focus == focusRooms:
+		if rooms := m.roomList(); m.cursorRooms < len(rooms) {
+			return &rooms[m.cursorRooms]
+		}
+		return nil
+	}
+	return m.openRoomData()
+}
+
+// roomActionKeys handles the keys that work from every pane. ok is false for
+// other keys.
+func (m model) roomActionKeys(key string) (tea.Model, tea.Cmd, bool) {
+	kb := config.AppConfig.Keybinds.Rooms
+	nav := config.AppConfig.Keybinds.Navigation
+	s := &m.rs
+
+	switch {
+	case keyMatches(key, nav.PrevSpace):
+		m.moveSpace(-1)
+		return m, nil, true
+	case keyMatches(key, nav.NextSpace):
+		m.moveSpace(1)
+		return m, nil, true
+	case keyMatches(key, kb.JoinRoom):
+		s.open(ropDirectory, s.space)
+		s.input = popupInput("> ", 50)
+		s.input.Placeholder = "#room:server, or words to search for"
+		s.results, s.idx, s.searched, s.loading = nil, 0, "", true
+		return m, tea.Batch(s.input.Focus(), directoryCmd(m.client, s.space, "")), true
+	case keyMatches(key, kb.CreateRoom):
+		s.open(ropCreate, s.space)
+		s.create = matrix.NewRoom{Encrypted: true, Parent: s.space}
+		s.row = rowName
+		s.form = map[int]textinput.Model{
+			rowName:  popupInput("", 36),
+			rowTopic: popupInput("", 36),
+			rowAlias: popupInput("#", 35),
+		}
+		return m, s.focusRow(), true
+	case keyMatches(key, kb.CreateDM):
+		return m, s.ask(promptDM, "", ""), true
+	}
+	return m.targetKeys(key)
+}
+
+// targetKeys handles the actions on one room.
+func (m model) targetKeys(key string) (tea.Model, tea.Cmd, bool) {
+	kb := config.AppConfig.Keybinds.Rooms
+	s := &m.rs
+	actions := [][]string{kb.LeaveRoom, kb.RoomInfo, kb.ToggleFavourite, kb.ToggleLowPriority, kb.ToggleMute, kb.MarkRead}
+	if !slices.ContainsFunc(actions, func(b []string) bool { return keyMatches(key, b) }) {
+		return m, nil, false
+	}
+	target := m.targetRoom()
+	if target == nil {
+		return m, nil, true
+	}
+	room, client := *target, m.client
+	if room.Invite {
+		s.open(ropInvite, room.ID) // Accept or decline first
+		return m, nil, true
+	}
+
+	switch {
+	case keyMatches(key, kb.LeaveRoom):
+		s.open(ropLeave, room.ID)
+	case keyMatches(key, kb.RoomInfo):
+		if s.info != nil {
+			s.info = nil
+			return m, nil, true
+		}
+		s.info = &infoState{room: room.ID}
+		return m, roomInfoCmd(client, room.ID), true
+	case keyMatches(key, kb.ToggleFavourite):
+		return m, tagCmd(client, room, matrix.TagFavourite, !room.Favourite), true
+	case keyMatches(key, kb.ToggleLowPriority):
+		return m, tagCmd(client, room, matrix.TagLowPriority, !room.LowPriority), true
+	case keyMatches(key, kb.ToggleMute):
+		mute, status := room.Notify != matrix.NotifyMuted, "unmuted "
+		if mute {
+			status = "muted "
+		}
+		return m, action(status+oneLine(room.Name), func(ctx context.Context) error { return client.SetMuted(ctx, room.ID, mute) }), true
+	case keyMatches(key, kb.MarkRead):
+		return m, action("marked as read", func(ctx context.Context) error { return client.MarkRoomRead(ctx, room.ID) }), true
+	}
+	return m, nil, true
+}
+
+func tagCmd(client *matrix.Client, room matrix.Room, tag string, on bool) tea.Cmd {
+	return action("", func(ctx context.Context) error { return client.SetTag(ctx, room.ID, tag, on) })
+}
+
+func (m model) roomPopupKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	s := &m.rs
+	key, client, room := msg.String(), m.client, s.room
+	if keyMatches(key, config.AppConfig.Keybinds.Global.Back) {
+		s.open(ropNone, "") // A running action reports in the header
+		return m, nil
+	}
+	if s.busy {
+		return m, nil
+	}
+
+	switch s.popup {
+	case ropInvite:
+		switch key {
+		case "y", "enter":
+			s.busy = true
+			return m, roomCmd("joined", func(ctx context.Context) (string, error) { return client.Join(ctx, room) })
+		case "n":
+			s.busy = true
+			return m, memberCmd("invite declined", func(ctx context.Context) error { return client.Leave(ctx, room) })
+		}
+
+	case ropLeave:
+		switch key {
+		case "y":
+			s.busy = true
+			return m, memberCmd("left the room", func(ctx context.Context) error { return client.Leave(ctx, room) })
+		case "f":
+			s.busy = true
+			return m, memberCmd("left and forgot the room", func(ctx context.Context) error { return client.Forget(ctx, room) })
+		case "n":
+			s.open(ropNone, "")
+		}
+
+	case ropDirectory:
+		return m, m.directoryKeys(msg)
+
+	case ropCreate:
+		return m, m.createKeys(msg)
+
+	case ropPrompt:
+		if key == "enter" {
+			return m, m.submitPrompt(strings.TrimSpace(s.input.Value()))
+		}
+		var cmd tea.Cmd
+		s.input, cmd = s.input.Update(msg)
+		return m, cmd
+	}
+	return m, nil
+}
+
+func (m *model) submitPrompt(value string) tea.Cmd {
+	s := &m.rs
+	client, room, user := m.client, s.room, s.user
+	if s.prompt == promptDM || s.prompt == promptInvite {
+		if !strings.HasPrefix(value, "@") || !strings.Contains(value, ":") {
+			s.err = "Enter a full user ID, like @alice:example.org"
+			return nil
+		}
+	}
+	s.busy, s.err = true, ""
+	switch s.prompt {
+	case promptDM:
+		return dmCmd(client, value)
+	case promptInvite:
+		return memberCmd("invited "+value, func(ctx context.Context) error { return client.Invite(ctx, room, value) })
+	case promptKick:
+		return memberCmd("removed "+user, func(ctx context.Context) error { return client.Kick(ctx, room, user, value) })
+	}
+	return memberCmd("banned "+user, func(ctx context.Context) error { return client.Ban(ctx, room, user, value) })
+}
+
+// directoryKeys: enter joins an address, searches changed words, or joins
+// the selected result.
+func (m *model) directoryKeys(msg tea.KeyMsg) tea.Cmd {
+	s := &m.rs
+	switch msg.String() {
+	case "up":
+		s.idx = max(s.idx-1, 0)
+	case "down":
+		s.idx = clamp(s.idx+1, 0, len(s.results)-1)
+	case "enter":
+		value := strings.TrimSpace(s.input.Value())
+		if strings.HasPrefix(value, "#") || strings.HasPrefix(value, "!") {
+			s.busy, s.err = true, ""
+			return joinCmd(m.client, value)
+		}
+		if s.loading && value == s.searched {
+			return nil
+		}
+		if value != s.searched || len(s.results) == 0 { // Nothing found or an error: try again
+			s.searched, s.loading, s.results, s.err = value, true, nil, ""
+			return directoryCmd(m.client, s.room, value)
+		}
+		pick := s.results[s.idx]
+		if pick.Joined {
+			s.open(ropNone, "")
+			s.openNext = pick.ID
+			return m.openWhenSynced()
+		}
+		s.busy, s.err = true, ""
+		target := pick.ID
+		if pick.Alias != "" && len(pick.Via) == 0 {
+			target = pick.Alias // Knows its servers, a bare ID does not
+		}
+		return joinCmd(m.client, target, pick.Via...)
+	default:
+		var cmd tea.Cmd
+		s.input, cmd = s.input.Update(msg)
+		return cmd
+	}
+	return nil
+}
+
+// createRows are the form rows that apply to the current choices.
+func (s *roomState) createRows() []int {
+	rows := []int{rowName, rowTopic, rowSpace, rowPublic}
+	if s.create.Public {
+		rows = append(rows, rowAlias)
+	}
+	if !s.create.Space {
+		rows = append(rows, rowEncrypted)
+	}
+	return rows
+}
+
+func (s *roomState) focusRow() tea.Cmd {
+	var cmd tea.Cmd
+	form := make(map[int]textinput.Model, len(s.form))
+	for row, in := range s.form {
+		in.Blur()
+		if row == s.row {
+			cmd = in.Focus()
+		}
+		form[row] = in
+	}
+	s.form = form
+	return cmd
+}
+
+func (m *model) createKeys(msg tea.KeyMsg) tea.Cmd {
+	s := &m.rs
+	key, rows := msg.String(), s.createRows()
+	at := slices.Index(rows, s.row)
+	switch key {
+	case "tab", "down":
+		s.row = rows[(at+1)%len(rows)]
+		return s.focusRow()
+	case "shift+tab", "up":
+		s.row = rows[(at-1+len(rows))%len(rows)]
+		return s.focusRow()
+	case "enter":
+		n := s.create
+		n.Name = strings.TrimSpace(s.form[rowName].Value())
+		n.Topic = strings.TrimSpace(s.form[rowTopic].Value())
+		alias, _, _ := strings.Cut(strings.TrimSpace(s.form[rowAlias].Value()), ":")
+		n.Alias = strings.TrimPrefix(alias, "#")
+		if n.Name == "" {
+			s.err = "Enter a name"
+			return nil
+		}
+		s.busy, s.err = true, ""
+		client := m.client
+		return roomCmd("created "+n.Name, func(ctx context.Context) (string, error) { return client.CreateRoom(ctx, n) })
+	}
+	if in, ok := s.form[s.row]; ok {
+		in, cmd := in.Update(msg)
+		s.form[s.row] = in
+		return cmd
+	}
+	if key == " " {
+		switch s.row {
+		case rowSpace:
+			s.create.Space = !s.create.Space
+		case rowPublic:
+			s.create.Public = !s.create.Public
+			s.create.Encrypted = !s.create.Public // Anyone can read a public room anyway
+		case rowEncrypted:
+			s.create.Encrypted = !s.create.Encrypted
+		}
+	}
+	return nil
+}
+
+// infoKeys handles the room info view.
+func (m model) infoKeys(key string) (tea.Model, tea.Cmd) {
+	kb := config.AppConfig.Keybinds
+	nav := kb.Navigation
+	info := *m.rs.info
+	m.rs.info = &info
+	last := len(info.info.Members) - 1
+
+	switch {
+	case keyMatches(key, kb.Global.Back), keyMatches(key, kb.Global.Quit):
+		m.rs.info = nil
+		return m, nil
+	case keyMatches(key, nav.Up):
+		info.idx = max(info.idx-1, 0)
+		return m, nil
+	case keyMatches(key, nav.Down):
+		info.idx = clamp(info.idx+1, 0, last)
+		return m, nil
+	case keyMatches(key, nav.GoHalfPageUp), keyMatches(key, nav.GoPageUp):
+		info.idx = max(info.idx-10, 0)
+		return m, nil
+	case keyMatches(key, nav.GoHalfPageDown), keyMatches(key, nav.GoPageDown):
+		info.idx = clamp(info.idx+10, 0, last)
+		return m, nil
+	case keyMatches(key, nav.Bottom):
+		info.idx = max(last, 0)
+		return m, nil
+	case key == "i" && info.info.CanInvite:
+		return m, m.rs.ask(promptInvite, info.room, "")
+	}
+
+	if info.idx <= last {
+		mem := info.info.Members[info.idx]
+		client, room := m.client, info.room
+		other := mem.ID != client.UserID()
+		switch {
+		case key == "d" && other && mem.Membership != "ban":
+			m.status = ""
+			return m, dmCmd(client, mem.ID)
+		case key == "v" && other:
+			return m, m.verifyUser(mem.ID, room)
+		case key == "x" && canKick(info.info, mem) && other:
+			return m, m.rs.ask(promptKick, room, mem.ID)
+		case key == "b" && canBan(info.info, mem) && other:
+			if mem.Membership == "ban" {
+				return m, memberCmd("unbanned "+mem.ID, func(ctx context.Context) error { return client.Unban(ctx, room, mem.ID) })
+			}
+			return m, m.rs.ask(promptBan, room, mem.ID)
+		}
+	}
+	next, cmd, _ := m.targetKeys(key)
+	return next, cmd
+}
+
+func canKick(info matrix.RoomInfo, mem matrix.Member) bool {
+	return info.CanKick && mem.Power < info.MyPower && mem.Membership != "ban"
+}
+
+func canBan(info matrix.RoomInfo, mem matrix.Member) bool {
+	return info.CanBan && mem.Power < info.MyPower && (mem.Membership != "ban" || info.CanKick) // Unban needs both
+}
+
+func plural(n int, what string) string {
+	if n == 1 {
+		return "1 " + what
+	}
+	return fmt.Sprintf("%d %ss", n, what)
+}

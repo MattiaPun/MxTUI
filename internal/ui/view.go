@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/MattiaPun/MxTUI/internal/config"
 	"github.com/MattiaPun/MxTUI/internal/matrix"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
@@ -38,6 +39,10 @@ func (m model) View() string {
 
 	if m.reacting {
 		return overlay.New(ContentModel{Content: m.reactPopup()}, BackgroundWrapper{RenderedView: base}, overlay.Center, overlay.Center, 0, 0).View()
+	}
+
+	if popup := m.roomPopup(); popup != "" {
+		return overlay.New(ContentModel{Content: popup}, BackgroundWrapper{RenderedView: base}, overlay.Center, overlay.Center, 0, 0).View()
 	}
 
 	if m.showHelp {
@@ -102,13 +107,15 @@ func (m model) BaseView() string {
 		return loginView(m)
 	}
 
+	if m.rs.info != nil {
+		return box(activeBorderStyle, m.width-2, m.height-2, m.infoContent(m.width-4, m.height-2))
+	}
+
 	l := m.layout()
 	var cols []string
 
 	if l.rail {
-		// ponytail: Home only until spaces land in phase 4
-		rail := box(borderStyle, railWidth, l.listH, highlightStyle.Bold(true).Render("H"))
-		cols = append(cols, rail)
+		cols = append(cols, box(m.border(focusRail), railWidth, l.listH, m.railContent(l.listH)))
 	}
 
 	cols = append(cols, box(m.border(focusRooms), l.listW, l.listH, m.roomListContent(l.listW-2)))
@@ -121,14 +128,24 @@ func (m model) BaseView() string {
 }
 
 func (m model) roomListContent(width int) string {
-	unread := 0
+	total, unread := 0, 0
 	for _, r := range m.rooms {
-		if r.Unread > 0 {
-			unread++
+		if m.inSpace(r) {
+			total++
+			if r.Unread > 0 {
+				unread++
+			}
 		}
 	}
-	header := lipgloss.NewStyle().Bold(true).Render("HOME")
-	summary := subtleStyle.Render(fmt.Sprintf("%d rooms · %d unread", len(m.rooms), unread))
+	name := "HOME"
+	if space := m.roomByID(m.rs.space); space != nil {
+		name = strings.ToUpper(oneLine(space.Name))
+	}
+	if !m.layout().rail && len(m.spaces()) > 0 {
+		name = "< " + ansi.Truncate(name, max(width-4, 1), "…") + " >" // Stands in for the rail
+	}
+	header := lipgloss.NewStyle().Bold(true).Render(name)
+	summary := subtleStyle.Render(fmt.Sprintf("%s · %d unread", plural(total, "room"), unread))
 	if m.filtering || m.filter.Value() != "" {
 		summary = m.filter.View()
 	}
@@ -141,6 +158,9 @@ func (m model) roomListContent(width int) string {
 	}
 	if len(rooms) == 0 {
 		empty := "No rooms yet"
+		if m.rs.space != "" {
+			empty = "No joined rooms: " + join(config.AppConfig.Keybinds.Rooms.JoinRoom) + " lists them"
+		}
 		if m.syncMode == matrix.ModeConnecting || m.syncMode == matrix.ModeOffline {
 			empty = "Loading rooms..."
 		}
@@ -149,7 +169,12 @@ func (m model) roomListContent(width int) string {
 	}
 
 	height := m.roomListHeight()
-	for i := m.roomsOffset; i < len(rooms) && i < m.roomsOffset+height; i++ {
+	rows := roomRows(rooms)
+	for _, i := range rows[min(m.roomsOffset, len(rows)):min(m.roomsOffset+height, len(rows))] {
+		if i < 0 {
+			lines = append(lines, subtleStyle.Render(sectionNames[-1-i]))
+			continue
+		}
 		lines = append(lines, m.roomLine(rooms[i], i, width))
 	}
 	return strings.Join(lines, "\n")
@@ -169,6 +194,8 @@ func (m model) roomLine(r matrix.Room, i, width int) string {
 		right = highlightStyle.Render(fmt.Sprintf("@%d", r.Highlight))
 	case r.Unread > 0:
 		right = fmt.Sprint(r.Unread)
+	case r.Notify == matrix.NotifyMuted:
+		right = subtleStyle.Render("muted")
 	}
 
 	nameWidth := width - lipgloss.Width(cursor) - lipgloss.Width(right) - 1
@@ -242,12 +269,7 @@ func titledBox(style lipgloss.Style, w, h int, title, content string) string {
 }
 
 func (m model) openRoomData() *matrix.Room {
-	for i := range m.rooms {
-		if m.rooms[i].ID == m.openRoom {
-			return &m.rooms[i]
-		}
-	}
-	return nil
+	return m.roomByID(m.openRoom)
 }
 
 func viewTooSmallContent(m model) string {

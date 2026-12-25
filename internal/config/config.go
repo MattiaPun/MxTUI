@@ -124,14 +124,17 @@ type SearchKeybinds struct {
 }
 
 type RoomKeybinds struct {
-	NextUnread      []string `toml:"next_unread"`
-	NextHighlight   []string `toml:"next_highlight"`
-	RoomInfo        []string `toml:"room_info"`
-	JoinRoom        []string `toml:"join_room"`
-	CreateRoom      []string `toml:"create_room"`
-	LeaveRoom       []string `toml:"leave_room"`
-	ToggleFavourite []string `toml:"toggle_favourite"`
-	MarkRead        []string `toml:"mark_read"`
+	NextUnread        []string `toml:"next_unread"`
+	NextHighlight     []string `toml:"next_highlight"`
+	RoomInfo          []string `toml:"room_info"`
+	JoinRoom          []string `toml:"join_room"`
+	CreateRoom        []string `toml:"create_room"`
+	LeaveRoom         []string `toml:"leave_room"`
+	ToggleFavourite   []string `toml:"toggle_favourite"`
+	MarkRead          []string `toml:"mark_read"`
+	ToggleLowPriority []string `toml:"toggle_low_priority"`
+	ToggleMute        []string `toml:"toggle_mute"`
+	CreateDM          []string `toml:"create_dm"`
 }
 
 type MessageKeybinds struct {

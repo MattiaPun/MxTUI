@@ -21,12 +21,8 @@ func (m model) handleSyncUpdate(msg matrix.UpdateMsg) (tea.Model, tea.Cmd) {
 		selected = rooms[m.cursorRooms].ID
 	}
 	m.rooms = msg.Rooms
-	for i, r := range m.roomList() {
-		if r.ID == selected {
-			m.cursorRooms = i
-			break
-		}
-	}
+	m.checkSpace()
+	m.selectRoom(selected)
 	m.fixRoomsOffset()
 	m.syncMode, m.syncErr = msg.Mode, msg.Err
 
@@ -36,13 +32,13 @@ func (m model) handleSyncUpdate(msg matrix.UpdateMsg) (tea.Model, tea.Cmd) {
 	if m.openRoom != "" && m.openRoomData() == nil {
 		// Left or forgotten elsewhere (or with /leave): close it
 		m.openRoom, m.timeline, m.replyTo, m.editing = "", nil, "", ""
-		if m.focus != focusRooms {
+		if m.focus != focusRooms && m.focus != focusRail {
 			m.composer.Blur()
 			m.focus = focusRooms
 		}
 	}
 
-	return m, tea.Batch(m.maybePaginate(), m.markRead())
+	return m, tea.Batch(m.maybePaginate(), m.markRead(), m.openWhenSynced())
 }
 
 // markRead moves the read marker to the newest message of the open room.
@@ -200,6 +196,7 @@ func (m model) handleLogoutResult(msg logoutResultMsg) (tea.Model, tea.Cmd) {
 	m.cursorRooms, m.roomsOffset, m.scroll = 0, 0, 0
 	m.confirmLogout = false
 	m.e2ee = e2eeState{}
+	m.rs = roomState{}
 	m.viewMode = viewLogin
 	return m, nil
 }

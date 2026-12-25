@@ -29,6 +29,13 @@ func helpViewContent() string {
 		{"Half page", join(kb.Navigation.GoHalfPageUp) + " / " + join(kb.Navigation.GoHalfPageDown)},
 		{"Open room", join(kb.Navigation.Select)},
 		{"Filter rooms", join(kb.Search.FocusSearch)},
+		{"Prev / next space", join(kb.Navigation.PrevSpace) + " / " + join(kb.Navigation.NextSpace)},
+		{"Join or browse", join(kb.Rooms.JoinRoom)},
+		{"New room / chat", join(kb.Rooms.CreateRoom) + " / " + join(kb.Rooms.CreateDM)},
+		{"Room info, members", join(kb.Rooms.RoomInfo)},
+		{"Favourite / low prio", join(kb.Rooms.ToggleFavourite) + " / " + join(kb.Rooms.ToggleLowPriority)},
+		{"Mute / mark read", join(kb.Rooms.ToggleMute) + " / " + join(kb.Rooms.MarkRead)},
+		{"Leave room", join(kb.Rooms.LeaveRoom)},
 		{"Write message", join(kb.Messages.Compose)},
 		{"Send / newline", join(kb.Composer.Send) + " / " + join(kb.Composer.Newline)},
 		{"Complete", join(kb.Composer.Complete)},
@@ -45,7 +52,7 @@ func helpViewContent() string {
 
 	var lines []string
 	for _, r := range rows {
-		lines = append(lines, lipgloss.NewStyle().Width(20).Render(r[0])+highlightStyle.Render(r[1]))
+		lines = append(lines, lipgloss.NewStyle().Width(22).Render(r[0])+highlightStyle.Render(r[1]))
 	}
 
 	return popupStyle.Render(lipgloss.JoinVertical(lipgloss.Left,
