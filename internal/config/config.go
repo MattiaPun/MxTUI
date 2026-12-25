@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 
 	"github.com/pelletier/go-toml/v2"
 )
@@ -60,12 +61,15 @@ type App struct {
 	SendTyping       bool   `toml:"send_typing"`
 	Markdown         bool   `toml:"markdown"`
 	TimestampFormat  string `toml:"timestamp_format" comment:"Go time layout"`
+	DateFormat       string `toml:"date_format" comment:"Go time layout of the line between days, empty hides it"`
 	DownloadDir      string `toml:"download_dir" comment:"Empty: ~/Downloads"`
+	Presence         string `toml:"presence" comment:"online, unavailable or offline at start"`
 }
 
 type Theme struct {
 	DisplayImages  bool     `toml:"display_images"`
 	DisplayAvatars bool     `toml:"display_avatars"`
+	ImageProtocol  string   `toml:"image_protocol" comment:"blocks works everywhere, kitty needs a terminal with kitty graphics and Unicode placeholders"`
 	Subtle         []string `toml:"subtle"`
 	Highlight      []string `toml:"highlight"`
 	Special        []string `toml:"special"`
@@ -132,6 +136,7 @@ type RoomKeybinds struct {
 	LeaveRoom         []string `toml:"leave_room"`
 	ToggleFavourite   []string `toml:"toggle_favourite"`
 	MarkRead          []string `toml:"mark_read"`
+	Notifications     []string `toml:"notifications"`
 	ToggleLowPriority []string `toml:"toggle_low_priority"`
 	ToggleMute        []string `toml:"toggle_mute"`
 	CreateDM          []string `toml:"create_dm"`
@@ -148,6 +153,7 @@ type MessageKeybinds struct {
 	CopyLink        []string `toml:"copy_link"`
 	OpenMedia       []string `toml:"open_media"`
 	SaveMedia       []string `toml:"save_media"`
+	UploadFile      []string `toml:"upload_file"`
 	ToggleSelection []string `toml:"toggle_selection"`
 }
 
@@ -161,6 +167,7 @@ type ComposerKeybinds struct {
 
 type OtherKeybinds struct {
 	ToggleNotifications []string `toml:"toggle_notifications"`
+	TogglePresence      []string `toml:"toggle_presence"`
 	VerifySession       []string `toml:"verify_session"`
 	Logout              []string `toml:"logout"`
 }
@@ -270,4 +277,16 @@ func DataDir() (string, error) {
 	}
 	dir := filepath.Join(base, "mxtui")
 	return dir, os.MkdirAll(dir, 0700)
+}
+
+// ExpandHome replaces a leading ~ with the home folder.
+func ExpandHome(path string) string {
+	if path != "~" && !strings.HasPrefix(path, "~/") {
+		return path
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return path
+	}
+	return filepath.Join(home, path[1:])
 }

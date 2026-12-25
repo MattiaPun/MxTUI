@@ -6,11 +6,14 @@ send_read_receipts    = true
 send_typing           = true
 markdown              = true
 timestamp_format      = '15:04' # Go time layout
+date_format           = 'Mon, 2 Jan 2006' # Line between days, empty hides it
+presence              = 'online' # Or 'unavailable' or 'offline'
 download_dir          = '' # Empty: ~/Downloads
 
 [theme]
 display_images  = true
 display_avatars = true
+image_protocol  = 'blocks' # Or 'kitty': full quality, in terminals with kitty graphics and Unicode placeholders
 # Format: ['Light Color', 'Dark Color']
 subtle      = ['#D9DCCF', '#6B6B6BFF']
 highlight   = ['#874BFD', '#7D56F4']
@@ -64,6 +67,7 @@ nick_colors = ['#E06C75', '#98C379', '#E5C07B', '#61AFEF', '#C678DD', '#56B6C2']
   toggle_low_priority = ['z']
   toggle_mute      = ['m']
   create_dm        = ['D']
+  notifications    = ['n']
 
   [keybinds.messages]
   compose          = ['i']
@@ -76,6 +80,7 @@ nick_colors = ['#E06C75', '#98C379', '#E5C07B', '#61AFEF', '#C678DD', '#56B6C2']
   copy_link        = ['Y']
   open_media       = ['o']
   save_media       = ['s']
+  upload_file      = ['u']
   toggle_selection = ['v']
 
   [keybinds.composer]
@@ -87,5 +92,6 @@ nick_colors = ['#E06C75', '#98C379', '#E5C07B', '#61AFEF', '#C678DD', '#56B6C2']
 
   [keybinds.other]
   toggle_notifications = ['N']
+  toggle_presence      = ['P']
   verify_session       = ['ctrl+v']
   logout               = ['ctrl+l']
