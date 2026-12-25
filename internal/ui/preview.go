@@ -1,8 +1,8 @@
 package ui
 
 import (
-	"github.com/MattiaPun/MxTUI/internal/format"
-	"github.com/MattiaPun/MxTUI/internal/matrix"
+	"git.punjwani.pm/Mattia/MxTUI/internal/format"
+	"git.punjwani.pm/Mattia/MxTUI/internal/matrix"
 )
 
 // preview is the text of a message where it shows outside the timeline, such

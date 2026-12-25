@@ -4,8 +4,8 @@ import (
 	"strings"
 
 	"charm.land/lipgloss/v2"
-	"github.com/MattiaPun/MxTUI/internal/format"
-	"github.com/MattiaPun/MxTUI/internal/matrix"
+	"git.punjwani.pm/Mattia/MxTUI/internal/format"
+	"git.punjwani.pm/Mattia/MxTUI/internal/matrix"
 )
 
 const maxBodies = 5000 // Entries in the cache of rendered bodies

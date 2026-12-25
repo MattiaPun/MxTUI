@@ -3,7 +3,7 @@ package ui
 import (
 	"testing"
 
-	"github.com/MattiaPun/MxTUI/internal/matrix"
+	"git.punjwani.pm/Mattia/MxTUI/internal/matrix"
 )
 
 func TestRoomSettings(t *testing.T) {

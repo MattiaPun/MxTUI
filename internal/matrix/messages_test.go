@@ -12,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/MattiaPun/MxTUI/internal/config"
+	"git.punjwani.pm/Mattia/MxTUI/internal/config"
 	"maunium.net/go/mautrix"
 	"maunium.net/go/mautrix/crypto/cryptohelper"
 	"maunium.net/go/mautrix/event"

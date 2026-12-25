@@ -6,7 +6,7 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/MattiaPun/MxTUI/internal/config"
+	"git.punjwani.pm/Mattia/MxTUI/internal/config"
 )
 
 // notifyCmd shows a desktop notification when desktop_notifications is on.

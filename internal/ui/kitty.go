@@ -9,7 +9,7 @@ import (
 	"strings"
 	"sync/atomic"
 
-	"github.com/MattiaPun/MxTUI/internal/config"
+	"git.punjwani.pm/Mattia/MxTUI/internal/config"
 	"github.com/charmbracelet/x/ansi/kitty"
 	"golang.org/x/image/draw"
 )

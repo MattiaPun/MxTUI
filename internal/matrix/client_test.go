@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/MattiaPun/MxTUI/internal/config"
+	"git.punjwani.pm/Mattia/MxTUI/internal/config"
 	"maunium.net/go/mautrix/oauth"
 )
 

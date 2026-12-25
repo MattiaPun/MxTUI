@@ -6,8 +6,8 @@ import (
 	"strings"
 
 	"charm.land/lipgloss/v2"
-	"github.com/MattiaPun/MxTUI/internal/config"
-	"github.com/MattiaPun/MxTUI/internal/matrix"
+	"git.punjwani.pm/Mattia/MxTUI/internal/config"
+	"git.punjwani.pm/Mattia/MxTUI/internal/matrix"
 	"github.com/charmbracelet/x/ansi"
 )
 

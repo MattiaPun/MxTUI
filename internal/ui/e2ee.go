@@ -12,8 +12,8 @@ import (
 
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
-	"github.com/MattiaPun/MxTUI/internal/config"
-	"github.com/MattiaPun/MxTUI/internal/matrix"
+	"git.punjwani.pm/Mattia/MxTUI/internal/config"
+	"git.punjwani.pm/Mattia/MxTUI/internal/matrix"
 	"github.com/atotto/clipboard"
 )
 
