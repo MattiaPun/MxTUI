@@ -1,0 +1,40 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27'
+          check-latest: true
+
+      - name: Check formatting
+        run: |
+          out=$(gofmt -l .)
+          [ -z "$out" ] || { echo "Not gofmt-formatted:"; echo "$out"; exit 1; }
+
+      - name: Lint
+        env:
+          VERSION: v2.16.0
+        run: |
+          curl -sSfL "https://raw.githubusercontent.com/golangci/golangci-lint/$VERSION/install.sh" | sh -s -- -b "$RUNNER_TEMP/bin" "$VERSION"
+          "$RUNNER_TEMP/bin/golangci-lint" run
+
+      - name: Test
+        run: go test -race -tags goolm ./...
+
+      # Pure Go, no cgo: an ARM runner can build every target, including amd64.
+      - name: Cross-compile
+        run: |
+          for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 freebsd/amd64 freebsd/arm64; do
+            echo "Building $target"
+            GOOS=${target%/*} GOARCH=${target#*/} CGO_ENABLED=0 go build -tags goolm -o /dev/null . || exit 1
+          done

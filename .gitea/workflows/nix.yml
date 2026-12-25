@@ -1,0 +1,31 @@
+name: Nix
+
+# A change of the Go modules needs a new vendorHash in flake.nix. This build
+# fails until then, and prints the right hash after "got:".
+on:
+  push:
+    branches: [main]
+    paths: [go.mod, go.sum, flake.nix, flake.lock, .gitea/workflows/nix.yml]
+  pull_request:
+    paths: [go.mod, go.sum, flake.nix, flake.lock, .gitea/workflows/nix.yml]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # The container allows no sandbox. Builds then need their own users: as root,
+      # Go creates the home directory that Nix wants to stay absent.
+      - name: Build the flake
+        env:
+          NIX_CONFIG: |
+            experimental-features = nix-command flakes
+            build-users-group = nixbld
+            sandbox = false
+        run: |
+          apt-get update -qq && apt-get install -y -qq --no-install-recommends nix-bin
+          getent group nixbld || groupadd --system nixbld
+          for i in 1 2 3 4; do useradd --system --gid nixbld --groups nixbld "nixci$i"; done
+          nix build --no-link --print-build-logs

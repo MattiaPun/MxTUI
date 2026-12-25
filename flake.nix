@@ -17,8 +17,8 @@
             version = "unstable-${self.shortRev or self.dirtyShortRev or "dev"}";
 
             src = lib.cleanSource self;
-            # Updated by .github/workflows/update-nix-hash.yaml
-            vendorHash = lib.fakeHash;
+            # Changes with go.mod and go.sum: .gitea/workflows/nix.yml prints the new hash
+            vendorHash = "sha256-NHyf0Ns/r86fPfZkFUgMPlBHx882WepNmGmJT/ZxC2U=";
 
             proxyVendor = true;
 
@@ -32,7 +32,7 @@
 
             meta = with lib; {
               description = "A lightweight, keyboard-first Matrix TUI client";
-              homepage = "https://github.com/MattiaPun/MxTUI";
+              homepage = "https://git.punjwani.pm/Mattia/MxTUI";
               license = licenses.mit;
               mainProgram = "mxtui";
             };

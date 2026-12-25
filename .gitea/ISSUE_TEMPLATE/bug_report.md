@@ -24,10 +24,10 @@ A clear and concise description of what you expected to happen.
 If applicable, add screenshots to help explain your problem.
 
 **Desktop (please complete the following information):**
- - OS: [e.g. iOS]
- - Version [e.g. v1.4.0]
+ - OS and terminal [e.g. Arch Linux, kitty]
+ - MxTUI version [output of `mxtui -v`]
  - Homeserver [e.g. Synapse, Tuwunel, matrix.org]
- - Version [e.g. v1.16.1]
+ - Homeserver version [e.g. v1.16.1]
 
 **Additional context**
 Add any other context about the problem here.

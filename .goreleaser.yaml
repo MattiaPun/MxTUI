@@ -1,4 +1,16 @@
+version: 2
+
 project_name: MxTUI
+
+# The Gitea server that runs the release workflow
+gitea_urls:
+  api: '{{ .Env.GITHUB_SERVER_URL }}/api/v1'
+  download: '{{ .Env.GITHUB_SERVER_URL }}'
+
+release:
+  gitea:
+    owner: Mattia
+    name: MxTUI
 
 before:
   hooks:
@@ -22,7 +34,7 @@ builds:
     binary: mxtui
 
 archives:
-  - format: tar.gz
+  - formats: [tar.gz]
     name_template: >-
       {{ .ProjectName }}_
       {{- .Os }}_
@@ -38,30 +50,14 @@ changelog:
       - '^docs:'
       - '^test:'
 
-brews:
-  - name: mxtui
-    repository:
-      owner: MattiaPun
-      name: homebrew-mxtui
-    directory: Formula
-
-    homepage: https://github.com/MattiaPun/MxTUI
-    description: "A keyboard-first Matrix TUI client"
-    license: "MIT"
-
-    commit_author:
-      name: MattiaPun
-      email: mattia@punjwani.pm
-    commit_msg_template: "Brew formula update for {{ .ProjectName }} version {{ .Tag }}"
-
 nfpms:
   - id: packages
     package_name: mxtui
     file_name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
 
-    homepage: https://github.com/MattiaPun/MxTUI
+    homepage: https://git.punjwani.pm/Mattia/MxTUI
     maintainer: Mattia Pun <mattia@punjwani.pm>
-    vendor: MattiaPun
+    vendor: Mattia Pun
     description: "A keyboard-first Matrix TUI client"
     license: MIT
 

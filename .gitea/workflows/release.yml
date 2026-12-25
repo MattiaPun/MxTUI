@@ -1,0 +1,31 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # GoReleaser writes the changelog from the history
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27'
+          check-latest: true
+
+      - name: Test
+        run: go vet -tags goolm ./... && go test -tags goolm ./...
+
+      # Uses the built-in token. If Gitea refuses it (403), add a personal access token
+      # with write:repository scope as the repo secret RELEASE_TOKEN.
+      - uses: goreleaser/goreleaser-action@v6
+        with:
+          version: v2.14.0
+          args: release --clean
+        env:
+          GORELEASER_FORCE_TOKEN: gitea
+          GITEA_TOKEN: ${{ secrets.RELEASE_TOKEN || secrets.GITEA_TOKEN }}

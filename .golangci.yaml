@@ -1,0 +1,5 @@
+version: "2"
+
+run:
+  build-tags:
+    - goolm # Pure Go Olm/Megolm, without it mautrix needs the libolm headers
