@@ -332,3 +332,25 @@ func TestIgnoreFromUI(t *testing.T) {
 		t.Error("/ignore does nothing")
 	}
 }
+
+func TestReportAndDeleteWithReason(t *testing.T) {
+	m := roomWithTimeline(t, bobMsg, myMsg)
+	m, _ = update(t, m, "!")
+	if m.rs.popup != ropNone || m.status == "" {
+		t.Error("reports an own message")
+	}
+	m, _ = update(t, m, "k", "!")
+	if m.rs.popup != ropPrompt || m.rs.prompt != promptReport || m.rs.user != "$1" {
+		t.Fatalf("report: %+v", m.rs)
+	}
+	if m, cmd := update(t, m, "enter"); cmd == nil || !m.rs.busy { // The reason is optional
+		t.Error("report not sent")
+	}
+	m, _ = update(t, m, "esc", "d", "r")
+	if m.confirmDelete != "" || m.rs.prompt != promptDelete || m.rs.user != "$1" {
+		t.Fatalf("delete: %q %+v", m.confirmDelete, m.rs)
+	}
+	if m, cmd := update(t, m, "spam", "enter"); cmd == nil || !m.rs.busy {
+		t.Error("delete not sent")
+	}
+}

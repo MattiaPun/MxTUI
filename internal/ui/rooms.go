@@ -34,6 +34,8 @@ const (
 	promptKick
 	promptBan
 	promptUpload
+	promptDelete
+	promptReport
 )
 
 // Rows of the create form.
@@ -55,7 +57,7 @@ type roomState struct {
 	opened int      // Counts the popups, to know whose result comes in
 	room   string   // Room the popup is about
 	via    []string // Servers to join it through, for ropJoin
-	user   string   // Member the prompt is about
+	user   string   // Member or message the prompt is about
 	err    string
 	busy   bool
 	prompt int
@@ -650,6 +652,10 @@ func (m *model) submitPrompt(value string) tea.Cmd {
 		return dmCmd(client, value)
 	case promptInvite:
 		return memberCmd("invited "+value, func(ctx context.Context) error { return client.Invite(ctx, room, value) })
+	case promptDelete:
+		return memberCmd("message deleted", func(ctx context.Context) error { return client.Redact(ctx, room, user, value) })
+	case promptReport:
+		return memberCmd("reported to the admins of your server", func(ctx context.Context) error { return client.Report(ctx, room, user, value) })
 	case promptKick:
 		return memberCmd("removed "+user, func(ctx context.Context) error { return client.Kick(ctx, room, user, value) })
 	}

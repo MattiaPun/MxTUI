@@ -372,7 +372,7 @@ func (c *Client) applyRelation(r *roomData, evt *event.Event) bool {
 		if target == "" {
 			target = evt.Content.AsRedaction().Redacts
 		}
-		c.redact(r, target.String())
+		c.redact(r, target.String(), deletedBody(evt))
 	case event.EventReaction:
 		rel := evt.Content.AsReaction().RelatesTo
 		if rel.Type != event.RelAnnotation || rel.Key == "" {
@@ -407,7 +407,8 @@ func (c *Client) applyRelation(r *roomData, evt *event.Event) bool {
 }
 
 // redact applies a redaction to a message, a reaction or a pending relation.
-func (c *Client) redact(r *roomData, target string) {
+// body is what stands in for a message.
+func (c *Client) redact(r *roomData, target, body string) {
 	delete(r.UTD, id.EventID(target)) // Its key arriving later must not bring it back
 	if msg := r.find(target); msg != nil {
 		if root := r.find(msg.ThreadRoot); root != nil && msg.Kind != KindRedacted {
@@ -416,7 +417,7 @@ func (c *Client) redact(r *roomData, target string) {
 				root.ThreadLast = nil
 			}
 		}
-		msg.Kind, msg.Body = KindRedacted, "message deleted"
+		msg.Kind, msg.Body = KindRedacted, body
 		msg.Reactions, msg.Pills, msg.ReplyTo, msg.Edited = nil, nil, "", false
 		msg.HTML, msg.Media = "", nil
 		c.changed[r.ID.String()] = true
@@ -434,6 +435,18 @@ func (c *Client) redact(r *roomData, target string) {
 			return
 		}
 	}
+}
+
+const deleted = "message deleted"
+
+// deletedBody stands in for the text of a message, with the reason that the
+// redaction gives, if any.
+func deletedBody(redaction *event.Event) string {
+	parse(redaction)
+	if reason := OneLine(redaction.Content.AsRedaction().Reason); reason != "" {
+		return deleted + ": " + reason
+	}
+	return deleted
 }
 
 func addReaction(msg *Message, key, eventID, sender string) {
@@ -497,7 +510,7 @@ func (c *Client) convert(r *roomData, evt *event.Event) (Message, bool) {
 	}
 
 	if evt.Unsigned.RedactedBecause != nil {
-		msg.Kind, msg.Body = KindRedacted, "message deleted"
+		msg.Kind, msg.Body = KindRedacted, deletedBody(evt.Unsigned.RedactedBecause)
 		return msg, true
 	}
 	if evt.Mautrix.WasEncrypted {
@@ -521,7 +534,7 @@ func (c *Client) convert(r *roomData, evt *event.Event) (Message, bool) {
 			msg.Kind, msg.Body, msg.HTML = KindState, msg.SenderName+" sent a verification request", ""
 		}
 		if len(evt.Content.VeryRaw) <= 2 {
-			msg.Kind, msg.Body = KindRedacted, "message deleted"
+			msg.Kind, msg.Body = KindRedacted, deleted
 		}
 	case event.EventSticker:
 		content := evt.Content.AsMessage()

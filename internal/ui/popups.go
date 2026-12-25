@@ -15,6 +15,10 @@ func (m model) confirmDeleteKeys(key string) (tea.Model, tea.Cmd) {
 		target := m.confirmDelete
 		m.confirmDelete = ""
 		return m, redactCmd(m.client, m.openRoom, target)
+	case "r":
+		target := m.confirmDelete
+		m.confirmDelete = ""
+		return m, m.rs.ask(promptDelete, m.openRoom, target)
 	case "n", "esc", "q":
 		m.confirmDelete = ""
 	}
@@ -28,7 +32,7 @@ func (m model) deletePopup() string {
 		text := matrix.OneLine(msg.SenderName + ": " + preview(msg))
 		body = append([]string{subtleStyle.Render(ansi.Truncate(text, m.popupWidth(popupText), "…")), ""}, body...)
 	}
-	return m.popup(popupText, boldStyle.Render("Delete message?"), body, "[y] Delete", "[n] Cancel")
+	return m.popup(popupText, boldStyle.Render("Delete message?"), body, "[y] Delete", "[r] Give a reason", "[n] Cancel")
 }
 
 func (m model) logoutPopup() string {

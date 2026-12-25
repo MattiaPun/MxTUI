@@ -221,7 +221,7 @@ func (c *Client) React(ctx context.Context, roomID, eventID, key string) error {
 	}
 	c.mu.Unlock()
 	if mine != "" {
-		return c.Redact(ctx, roomID, mine)
+		return c.Redact(ctx, roomID, mine, "")
 	}
 	// Reactions are never encrypted; DontEncrypt keeps mautrix off cli.Crypto,
 	// which startCrypto may be setting right now
@@ -231,9 +231,16 @@ func (c *Client) React(ctx context.Context, roomID, eventID, key string) error {
 	return err
 }
 
-func (c *Client) Redact(ctx context.Context, roomID, eventID string) error {
-	_, err := c.cli.RedactEvent(ctx, id.RoomID(roomID), id.EventID(eventID))
+// Redact deletes a message or reaction. Everyone sees the reason, which may
+// be empty.
+func (c *Client) Redact(ctx context.Context, roomID, eventID, reason string) error {
+	_, err := c.cli.RedactEvent(ctx, id.RoomID(roomID), id.EventID(eventID), mautrix.ReqRedact{Reason: reason})
 	return err
+}
+
+// Report tells the admins of our homeserver about a message.
+func (c *Client) Report(ctx context.Context, roomID, eventID, reason string) error {
+	return c.cli.ReportEvent(ctx, id.RoomID(roomID), id.EventID(eventID), reason)
 }
 
 // MarkRead moves the read receipt and the fully read marker. With read

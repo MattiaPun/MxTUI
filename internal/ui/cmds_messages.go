@@ -38,7 +38,7 @@ func reactCmd(client *matrix.Client, roomID, eventID, key string) tea.Cmd {
 }
 
 func redactCmd(client *matrix.Client, roomID, eventID string) tea.Cmd {
-	return action("", func(ctx context.Context) error { return client.Redact(ctx, roomID, eventID) })
+	return action("", func(ctx context.Context) error { return client.Redact(ctx, roomID, eventID, "") })
 }
 
 func markReadCmd(client *matrix.Client, roomID, eventID string) tea.Cmd {

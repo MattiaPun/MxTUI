@@ -150,6 +150,7 @@ type MessageKeybinds struct {
 	Reply           []string `toml:"reply"`
 	Edit            []string `toml:"edit"`
 	Delete          []string `toml:"delete"`
+	Report          []string `toml:"report"`
 	React           []string `toml:"react"`
 	OpenThread      []string `toml:"open_thread"`
 	Copy            []string `toml:"copy"`

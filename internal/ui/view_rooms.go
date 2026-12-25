@@ -123,6 +123,7 @@ func (m model) roomPopup() string {
 		title = map[int]string{
 			promptDM: "New direct chat", promptInvite: "Invite to " + name,
 			promptKick: "Remove " + s.user, promptBan: "Ban " + s.user, promptUpload: "Send a file to " + name,
+			promptDelete: "Delete message", promptReport: "Report message to the admins of your server",
 		}[s.prompt]
 		title = ansi.Truncate(matrix.OneLine(title), width, "…")
 		body = []string{s.input.View()}

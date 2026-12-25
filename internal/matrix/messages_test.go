@@ -2,10 +2,12 @@ package matrix
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 
@@ -194,5 +196,41 @@ func TestOlderEditDoesNotWin(t *testing.T) {
 	c.retryPending(r)
 	if got := r.find("$1").Body; got != "v2" {
 		t.Errorf("shows %q, want the newest edit v2", got)
+	}
+}
+
+func TestDeletedReason(t *testing.T) {
+	c := testClient(t)
+	bundled := strings.TrimSuffix(textEvent("$2", "bob", 2000, "", ""), "}") +
+		`,"unsigned":{"redacted_because":{"type":"m.room.redaction","event_id":"$y","sender":"@carol:example.org","content":{"reason":"off topic"}}}}`
+	c.applyRoom(roomID, roomUpdate{Timeline: events(t, textEvent("$1", "bob", 1000, "buy", ""), bundled, textEvent("$3", "bob", 3000, "oops", ""),
+		`{"type":"m.room.redaction","event_id":"$x","sender":"@carol:example.org","origin_server_ts":4000,"redacts":"$1","content":{"reason":"spam\n\u001b[31mred"}}`,
+		`{"type":"m.room.redaction","event_id":"$z","sender":"@bob:example.org","origin_server_ts":5000,"content":{"redacts":"$3"}}`)})
+	for i, want := range []string{"message deleted: spam [31mred", "message deleted: off topic", "message deleted"} {
+		if got := c.Timeline(roomID.String())[i]; got.Kind != KindRedacted || got.Body != want {
+			t.Errorf("message %d: %q, want %q", i, got.Body, want)
+		}
+	}
+}
+
+func TestRedactAndReportSendTheReason(t *testing.T) {
+	var got []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct{ Reason string }
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		got = append(got, strings.Split(r.URL.Path, "/")[6]+" "+body.Reason)
+		_, _ = w.Write([]byte(`{"event_id":"$x"}`))
+	}))
+	defer srv.Close()
+	c, err := New(config.Account{Homeserver: srv.URL, UserID: "@me:example.org", AccessToken: "x"}, func(any) {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	if err := errors.Join(c.Redact(ctx, roomID.String(), "$1", "spam"), c.Report(ctx, roomID.String(), "$1", "abuse")); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"redact spam", "report abuse"}; !slices.Equal(got, want) {
+		t.Errorf("sent %q, want %q", got, want)
 	}
 }

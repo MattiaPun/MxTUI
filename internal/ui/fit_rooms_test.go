@@ -53,6 +53,8 @@ func TestRoomPopupsFit(t *testing.T) {
 				m.rs.idx = 20
 			}, []string{"> long", "[up/down] Select", "[esc] Close"}},
 			{"kick", func(m *model) { m.rs.ask(promptKick, "!r", "@"+long) }, []string{"[enter] Confirm", "[esc] Cancel"}},
+			{"report", func(m *model) { m.rs.ask(promptReport, "!r", "$1") }, []string{"Report message", "[enter] Confirm", "[esc] Cancel"}},
+			{"delete reason", func(m *model) { m.rs.ask(promptDelete, "!r", "$1") }, []string{"Delete message", "[enter] Confirm", "[esc] Cancel"}},
 			{"upload", func(m *model) { m.rs.ask(promptUpload, "!r", "") }, []string{"[tab] Complete", "[enter] Send"}},
 		} {
 			m := base

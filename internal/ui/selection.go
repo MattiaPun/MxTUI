@@ -187,7 +187,7 @@ func (m model) messageKeys(key string) (tea.Model, tea.Cmd, bool) {
 
 	if msg == nil || !canRelate(msg) {
 		return m, nil, keyMatches(key, kb.Messages.Reply) || keyMatches(key, kb.Messages.Edit) ||
-			keyMatches(key, kb.Messages.Delete) || keyMatches(key, kb.Messages.React)
+			keyMatches(key, kb.Messages.Delete) || keyMatches(key, kb.Messages.React) || keyMatches(key, kb.Messages.Report)
 	}
 	mine := m.client != nil && msg.Sender == m.client.UserID()
 
@@ -211,6 +211,12 @@ func (m model) messageKeys(key string) (tea.Model, tea.Cmd, bool) {
 	case keyMatches(key, kb.Messages.Delete):
 		m.confirmDelete = msg.ID
 		return m, nil, true
+	case keyMatches(key, kb.Messages.Report):
+		if mine {
+			m.status = "this is your own message"
+			return m, nil, true
+		}
+		return m, m.rs.ask(promptReport, m.openRoom, msg.ID), true
 	case keyMatches(key, kb.Messages.React):
 		m.reacting, m.reactTarget = true, msg.ID
 		m.reactInput.Reset()
