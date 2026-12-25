@@ -2,7 +2,7 @@
 
 > Name: **MxTUI** (module `github.com/MattiaPun/MxTUI`, binary `mxtui`, config `~/.config/mxtui`, env prefix `MXTUI_`). Layout: **Draft C**. Input: vim-like modes. Secrets: `credentials.toml`.
 >
-> Status: phases 0 and 1 done (see section 12). Phase 2 next.
+> Status: phases 0 to 4 done (see section 12). Phase 5 next.
 
 A lightweight, keyboard-first Matrix client for the terminal. It reuses SubTUI's look (rounded lipgloss borders, pixel-mosaic images, centered popups; layout is Draft C: spaces rail, room list, timeline + composer, thread panel) and its coding style (one Bubble Tea `model`, `update_keys.go`/`update_messages.go`/`view.go` split, `tea.Cmd` wrappers around a thin API package, an embedded TOML config with keybinds and theme).
 
@@ -371,6 +371,9 @@ nick_colors = ['#E06C75', '#98C379', '#E5C07B', '#61AFEF', '#C678DD', '#56B6C2']
   leave_room     = ['L']
   toggle_favourite = ['f']
   mark_read      = ['M']
+  toggle_low_priority = ['z']
+  toggle_mute    = ['m']
+  create_dm      = ['D']
 
   [keybinds.messages]
   compose        = ['i']
@@ -483,3 +486,12 @@ Same approach as SubTUI: plain `go test`, table tests, no framework.
 - OAuth client registration declares the `authorization_code` grant and a loopback redirect URI besides the device code grant: Tuwunel refuses clients without them. matrix.org (MAS) is still untested.
 - Request bodies (OAuth tokens) only reach `mxtui.log` when `redact_credentials_in_logs = false`.
 - Not in phases 0 and 1: mouse support, spaces rail content (shows Home only), composer (phase 2).
+
+**Phase 4 (2026-12-25)**
+- Tested against the local Tuwunel, with sliding sync: accept and decline invites, tags, mute, spaces, directory search and join, room, space and subspace creation, joining the rooms of a space, member list, remove, ban and unban, leave and forget. With the `/sync` v2 fallback, at 50x25: room list, sections, tags and popups.
+- Not tested live: federated joins through `via` (the dev stack has one server).
+- Space membership comes from the `m.space.child` state of joined spaces, including subspaces. `/hierarchy` is only used to browse a space (`J`). A second sliding sync list with a `room_types` filter brings in all spaces, so quiet ones still show in the rail.
+- `state.json` has a version now. An older file keeps its rooms, but sync starts over once to fetch power levels, creators, tags and space children.
+- Mute is an override push rule named after the room, as in other clients. The info view also shows "mentions only"; setting that is phase 6.
+- Presence is one request per member (sliding sync has none), so it only shows in rooms of up to 30 members.
+- Left out: avatars in room info (phase 5), and directory search on other servers (joining by address works).

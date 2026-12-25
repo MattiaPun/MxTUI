@@ -2,13 +2,15 @@
 
 A lightweight, keyboard-first [Matrix](https://matrix.org) client for the terminal, built with Go and Bubble Tea. It shares its look and keybinding style with [SubTUI](https://github.com/MattiaPun/SubTUI).
 
-> Early development. Login, room list, timeline and sending work today. End-to-end encryption and verification come next (see [PLAN.md](PLAN.md)).
+> Early development. Login, chat, end-to-end encryption, rooms and spaces work today. Media comes next (see [PLAN.md](PLAN.md)).
 
 ## Features
 
 - Password login, OAuth 2.0 login with a device code for servers that use Matrix Authentication Service (such as matrix.org), and SSO login through the browser.
 - Sliding sync (MSC4186) for fast startup on large accounts, with `/sync` v2 as a fallback.
-- Room list sorted by activity, with unread and mention counts.
+- Room list sorted by activity, with unread and mention counts, in sections for invites, favourites, direct chats and low priority.
+- Spaces in a rail on the left. Join by address, search the room directory, or browse the rooms of a space.
+- Create rooms, spaces and direct chats. Room info with the member list, roles and presence; invite, remove and ban when your power level allows.
 - Timeline grouped by sender, with replies, edits, reactions, redactions, membership changes and read receipts. Scroll up to load older history.
 - Composer with Markdown, slash commands, tab completion and typing notifications. Reply, edit, react and delete from the keyboard.
 - End-to-end encryption: cross-signing set up on first login, emoji (SAS) verification of your sessions and other users, a recovery key, server-side key backup, and trust shields on messages.
@@ -49,6 +51,13 @@ Only one instance can run at a time, because two processes sharing one encryptio
 | `ctrl+u` / `ctrl+d` | Half page up / down |
 | `enter` | Open room |
 | `/` | Filter the room list (`enter` keeps the filter, `esc` clears it) |
+| `[` / `]` | Previous / next space (or select one in the rail) |
+| `J` | Join by address, search public rooms, or browse the selected space |
+| `C` / `D` | Create a room or space / start a direct chat |
+| `I` | Room info and members |
+| `f` / `z` | Favourite / low priority on or off |
+| `m` / `M` | Mute on or off / mark as read |
+| `L` | Leave the room (or the space selected in the rail) |
 | `i` | Write a message |
 | `R` / `e` | Reply to / edit the selected message |
 | `r` | React (pick `1`-`9` or type an emoji or `:shortcode:`; again removes it) |
@@ -62,6 +71,8 @@ Only one instance can run at a time, because two processes sharing one encryptio
 | `?` | Help |
 | `q` / `ctrl+c` | Quit |
 
+`enter` on an invite asks to join or decline. The room info view lists its own keys at the bottom: `i` invite, and on the selected member `d` direct chat, `v` verify, `x` remove, `b` ban or unban.
+
 In the composer `enter` sends, `alt+enter` adds a line, `tab` completes `/commands`, `@users`, `#rooms` and `:emoji:`, and `esc` goes back (and cancels a reply or edit). Messages are Markdown; `@user:server` becomes a mention.
 
 | Command | Action |
@@ -74,7 +85,7 @@ In the composer `enter` sends, `alt+enter` adds a line, `tab` completes `/comman
 | `/join <#alias or !id>` | Join a room |
 | `/leave` | Leave the room |
 | `/invite <@user>` | Invite a user |
-| `/dm <@user>` | Start a direct chat |
+| `/dm <@user>` | Open the direct chat with a user, or start one |
 | `/nick <name>` | Set your display name |
 | `/topic <text>` | Set the room topic |
 
@@ -90,7 +101,7 @@ Press `ctrl+v` for the encryption popup:
 |---|---|
 | `v` | Verify this session with another of your sessions |
 | `r` | Enter the recovery key or passphrase |
-| `u` | Verify another user (in the open direct chat, or by user ID) |
+| `u` | Verify another user (in the open direct chat, or by user ID; also `v` in the member list) |
 | `d` | Sessions: `j`/`k` select, then `r` rename, `v` verify with the selected session only, `x` sign out |
 | `n` | Reset: new cross-signing keys, recovery key and key backup |
 
