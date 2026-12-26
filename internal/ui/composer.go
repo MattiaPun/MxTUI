@@ -73,9 +73,18 @@ func (m *model) leaveComposer() {
 	m.focus = focusTimeline
 }
 
+// cycleFromComposer moves on to another pane and keeps the draft.
+func (m *model) cycleFromComposer(delta int) tea.Cmd {
+	stop := m.stopTyping()
+	m.composer.Blur()
+	return tea.Batch(stop, m.cycleFocus(delta))
+}
+
 func (m model) composerKeys(msg tea.Msg) (tea.Model, tea.Cmd) {
 	key := keyOf(msg)
 	kb := config.AppConfig.Keybinds.Composer
+	global := config.AppConfig.Keybinds.Global
+	letter := utf8.RuneCountInString(key) == 1 // Text here, whatever it is bound to
 
 	if m.openRoom == "" {
 		m.leaveComposer()
@@ -102,15 +111,18 @@ func (m model) composerKeys(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.submit()
 	case keyMatches(key, kb.Newline):
 		m.composer.InsertString("\n")
-	case keyMatches(key, kb.Complete):
-		m.complete()
+	case keyMatches(key, kb.Complete) && m.complete():
+	case !letter && keyMatches(key, global.CycleFocusNext):
+		return m, m.cycleFromComposer(1)
+	case !letter && keyMatches(key, global.CycleFocusPrev):
+		return m, m.cycleFromComposer(-1)
 	case keyMatches(key, kb.ExternalEditor):
 		cmd, err := editorCmd(m.openRoom, m.composer.Value())
 		if err != nil {
 			m.status = "editor: " + err.Error()
 		}
 		return m, tea.Batch(cmd, m.stopTyping())
-	case utf8.RuneCountInString(key) > 1 && keyMatches(key, config.AppConfig.Keybinds.Messages.PasteImage): // A letter is text here
+	case !letter && keyMatches(key, config.AppConfig.Keybinds.Messages.PasteImage):
 		return m, m.pasteImageCmd()
 	default:
 		var cmd tea.Cmd
@@ -271,19 +283,23 @@ type completion struct {
 }
 
 // complete replaces the word before the cursor with the next candidate and
-// leaves the cursor after it.
-func (m *model) complete() {
+// leaves the cursor after it. It is false when that word is plain text, so the
+// key is free for something else.
+func (m *model) complete() bool {
 	if m.completion.options == nil {
 		value := m.composer.Value()
 		cur := cursorIndex(m.composer)
 		start := strings.LastIndexAny(value[:cur], " \n") + 1
+		if start == cur || !strings.ContainsRune("/@#:", rune(value[start])) {
+			return false
+		}
 		var members []matrix.Member
 		if m.client != nil {
 			members = m.client.Members(m.openRoom)
 		}
 		options := completions(value[start:cur], start == 0, members, m.rooms)
 		if len(options) == 0 {
-			return
+			return true
 		}
 		m.completion = completion{prefix: value[:start], suffix: value[cur:], options: options, idx: -1}
 	}
@@ -299,6 +315,7 @@ func (m *model) complete() {
 		m.composer.CursorUp()
 	}
 	m.composer.SetCursorColumn(col)
+	return true
 }
 
 // cursorIndex is the byte offset of the cursor in the textarea's value.

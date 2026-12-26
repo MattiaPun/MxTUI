@@ -118,7 +118,7 @@ Only one instance can run at a time, because two processes sharing one encryptio
 
 `enter` on an invite asks to join or decline. The room info view lists its own keys at the bottom: `i` invite, and on the selected member `d` direct chat, `v` verify, `g` ignore or stop that, `p` role, `x` remove, `b` ban or unban. `r` changes the name of the room and `t` its topic. Keys that your power level does not allow are left out.
 
-In the composer `enter` sends, `alt+enter` adds a line (so does `shift+enter` in terminals with the kitty keyboard protocol), `tab` completes `/commands`, `@users`, `#rooms` and `:emoji:`, `ctrl+e` opens the text in `$VISUAL` or `$EDITOR`, and `esc` goes back (and cancels a reply or edit). Every room and thread keeps its own draft until you quit, and a message that could not be sent comes back as a draft. Messages are Markdown; `@user:server` becomes a mention.
+In the composer `enter` sends, `alt+enter` adds a line (so does `shift+enter` in terminals with the kitty keyboard protocol), `tab` completes `/commands`, `@users`, `#rooms` and `:emoji:` and switches pane after any other text (`shift+tab` always does), `ctrl+e` opens the text in `$VISUAL` or `$EDITOR`, and `esc` goes back (and cancels a reply or edit). Every room and thread keeps its own draft until you quit, and a message that could not be sent comes back as a draft. Messages are Markdown; `@user:server` becomes a mention.
 
 | Command | Action |
 |---|---|

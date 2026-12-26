@@ -111,6 +111,8 @@ func key(k string) tea.KeyPressMsg {
 		return tea.KeyPressMsg{Code: tea.KeyEsc}
 	case "tab":
 		return tea.KeyPressMsg{Code: tea.KeyTab}
+	case "shift+tab":
+		return tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift}
 	}
 	return tea.KeyPressMsg{Code: []rune(k)[0], Text: k}
 }
@@ -303,6 +305,25 @@ func TestCompleteAtCursor(t *testing.T) {
 	m, _ = update(t, m, "tab", "x")
 	if got := m.composer.Value(); got != "/shrug x" {
 		t.Errorf("end: %q", got)
+	}
+}
+
+func TestTabLeavesComposer(t *testing.T) {
+	base := roomWithTimeline(t, bobMsg)
+	base, _ = update(t, base, "i")
+	for _, text := range []string{"", "hello", "@nobody "} {
+		m := base
+		m.composer.SetValue(text)
+		next, _ := update(t, m, "tab")
+		prev, _ := update(t, m, "shift+tab")
+		if next.focus != focusRooms || prev.focus != focusTimeline || next.composer.Value() != text || next.composer.Focused() {
+			t.Errorf("%q: tab to %d, shift+tab to %d, draft %q", text, next.focus, prev.focus, next.composer.Value())
+		}
+	}
+	// A word that could be completed keeps the focus: the next keys are text
+	base.composer.SetValue(":nosuchemoji")
+	if m, _ := update(t, base, "tab"); m.focus != focusComposer {
+		t.Error("a failed completion left the composer")
 	}
 }
 

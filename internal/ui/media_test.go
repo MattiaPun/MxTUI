@@ -285,7 +285,7 @@ func TestThreadPanes(t *testing.T) {
 	if m.activeThread() != "$root" || m.composerTitle() != "IN THREAD" {
 		t.Errorf("thread=%q title=%q", m.activeThread(), m.composerTitle())
 	}
-	m, _ = update(t, m, "esc", "tab", "tab")
+	m, _ = update(t, m, "shift+tab")
 	if m.focus != focusTimeline || m.inThread || m.activeThread() != "" {
 		t.Errorf("focus=%d inThread=%v, want the room", m.focus, m.inThread)
 	}
