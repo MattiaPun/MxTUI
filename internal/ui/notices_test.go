@@ -439,3 +439,18 @@ func TestClickNotification(t *testing.T) {
 		t.Errorf("invite: popup=%d room=%s", m.rs.popup, m.rs.room)
 	}
 }
+
+func TestSearchFromEverywhere(t *testing.T) {
+	base := roomWithTimeline(t, bobMsg)
+	for _, focus := range []int{focusRail, focusRooms, focusTimeline} {
+		m := base
+		m.focus = focus
+		if m, _ = update(t, m, "/", "x"); !m.filtering || m.focus != focusRooms || m.filter.Value() != "x" {
+			t.Errorf("focus %d: filtering=%v text=%q", focus, m.filtering, m.filter.Value())
+		}
+	}
+	m, _ := update(t, base, "i", "/")
+	if m.filtering || m.composer.Value() != "/" {
+		t.Errorf("composer: filtering=%v text=%q", m.filtering, m.composer.Value())
+	}
+}

@@ -81,7 +81,7 @@ Only one instance can run at a time, because two processes sharing one encryptio
 | `ctrl+u` / `ctrl+d` | Half page up / down |
 | `pgup` / `pgdown` | Page up / down |
 | `enter` | Open a room. In the timeline: show or hide a spoiler, vote in a poll, or open a file or thread |
-| `/` | Filter the room list (`enter` keeps the filter, `esc` clears it) |
+| `/` | Search: filter the room list, from any pane except the composer (`enter` keeps the filter, `esc` clears it) |
 | `ctrl+n` / `ctrl+b` | While filtering: search messages, people or the room directory instead |
 | `ctrl+a` / `ctrl+h` | Next unread room / next room that mentions you |
 | `[` / `]` | Previous / next space (or select one in the rail) |
@@ -160,7 +160,7 @@ On Linux and FreeBSD, a click opens the chat, or the thread, in MxTUI. The notif
 
 ## Search
 
-Press `/` in the room list, then `ctrl+n` until the title says `< Messages >`, type words and press `enter`. `up` and `down` select a result, `enter` opens it. Servers cannot search encrypted rooms: for those, MxTUI looks through the messages it has loaded.
+Press `/` anywhere outside the composer, then `ctrl+n` until the title says `< Messages >`, type words and press `enter`. `up` and `down` select a result, `enter` opens it. Servers cannot search encrypted rooms: for those, MxTUI looks through the messages it has loaded.
 
 The directory, here and with `J`, lists the public rooms of your own server. Start with `server:matrix.org` to ask another one, as in `server:matrix.org rust`.
 

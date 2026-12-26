@@ -90,6 +90,11 @@ func (m model) handleKeys(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if m.rs.popup != ropNone {
 		return m.roomPopupKeys(msg)
 	}
+	if keyMatches(key, kb.Search.FocusSearch) && !m.filtering && m.focus != focusComposer {
+		m.rs.info, m.showHelp, m.lastKey = nil, false, ""
+		m.focus, m.filtering = focusRooms, true
+		return m, m.filter.Focus()
+	}
 	if m.rs.info != nil {
 		return m.infoKeys(key)
 	}
@@ -168,9 +173,6 @@ func (m model) roomKeys(key string) (tea.Model, tea.Cmd) {
 	rooms := m.roomList()
 
 	switch {
-	case keyMatches(key, kb.Search.FocusSearch):
-		m.filtering = true
-		return m, m.filter.Focus()
 	case keyMatches(key, kb.Global.Back) && m.filter.Value() != "":
 		var selected string
 		if m.cursorRooms < len(rooms) {
