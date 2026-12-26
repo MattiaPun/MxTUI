@@ -12,11 +12,12 @@ import (
 
 // Clean drops control characters from text of other users, which could be
 // terminal escape sequences, and the characters that show text in another
-// order than it has. Line breaks and tabs stay.
+// order than it has. The private characters of plane 16 go too: the UI marks
+// pictures with them. Line breaks and tabs stay.
 func Clean(s string) string {
 	return strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) && r != '\n' && r != '\t' ||
-			r >= '\u202a' && r <= '\u202e' || r >= '\u2066' && r <= '\u2069' {
+			r >= '\u202a' && r <= '\u202e' || r >= '\u2066' && r <= '\u2069' || r >= 0x100000 {
 			return -1
 		}
 		return r

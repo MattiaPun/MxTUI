@@ -13,7 +13,6 @@ download_dir          = '' # Empty: ~/Downloads
 [theme]
 display_images  = true
 display_avatars = true
-image_protocol  = 'blocks' # Or 'kitty': full quality, in terminals with kitty graphics and Unicode placeholders
 # Format: ['Light Color', 'Dark Color']
 subtle      = ['#D9DCCF', '#6B6B6BFF']
 highlight   = ['#874BFD', '#7D56F4']

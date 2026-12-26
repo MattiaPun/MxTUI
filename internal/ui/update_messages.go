@@ -186,5 +186,6 @@ func (m model) handleLogoutResult(msg logoutResultMsg) (tea.Model, tea.Cmd) {
 	// Nothing of this login may reach the next one
 	fresh := InitialModel(m.send)
 	fresh.loginErr, fresh.quiet, fresh.blurred = loginErr, m.quiet, m.blurred
+	fresh.art.cell, fresh.art.px = m.art.cell, m.art.px // The terminal tells it only once
 	return fresh.Update(tea.WindowSizeMsg{Width: m.width, Height: m.height})
 }

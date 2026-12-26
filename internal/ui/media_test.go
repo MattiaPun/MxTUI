@@ -3,7 +3,6 @@ package ui
 import (
 	"bytes"
 	"image"
-	"image/color"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -26,39 +25,61 @@ func trueColor(t *testing.T) {
 	t.Cleanup(func() { hasColor = old })
 }
 
-func TestDrawImage(t *testing.T) {
-	trueColor(t)
-	img := image.NewNRGBA(image.Rect(0, 0, 100, 50))
-	for x := range 100 {
-		for y := range 25 {
-			img.Set(x, y, color.NRGBA{255, 0, 0, 255}) // The lower half stays transparent
+// loaded gives the store a finished picture and returns its lines.
+func loaded(s *artStore, url string, w, h int) []string {
+	key := artKey{url, w, h}
+	s.done(artMsg{store: s, key: key, pic: tea.Image{Image: image.NewNRGBA(image.Rect(0, 0, w, h)), Width: w, Height: h}})
+	return s.art[key].lines
+}
+
+func TestPlaceImages(t *testing.T) {
+	s := newArtStore()
+	a, b := loaded(s, "a", 5, 3), loaded(s, "b", 2, 2)
+	if len(a) != 3 || ansi.StringWidth(a[0]) != 5 {
+		t.Fatalf("%d lines of %d cells", len(a), ansi.StringWidth(a[0]))
+	}
+	// The first line of a is scrolled out, b shows twice on the same rows
+	screen, images := s.place("日本 " + a[1] + "|" + b[0] + b[0] + "\n\x1b[31m日本\x1b[m " + a[2] + "|" + b[1] + b[1])
+	if want := "日本      |    \n\x1b[31m日本\x1b[m      |    "; screen != want {
+		t.Errorf("screen %q", screen)
+	}
+	if len(images) != 3 {
+		t.Fatalf("%d images", len(images))
+	}
+	for i, want := range []struct {
+		x, y int
+		clip image.Rectangle
+	}{{5, -1, image.Rect(5, 0, 10, 2)}, {11, 0, image.Rect(11, 0, 13, 2)}, {13, 0, image.Rect(13, 0, 15, 2)}} {
+		if im := images[i]; im.X != want.x || im.Y != want.y || *im.Clip != want.clip {
+			t.Errorf("image %d at %d,%d clip %v", i, im.X, im.Y, *im.Clip)
 		}
 	}
-	for _, size := range [][2]int{{40, 12}, {10, 3}, {1, 1}} {
-		lines := drawImage(img, size[0], size[1], false)
-		if len(lines) == 0 || len(lines) > size[1] || lipgloss.Width(lines[0]) > size[0] {
-			t.Errorf("%v: %d lines of %d cells", size, len(lines), lipgloss.Width(lines[0]))
-		}
-	}
-	lines := drawImage(img, 40, 12, false)
-	if !strings.Contains(lines[0], "38;2;255;0;0") || strings.TrimSpace(ansi.Strip(lines[len(lines)-1])) != "" {
-		t.Errorf("top %q, bottom %q: want red and empty", lines[0], lines[len(lines)-1])
-	}
-	if lines := drawImage(img, 2, 2, true); len(lines) != 2 || lipgloss.Width(lines[0]) != 2 {
-		t.Errorf("an avatar has a fixed size, got %q", lines)
-	}
-	if drawImage(image.NewNRGBA(image.Rectangle{}), 4, 4, false) != nil {
-		t.Error("an empty picture drew something")
+	s.clear()
+	if screen, images = s.place(a[0]); len(images) != 0 || strings.TrimSpace(screen) != "" {
+		t.Error("a marker of a dropped picture stays")
 	}
 }
 
-func TestKittyImage(t *testing.T) {
-	transmit, lines, err := kittyImage(image.NewNRGBA(image.Rect(0, 0, 800, 500)), 40, 12, false)
-	if err != nil || !strings.HasPrefix(string(transmit), "\x1b_G") || !strings.Contains(string(transmit), "U=1") {
-		t.Fatalf("err=%v transmit=%.40q", err, transmit)
+func TestImageSupport(t *testing.T) {
+	m := roomWithTimeline(t, bobMsg)
+	loaded(m.art, "a", 5, 3)
+	media := &matrix.Media{Width: 200, Height: 100}
+	if w, h := m.art.size(media, 80); w != 40 || h != 10 {
+		t.Errorf("half blocks: %dx%d", w, h)
 	}
-	if len(lines) != 12 || lipgloss.Width(lines[0]) != 38 || ansi.Truncate(lines[0], 38, "") != lines[0] {
-		t.Errorf("%d lines of %d cells", len(lines), lipgloss.Width(lines[0]))
+	m = feed(m, tea.ImageSupportMsg{Protocol: tea.ImageProtocolSixel, CellWidth: 10, CellHeight: 20})
+	if w, h := m.art.size(media, 80); w != 20 || h != 5 || len(m.art.pics) != 0 {
+		t.Errorf("sixel: %dx%d, %d old pictures", w, h, len(m.art.pics))
+	}
+}
+
+func TestShrink(t *testing.T) {
+	img := image.NewNRGBA(image.Rect(0, 0, 1000, 10))
+	if got := shrink(img, 100, 100).Bounds(); got.Dx() != 100 || got.Dy() != 1 {
+		t.Errorf("%v", got)
+	}
+	if shrink(img, 1000, 10) != image.Image(img) {
+		t.Error("a picture that fits was copied")
 	}
 }
 
@@ -67,7 +88,7 @@ func TestFit(t *testing.T) {
 		{800, 500, 40, 12, 38, 12}, {16, 16, 40, 12, 16, 8}, {0, 0, 40, 12, 40, 12},
 		{10000, 1, 40, 12, 40, 1}, {1, 10000, 40, 12, 1, 12},
 	} {
-		if w, h := fit(c[0], c[1], c[2], c[3]); w != c[4] || h != c[5] {
+		if w, h := fit(c[0], c[1], c[2], c[3], image.Pt(1, 2)); w != c[4] || h != c[5] {
 			t.Errorf("fit(%v) = %d, %d", c, w, h)
 		}
 	}
@@ -85,12 +106,12 @@ func TestArtKeepsScrollPosition(t *testing.T) {
 	m, _ = update(t, m, "g", "g")
 	m.scroll -= 5
 	before := strings.Split(m.timelineContent(), "\n")
-	w, h := artSize(media.Media, m.timelineWidth()-len(indent))
+	w, h := m.art.size(media.Media, m.timelineWidth()-len(indent))
 	key := artKey{"mxc://x/y", w, h}
 	if !m.art.art[key].loading {
 		t.Fatal("the visible picture does not load")
 	}
-	m, _ = sendMsg(t, m, artMsg{store: m.art, key: key, lines: strings.Split(strings.Repeat("ART\n", h-3), "\n")})
+	m, _ = sendMsg(t, m, artMsg{store: m.art, key: key, pic: tea.Image{Image: image.NewNRGBA(image.Rect(0, 0, 9, 9)), Width: 9, Height: h - 2}})
 	after := strings.Split(m.timelineContent(), "\n")
 	if got, want := after[len(after)-1], before[len(before)-1]; got != want {
 		t.Errorf("bottom line moved from %q to %q", want, got)

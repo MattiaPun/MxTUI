@@ -12,11 +12,12 @@ import (
 )
 
 func (m model) View() tea.View {
-	screen := m.render()
+	screen, images := m.art.place(m.render())
 	if !joinsEmoji {
 		screen = splitEmoji(screen)
 	}
 	v := tea.NewView(screen)
+	v.Images = images
 	v.AltScreen = true
 	v.ReportFocus = true
 	v.WindowTitle = "MxTUI"

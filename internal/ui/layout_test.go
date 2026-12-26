@@ -3,7 +3,6 @@ package ui
 import (
 	"bytes"
 	"fmt"
-	"image"
 	"strings"
 	"testing"
 	"time"
@@ -14,7 +13,6 @@ import (
 	"git.punjwani.pm/Mattia/MxTUI/internal/matrix"
 	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/charmbracelet/x/ansi/kitty"
 )
 
 // fills checks that a view covers the terminal exactly, borders included.
@@ -251,42 +249,47 @@ func TestSplitEmoji(t *testing.T) {
 	}
 }
 
-// The terminal finds a picture by the text color of its cells, and the part of
-// it by their combining marks: both must reach the terminal as they are.
-func TestKittyCellsSurvive(t *testing.T) {
+// A picture goes from the timeline to the terminal, and not over a popup.
+func TestPictureReachesTerminal(t *testing.T) {
 	trueColor(t)
 	media := matrix.Message{ID: "$pic", Sender: "@bob:example.org", SenderName: "Bob", Kind: matrix.KindMedia,
 		Media: &matrix.Media{Type: "image", Name: "a.png", URL: "mxc://x/y", Width: 800, Height: 500}}
 	m := roomWithTimeline(t, media)
-	w, h := artSize(media.Media, m.timelineWidth()-len(indent))
-	_, lines, err := kittyImage(image.NewNRGBA(image.Rect(0, 0, 800, 500)), w, h, false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	m = feed(m, artMsg{store: m.art, key: artKey{"mxc://x/y", w, h}, lines: lines})
+	w, h := m.art.size(media.Media, m.timelineWidth()-len(indent))
+	loaded(m.art, "mxc://x/y", w, h)
 	m.atStart["!a"] = true // The client does not have this room: a page of history empties it
-	fills(t, "kitty", m)
-
-	var out bytes.Buffer
-	p := tea.NewProgram(m, tea.WithInput(nil), tea.WithOutput(&out), tea.WithWindowSize(m.width, m.height),
-		tea.WithColorProfile(colorprofile.TrueColor))
-	go func() {
-		time.Sleep(200 * time.Millisecond) // A few frames
-		p.Quit()
-	}()
-	if _, err := p.Run(); err != nil {
-		t.Fatal(err)
+	fills(t, "picture", m)
+	view := m.View()
+	if len(view.Images) != 1 || view.Images[0].Clip.Dx() != w || view.Images[0].Clip.Dy() != h || strings.ContainsFunc(view.Content, isMarker) {
+		t.Fatalf("images: %+v", view.Images)
 	}
-	for i, l := range lines {
-		cells := strings.TrimSuffix(l, "\x1b[39m")
-		if !strings.Contains(out.String(), cells) {
-			t.Fatalf("row %d of the picture changed on its way to the terminal", i)
+
+	for protocol, want := range map[tea.ImageProtocol]string{tea.ImageProtocolKitty: "\x1b_G", tea.ImageProtocolSixel: "\x1bP"} {
+		// Without the size of a cell the pictures reload, so size them like that
+		m := m
+		m.art = newArtStore()
+		m.art.setSupport(tea.ImageSupportMsg{Protocol: protocol, CellWidth: 10, CellHeight: 20})
+		clear(m.bodies)
+		w, h := m.art.size(media.Media, m.timelineWidth()-len(indent))
+		loaded(m.art, "mxc://x/y", w, h)
+		var out bytes.Buffer
+		p := tea.NewProgram(m, tea.WithInput(nil), tea.WithOutput(&out), tea.WithWindowSize(m.width, m.height),
+			tea.WithColorProfile(colorprofile.TrueColor), tea.WithImageProtocol(protocol))
+		go func() {
+			time.Sleep(200 * time.Millisecond) // A few frames
+			p.Quit()
+		}()
+		if _, err := p.Run(); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("%v: no picture in the output", protocol)
 		}
 	}
 
 	m.showHelp = true
-	fills(t, "kitty under a popup", m)
-	if strings.ContainsRune(m.render(), kitty.Placeholder) {
-		t.Error("cells without their color under a popup")
+	fills(t, "picture under a popup", m)
+	if len(m.View().Images) != 0 {
+		t.Error("a picture covers the popup")
 	}
 }

@@ -72,7 +72,6 @@ type App struct {
 type Theme struct {
 	DisplayImages  bool     `toml:"display_images"`
 	DisplayAvatars bool     `toml:"display_avatars"`
-	ImageProtocol  string   `toml:"image_protocol" comment:"blocks works everywhere, kitty needs a terminal with kitty graphics and Unicode placeholders"`
 	Subtle         []string `toml:"subtle"`
 	Highlight      []string `toml:"highlight"`
 	Special        []string `toml:"special"`

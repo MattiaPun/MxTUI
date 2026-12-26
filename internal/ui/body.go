@@ -132,7 +132,7 @@ func (m model) artLines(media *matrix.Media, width int) []string {
 	if !imagesOn() || !media.HasPreview() {
 		return nil
 	}
-	w, h := artSize(media, width)
+	w, h := m.art.size(media, width)
 	a, ok := m.art.art[artKey{media.URL, w, h}]
 	if ok && !a.loading {
 		return a.lines

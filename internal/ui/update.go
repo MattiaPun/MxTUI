@@ -95,6 +95,10 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		hasColor = msg.Profile > colorprofile.ASCII
 		return m, nil
 
+	case tea.ImageSupportMsg:
+		m.art.setSupport(msg)
+		return m, nil
+
 	case tea.MouseMsg:
 		return m.handleMouse(msg)
 

@@ -377,7 +377,10 @@ func TestLogoutLeavesNothing(t *testing.T) {
 	}
 	m, _ = press(t, m, "k", "R", "draft")
 	m.showHelp, m.reacting, m.confirmDelete, m.typingSent = true, true, "$1", time.Now()
-	m = feed(m, logoutResultMsg{err: errTest})
+	m = feed(feed(m, tea.ImageSupportMsg{Protocol: tea.ImageProtocolSixel, CellWidth: 9, CellHeight: 18}), logoutResultMsg{err: errTest})
+	if m.art.cell.X != 9 || m.art.px.Y != 18 {
+		t.Errorf("forgot how the terminal shows pictures: %+v", m.art)
+	}
 	if m.viewMode != viewLogin || m.loading || !strings.Contains(m.loginErr, "boom") || m.width != 140 {
 		t.Fatalf("view %d loading %v error %q width %d", m.viewMode, m.loading, m.loginErr, m.width)
 	}

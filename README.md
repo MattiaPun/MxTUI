@@ -17,7 +17,7 @@ A lightweight, keyboard-first [Matrix](https://matrix.org) client for the termin
 - Timeline grouped by sender, with replies, edits, reactions, redactions, membership changes and read receipts. A line marks where the new messages start. Scroll up to load older history.
 - Threads in a panel beside the room (or in its place on narrow terminals), with a summary on the first message.
 - Pinned messages in a list, to go to or unpin.
-- Pictures and avatars right in the timeline, drawn with colored half blocks in any terminal, or in full quality with the kitty graphics protocol. Send, save and open files, also in encrypted rooms.
+- Pictures and avatars right in the timeline, in full quality in terminals that can show pictures, and with colored half blocks in the others. Send, save and open files, also in encrypted rooms.
 - Formatted messages: code blocks, quotes, lists, links and spoilers. Links open in the browser, links to rooms and messages in MxTUI.
 - Polls: see the votes and vote. When the poll hides them, they show after its end.
 - Desktop notifications and terminal bell that follow your push rules, with a level per room. Presence of your direct chats.
@@ -148,7 +148,7 @@ After the path, `u` asks for a caption: Markdown and mentions work, and `enter` 
 
 Files you send to an encrypted room are encrypted before the upload, their name included. Previews go into a disk cache as the server stores them, so encrypted pictures stay encrypted there.
 
-With `image_protocol = 'kitty'` pictures show in full quality. The terminal needs the kitty graphics protocol with Unicode placeholders, as in kitty and Ghostty.
+MxTUI asks the terminal how it can show pictures. They are sharp with kitty graphics (kitty, Ghostty), Sixel (such as foot) and iTerm2 images (iTerm2, WezTerm). Terminals without any of these, such as Alacritty, show colored half blocks. Inside tmux, sharp pictures may need `set -g allow-passthrough on`.
 
 ## Search
 
@@ -184,7 +184,7 @@ Config files live in `~/.config/mxtui`:
 
 - `config.toml`: app settings, theme and keybinds. Missing keys are filled in with defaults on start. Some useful ones:
   - `[app]`: `desktop_notifications`, `terminal_bell`, `mouse_support`, `send_read_receipts`, `send_typing`, `timestamp_format`, `date_format`, `download_dir`, `presence` (state at start).
-  - `[theme]`: `display_images`, `display_avatars`, `image_protocol`, and the colors, with `nick_colors` for the names.
+  - `[theme]`: `display_images`, `display_avatars`, and the colors, with `nick_colors` for the names.
   - `[cache.media]`: `enabled`, `dir` and `max_size_mb` of the media cache.
 - `credentials.toml` (mode 0600): homeserver, user ID, device ID and access token. The password is never stored.
 

@@ -34,7 +34,7 @@ A lightweight, keyboard-first Matrix client for the terminal. It reuses SubTUI's
 | TUI | Bubble Tea v2: `charm.land/bubbletea/v2`, `charm.land/bubbles/v2` (textinput, textarea), `charm.land/lipgloss/v2` | SubTUI is still on v1 |
 | Overlays | `lipgloss/v2` compositor, see `modal.go` | No extra dependency; every popup fits the terminal |
 | Mouse | `lrstanley/bubblezone` | Same as SubTUI |
-| Images | `charmbracelet/x/mosaic` + `golang.org/x/image/webp` | Same pixel-art rendering as SubTUI cover art |
+| Images | Bubble Tea `View.Images` + `golang.org/x/image/webp` | Sharp pictures where the terminal can show them, half blocks elsewhere |
 | Config | `pelletier/go-toml/v2`, embedded defaults | Same as SubTUI |
 | Notifications | `gen2brain/beeep` | Same as SubTUI |
 | Clipboard | `atotto/clipboard` | Same as SubTUI |
@@ -138,7 +138,7 @@ Grouped by phase. Each phase is shippable.
 - Files, video, audio: show name and size. `o` opens with `xdg-open` / `open`. `s` saves to the download dir.
 - Upload: `/upload <path>` and a file path prompt. Encrypt attachments in E2EE rooms.
 - Media cache on disk with a size cap (reuse SubTUI's `covercache` design almost as is).
-- Optional: kitty graphics for full-quality images, behind a config flag.
+- Full-quality images where the terminal can show them.
 
 ### Phase 6: Notifications and polish
 - Desktop notifications through beeep, following push rules (`m.push_rules`): mentions, keywords, DMs. Toggle with `s` like SubTUI.
@@ -468,7 +468,7 @@ Same approach as SubTUI: plain `go test`, table tests, no framework.
 3. ~~Static binary~~: answered. `CGO_ENABLED=0 -tags goolm` with `modernc.org/sqlite` builds a static binary, and the mautrix crypto store migrates on it.
 4. ~~Composer focus model~~: decided, **vim-like modes** (`i` / Enter on composer to type, `esc` to leave).
 5. **Keybind conflicts.** SubTUI uses `R` for rating, `r` for radio, `f` for favourite. Reuse the letters for the closest Matrix meaning (as above) or pick new ones?
-6. ~~Image protocol~~: decided, half blocks by default and kitty graphics behind `image_protocol`. No sixel: it cannot scroll with the text.
+6. ~~Image protocol~~: decided, Bubble Tea detects it (kitty, Sixel, iTerm2) and falls back to half blocks. No setting.
 7. ~~Secrets~~: decided, **`credentials.toml` (0600)** like SubTUI. Keyring maybe later.
 8. **Sliding sync + E2EE.** Phase 0 spike: confirm we can drive mautrix's `OlmMachine` from sliding sync extensions (to-device, device lists, OTK counts). This is the riskiest integration in the plan.
 9. ~~Layout~~: decided, **Draft C**.
@@ -499,8 +499,7 @@ Same approach as SubTUI: plain `go test`, table tests, no framework.
 
 **Phase 5 (2026-12-25)**
 - Tested against the local Tuwunel, in plain and encrypted rooms: upload, preview, save and open of pictures, video and text files; avatars in the timeline, the room info view and beside the composer; the `/sync` v2 fallback; layouts down to 50x25.
-- Pictures are drawn by a small half block renderer of our own instead of `x/mosaic`: it handles transparency and keeps the shape of the picture. Previews of encrypted pictures are scaled here, since the server cannot read them.
-- `image_protocol = 'kitty'` sends full-quality pictures once and places them with Unicode placeholders, so they scroll like text. Tested in kitty 0.44. No sixel.
+- Bubble Tea draws the pictures (`View.Images`). The text holds a private marker character per line of a picture, and `View` turns those into positions, so pictures scroll and clip like text. Previews of encrypted pictures are scaled here, since the server cannot read them.
 - The disk cache holds files as the server has them, so encrypted ones stay encrypted. `o` only opens types that are safe to show, judged by their content.
 - Only unit tested: tampered files, huge pictures, and servers without authenticated media.
 - An upload is read into memory as a whole.

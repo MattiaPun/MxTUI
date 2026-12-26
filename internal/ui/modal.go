@@ -68,7 +68,12 @@ func flow(parts []string, width int) []string {
 
 // overlay centers a popup over the dimmed base.
 func (m model) overlay(base, popup string) string {
-	text := kittyCell.ReplaceAllString(ansi.Strip(base), " ") // Without its color a cell names no picture
+	text := strings.Map(func(r rune) rune {
+		if isMarker(r) {
+			return ' ' // Pictures would cover the popup
+		}
+		return r
+	}, ansi.Strip(base))
 	dim := subtleStyle.Faint(true).Render(text)
 	x := max((m.width-lipgloss.Width(popup))/2, 0)
 	y := max((m.height-lipgloss.Height(popup))/2, 0)

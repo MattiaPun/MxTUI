@@ -59,7 +59,7 @@ func (m model) Init() tea.Cmd {
 		m.client.Start()
 	}
 
-	return tea.Batch(textinput.Blink, tea.RequestBackgroundColor)
+	return tea.Batch(textinput.Blink, tea.RequestBackgroundColor, tea.RequestImageSupport)
 }
 
 func initialLoginInputs() []textinput.Model {
