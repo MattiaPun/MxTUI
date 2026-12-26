@@ -6,6 +6,8 @@ A lightweight, keyboard-first [Matrix](https://matrix.org) client for the termin
 
 > Early development. All planned features work (see [PLAN.md](PLAN.md)), but so far MxTUI has only been tested on Linux against a local Tuwunel server. Reports from other homeservers and from macOS and FreeBSD are welcome in the [issues](https://git.punjwani.pm/Mattia/MxTUI/issues).
 
+Questions, ideas or just want to talk? Join the Matrix space: [#mxtui:punjwani.pm](https://matrix.to/#/#mxtui:punjwani.pm).
+
 ## Features
 
 - Password login, OAuth 2.0 login with a device code for servers that use Matrix Authentication Service (such as matrix.org), and SSO login through the browser.
@@ -115,6 +117,8 @@ Only one instance can run at a time, because two processes sharing one encryptio
 | `ctrl+l` | Log out |
 | `?` | Help |
 | `q` / `ctrl+c` | Quit |
+
+In the room list, a dot shows the presence of the other person in a direct chat: green `●` online, yellow `●` away, `○` offline. No dot means that the server does not say. On the right are the unread count, `@` and a number for mentions, or `•` for a room marked as unread.
 
 `enter` on an invite asks to join or decline. The room info view lists its own keys at the bottom: `i` invite, and on the selected member `d` direct chat, `v` verify, `g` ignore or stop that, `p` role, `x` remove, `b` ban or unban. `r` changes the name of the room and `t` its topic. Keys that your power level does not allow are left out.
 
