@@ -46,7 +46,12 @@ func (m model) filterKeys(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case m.search.mode != searchRooms:
 		return m, m.searchKeys(msg)
 	case keyMatches(key, kb.Global.Back):
+		var selected string
+		if rooms := m.roomList(); m.cursorRooms < len(rooms) {
+			selected = rooms[m.cursorRooms].ID
+		}
 		m.filter.Reset()
+		m.selectRoom(selected) // It has another place in the whole list
 		fallthrough
 	case key == "enter":
 		m.filtering = false

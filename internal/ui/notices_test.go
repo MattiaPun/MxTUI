@@ -449,6 +449,10 @@ func TestSearchFromEverywhere(t *testing.T) {
 			t.Errorf("focus %d: filtering=%v text=%q", focus, m.filtering, m.filter.Value())
 		}
 	}
+	base.rooms = []matrix.Room{{ID: "!a", Name: "a"}, {ID: "!x", Name: "x"}}
+	if m, _ := update(t, base, "/", "x", "esc"); m.filtering || m.roomList()[m.cursorRooms].ID != "!x" {
+		t.Errorf("esc: filtering=%v cursor=%d", m.filtering, m.cursorRooms)
+	}
 	m, _ := update(t, base, "i", "/")
 	if m.filtering || m.composer.Value() != "/" {
 		t.Errorf("composer: filtering=%v text=%q", m.filtering, m.composer.Value())
