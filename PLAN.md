@@ -506,7 +506,7 @@ Same approach as SubTUI: plain `go test`, table tests, no framework.
 
 **Phase 6 (2026-12-25)**
 - Tested against the local Tuwunel: notices for mentions, invites and every level of the notifications popup, bell, unread and mention jumps, threads (summary, panel, replies, files), search for messages, people and rooms, presence, help, external editor and mouse.
-- Notifications use `notify-send` or `osascript` instead of beeep. Push rules run in the client, because the server cannot see mentions in encrypted rooms; those are counted here too.
+- Notifications use `notify-send` or `osascript` instead of beeep. A click opens the chat: `notify-send` runs until the notification closes and prints the action (not on macOS). Push rules run in the client, because the server cannot see mentions in encrypted rooms; those are counted here too.
 - `N` toggles notifications (`s` saves a file). A thread opens beside the room from 140 columns on, and in its place below that.
 - The server searches plain rooms only. Encrypted rooms are searched in the messages loaded so far.
 - Not tested: macOS notifications, keyword push rules, other homeservers than Tuwunel, federation.

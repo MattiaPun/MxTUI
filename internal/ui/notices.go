@@ -61,7 +61,36 @@ func (m model) noticeText(n matrix.Notice) notification {
 		avatar = room.Avatar
 	}
 	out.icon = avatarIcon(m.client, avatar)
+	send := m.send
+	out.click = func() { send(openNoticeMsg{room: n.RoomID, thread: n.Msg.ThreadRoot}) }
 	return out
+}
+
+// openNoticeMsg is a click on a notification.
+type openNoticeMsg struct{ room, thread string }
+
+// openNotice goes to the chat of a notification. Popups close: most are about
+// the room that was open.
+func (m *model) openNotice(msg openNoticeMsg) tea.Cmd {
+	if m.client == nil || m.viewMode != viewMain {
+		return nil // Logged out since
+	}
+	m.stopJump()
+	m.leaveSearch()
+	m.confirmDelete, m.reacting, m.showHelp, m.confirmLogout = "", false, false, false
+	m.rs.popup, m.rs.info = ropNone, nil
+
+	room := m.roomByID(msg.room)
+	switch {
+	case room == nil:
+		m.status = "this room is no longer in your list"
+		return nil
+	case room.Invite:
+		m.rs.open(ropInvite, room.ID)
+		return nil
+	}
+	show := m.goToRoom(*room)
+	return tea.Batch(show, m.openThread(msg.thread))
 }
 
 func bellCmd() tea.Cmd {

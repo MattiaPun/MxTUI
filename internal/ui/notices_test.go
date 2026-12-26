@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"git.punjwani.pm/Mattia/MxTUI/internal/config"
@@ -399,5 +400,42 @@ func TestOpenClearsMark(t *testing.T) {
 	run(m.showRoom(matrix.Room{ID: "!a", Marked: true}))
 	if len(saved) != 1 || saved[0] != `{"unread":false}` {
 		t.Errorf("saved %v", saved)
+	}
+}
+
+func TestClickNotification(t *testing.T) {
+	if runtime.GOOS == "darwin" || runtime.GOOS == "windows" {
+		t.Skip("fakes notify-send")
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "notify-send"), []byte("#!/bin/sh\necho 7\necho default\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir)
+
+	m := feed(roomWithTimeline(t, bobMsg), matrix.UpdateMsg{Rooms: []matrix.Room{
+		{ID: "!a", Name: "a"}, {ID: "!b", Name: "b"}, {ID: "!i", Name: "i", Invite: true},
+	}})
+	clicked := make(chan tea.Msg, 1)
+	m.send = func(msg tea.Msg) { clicked <- msg }
+	click := func(n matrix.Notice) {
+		t.Helper()
+		run(m.noticeCmd([]matrix.Notice{n}))
+		select {
+		case msg := <-clicked:
+			m = feed(m, msg)
+		case <-time.After(5 * time.Second):
+			t.Fatal("no click")
+		}
+	}
+
+	m.confirmDelete = bobMsg.ID
+	click(matrix.Notice{RoomID: "!b", Msg: matrix.Message{ThreadRoot: "$root"}})
+	if m.openRoom != "!b" || m.threadRoot != "$root" || !m.inThread || m.confirmDelete != "" {
+		t.Errorf("room=%s thread=%q delete=%q", m.openRoom, m.threadRoot, m.confirmDelete)
+	}
+	click(matrix.Notice{RoomID: "!i"})
+	if m.rs.popup != ropInvite || m.rs.room != "!i" {
+		t.Errorf("invite: popup=%d room=%s", m.rs.popup, m.rs.room)
 	}
 }

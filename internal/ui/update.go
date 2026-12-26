@@ -134,6 +134,9 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case jumpMsg:
 		return m, m.handleJump(msg)
 
+	case openNoticeMsg:
+		return m, m.openNotice(msg)
+
 	case searchMsg:
 		return m, m.handleSearch(msg)
 

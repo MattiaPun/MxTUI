@@ -20,7 +20,7 @@ A lightweight, keyboard-first [Matrix](https://matrix.org) client for the termin
 - Pictures and avatars right in the timeline, in full quality in terminals that can show pictures, and with colored half blocks in the others. Send, save and open files, also in encrypted rooms.
 - Formatted messages: code blocks, quotes, lists, links and spoilers. Links open in the browser, links to rooms and messages in MxTUI.
 - Polls: see the votes and vote. When the poll hides them, they show after its end.
-- Desktop notifications with the avatar of the sender, and a terminal bell, that follow your push rules, with a level per room. Presence of your direct chats.
+- Desktop notifications with the avatar of the sender, and a terminal bell, that follow your push rules, with a level per room. A click on a notification opens the chat. Presence of your direct chats.
 - Search for messages, people and public rooms.
 - Composer with Markdown, slash commands, tab completion and typing notifications. Reply, edit, react and delete from the keyboard.
 - End-to-end encryption: cross-signing set up on first login, emoji (SAS) verification of your sessions and other users, a recovery key, server-side key backup, and trust shields on messages.
@@ -152,9 +152,9 @@ MxTUI asks the terminal how it can show pictures. They are sharp with kitty grap
 
 ## Notifications
 
-Notifications show the room, the sender with their avatar, and the message. They use `notify-send` on Linux and FreeBSD, and `osascript` on macOS.
+Notifications show the room, the sender with their avatar, and the message. They use `notify-send` (libnotify 0.7.10 or newer) on Linux and FreeBSD, and `osascript` on macOS.
 
-On macOS notifications have no avatar.
+On Linux and FreeBSD, a click opens the chat, or the thread, in MxTUI. The notification daemon must support actions; in mako a left click does this by default. MxTUI cannot bring its terminal window to the front. On macOS notifications have no avatar and a click does not open the chat.
 
 `N` turns notifications off until you quit, `n` sets the level of a room, and `desktop_notifications` in the config turns them off for good.
 

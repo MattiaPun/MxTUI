@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"bufio"
 	"context"
 	"log"
 	"os/exec"
@@ -19,6 +20,7 @@ type notification struct {
 	sender string // Who wrote the body, empty when the title says so
 	body   string
 	icon   func() string // Loads a picture and returns its path, may be nil
+	click  func()        // Runs in the background on a click, may be nil. Not on macOS
 }
 
 // notifyCmd shows a desktop notification when desktop_notifications is on.
@@ -47,7 +49,28 @@ func notifyCmd(n notification) tea.Cmd {
 		if n.sender != "" {
 			body = "<b>" + markupEscaper.Replace(n.sender) + "</b>\n" + body
 		}
-		_ = exec.Command("notify-send", append(args, notOption(n.title), notOption(body))...).Run()
+		if n.click != nil {
+			args = append(args, "--print-id", "--action=default=Open")
+		}
+		cmd := exec.Command("notify-send", append(args, notOption(n.title), notOption(body))...)
+		if n.click == nil {
+			_ = cmd.Run()
+			return nil
+		}
+		// With an action notify-send runs until the notification closes. It
+		// prints the ID once the notification shows, and the action on a click.
+		stdout, err := cmd.StdoutPipe()
+		if err != nil || cmd.Start() != nil {
+			return nil
+		}
+		lines := bufio.NewScanner(stdout)
+		lines.Scan()
+		go func() {
+			if lines.Scan() && lines.Text() == "default" {
+				n.click()
+			}
+			_ = cmd.Wait()
+		}()
 		return nil
 	}
 }
