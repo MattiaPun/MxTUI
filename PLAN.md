@@ -176,17 +176,17 @@ Reference: Draft C on the layout canvas (https://claude.ai/artifact/DYyiGTfQtUC8
 │  ││   #general       ││ ▓▓ bob 14:03                         ││ carol 14:06          │
 │  ││   bob            ││ ▓▓ on it                             ││ conduwuit too        │
 │  ││                  ││    [+1 2]                            ││                      │
-│  ││                  │╰──────────────────────────────────────╯│                      │
-│  ││                  │╭──────────────────────────────────────╮│                      │
-│  ││                  ││ alice is typing...                   ││                      │
-│  ││                  ││ > message #dev                       ││                      │
+│  ││                  ││                                      ││                      │
+│  ││                  ││                                      ││                      │
+│  ││                  ││ ▓▓ alice is typing...                ││                      │
+│  ││                  ││ ▓▓ > message #dev                    ││                      │
 ╰──╯╰──────────────────╯╰──────────────────────────────────────╯╰──────────────────────╯
 ```
 
 - **Spaces rail** (fixed, ~6 cols): one box per space, initial letter, `H` = Home (all rooms). Selected space uses `highlight`. Unread dot on spaces with activity. `+` joins or creates a space.
 - **Room list** (~20% width): header with the space name and unread summary. Cursor `>`, unread count right-aligned, `@n` in `highlight` for mentions, `●` presence for DMs. Sections (FAVOURITES, DIRECT, ROOMS, LOW PRIORITY, INVITES) when the space has enough rooms. `/` opens a live filter line at the top of this box (SubTUI's debounced live search). `ctrl+n` / `ctrl+b` cycle the filter mode (`Rooms`, `Messages`, `People`, `Directory`).
-- **Timeline** (flex): room header (name, topic, encryption state, sync mode). Messages grouped by sender: a 2-line mosaic avatar (like SubTUI's cover art), bold sender name in a hashed nick color, time, then the body. Thread summary line under thread roots, reactions under the message, inline mosaic image previews.
-- **Composer** (below the timeline, same width): typing line plus the input. Border label for context (`REPLYING TO alice`, `EDITING`, `IN THREAD`), placed like SubTUI's `QUEUE (9/17)` label.
+- **Timeline** (flex): room header (name, topic, encryption state, sync mode). Messages grouped by sender: a 2-line avatar, bold sender name in a hashed nick color, time, then the body. Thread summary line under thread roots, reactions under the message, inline image previews.
+- **Composer** (at the bottom of the timeline box, without a border of its own): looks like the next message, with the own avatar, a status line (`REPLYING TO alice`, `EDITING`, `IN THREAD`, and who is typing) and the input.
 - **Thread panel** (~25% width, right): opens with `t` on a thread root, closes with `esc`. The composer sends into the thread while the panel has focus. Hidden when closed: the timeline takes the space.
 - **Overlays** (centered `popupStyle` over a dimmed background): verification (as in Draft C), help, emoji picker, confirm dialogs, room directory, create room, device list, recovery key.
 - **Full-screen view** (like SubTUI's media player): room info and members.

@@ -69,7 +69,7 @@ type layout struct {
 	mainW     int
 	threadW   int // 0 when there is no thread, or no room for it beside the timeline
 	listH     int
-	timelineH int
+	timelineH int // Lines above the composer, in the same box
 }
 
 func (m model) layout() layout {
@@ -85,12 +85,12 @@ func (m model) layout() layout {
 	}
 	l.mainW = m.width - used - 2
 	l.listH = m.height - 2
-	l.timelineH = m.height - (m.composerHeight() + 2) - 2
+	l.timelineH = l.listH - m.composerHeight()
 	return l
 }
 
-// composerHeight is the typing line plus the input rows.
-func (m model) composerHeight() int { return 1 + m.composer.Height() }
+// composerHeight is a blank line and the status line plus the input rows.
+func (m model) composerHeight() int { return 2 + m.composer.Height() }
 
 // Content area of the timeline: one cell of padding each side, a cursor
 // gutter, header + blank line on top.
@@ -160,9 +160,12 @@ func (m model) BaseView() string {
 		behind.swapPane()
 		behind.focus = -1
 	}
-	timeline := box(room.border(focusTimeline), l.mainW, l.timelineH, room.timelineContent())
-	composer := titledBox(m.border(focusComposer), l.mainW, m.composerHeight(), m.composerTitle(), m.composerContent())
-	cols = append(cols, lipgloss.JoinVertical(lipgloss.Left, timeline, composer))
+	style := room.border(focusTimeline)
+	if m.focus == focusComposer {
+		style = activeBorderStyle
+	}
+	timeline := lipgloss.NewStyle().Height(l.timelineH).MaxHeight(l.timelineH).Render(room.timelineContent())
+	cols = append(cols, box(style, l.mainW, l.listH, timeline+"\n\n"+m.composerContent()))
 	if l.threadW > 0 {
 		cols = append(cols, box(thread.border(focusTimeline), l.threadW, l.listH, thread.timelineContent()))
 	}
@@ -285,17 +288,19 @@ func (m model) composerAvatar() bool {
 }
 
 func (m model) composerWidth() int {
-	width := m.layout().mainW - 2
+	width := m.layout().mainW - 3 // The gutter of the timeline, so both line up
 	if m.composerAvatar() {
 		width -= avatarW + 1
 	}
 	return width
 }
 
+// composerContent looks like the next message of the chat: the own avatar, a
+// line with what the message does and who else is typing, then the input.
 func (m model) composerContent() string {
 	room := m.openRoomData()
 	if room == nil {
-		return "\n" + subtleStyle.Render("> select a room")
+		return "\n " + subtleStyle.Render("> select a room")
 	}
 	width := m.composerWidth()
 	m.composer.Placeholder = ansi.Truncate("message "+room.Name, max(width-3, 1), "…") // Or it wraps
@@ -306,18 +311,26 @@ func (m model) composerContent() string {
 		hint := "this room moved: " + join(config.AppConfig.Keybinds.Messages.Compose) + " goes to the new one"
 		m.composer.Placeholder = ansi.Truncate(hint, max(width-3, 1), "…")
 	}
-	content := subtleStyle.Italic(true).Render(typingText(room.Typing)) + "\n" + m.composer.View()
-	if !m.composerAvatar() {
-		return content
-	}
-	avatar := m.avatarLines(m.client.MyAvatar(m.openRoom), m.client.UserID())
-	lines := strings.Split(content, "\n")
-	for i, line := range lines {
-		if i < len(avatar) {
-			lines[i] = avatar[i] + " " + line
-		} else {
-			lines[i] = indent + line
+	status := highlightStyle.Render(m.composerTitle())
+	if typing := typingText(room.Typing); typing != "" {
+		if m.composerTitle() != "" {
+			status += " · "
 		}
+		status += subtleStyle.Italic(true).Render(typing)
+	}
+	lines := strings.Split(ansi.Truncate(status, max(width, 1), "…")+"\n"+m.composer.View(), "\n")
+	var avatar []string
+	if m.composerAvatar() {
+		avatar = m.avatarLines(m.client.MyAvatar(m.openRoom), m.client.UserID())
+	}
+	for i, line := range lines {
+		switch {
+		case i < len(avatar):
+			line = avatar[i] + " " + line
+		case len(avatar) > 0:
+			line = indent + line
+		}
+		lines[i] = " " + line
 	}
 	return strings.Join(lines, "\n")
 }
@@ -334,7 +347,7 @@ func typingText(names []string) string {
 	return "several people are typing..."
 }
 
-// composerTitle is the border label: what the next message does, and how
+// composerTitle is the label above the input: what the next message does, and how
 // many drafts come after it.
 func (m model) composerTitle() string {
 	title := m.draftTitle()
@@ -362,18 +375,6 @@ func (m model) draftTitle() string {
 		return "REPLYING" + where
 	}
 	return strings.TrimSpace(where)
-}
-
-// titledBox is box with a label in the top border, like SubTUI's QUEUE label.
-func titledBox(style lipgloss.Style, w, h int, title, content string) string {
-	rendered := box(style, w, h, content)
-	if title == "" {
-		return rendered
-	}
-	title = ansi.Truncate(" "+title+" ", max(w-2, 1), "…")
-	top := "╭─" + title + strings.Repeat("─", max(w-1-lipgloss.Width(title), 0)) + "╮"
-	_, rest, _ := strings.Cut(rendered, "\n")
-	return lipgloss.NewStyle().Foreground(style.GetBorderTopForeground()).Render(top) + "\n" + rest
 }
 
 func (m model) openRoomData() *matrix.Room {

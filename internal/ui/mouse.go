@@ -49,7 +49,7 @@ func (m model) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 		inThread = x-l.listW-2 >= l.mainW+2
 	}
 	if y >= l.timelineH && (!inThread || l.threadW == 0) {
-		if wheel == 0 && y >= l.timelineH+2 {
+		if wheel == 0 {
 			return m, m.focusComposer()
 		}
 		return m, nil

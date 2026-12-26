@@ -38,8 +38,8 @@ func newComposer() textarea.Model {
 
 func composerStyles() textarea.Styles {
 	st := textarea.DefaultDarkStyles()
-	plain := textarea.StyleState{Placeholder: subtleStyle}
-	st.Focused, st.Blurred = plain, plain
+	st.Focused = textarea.StyleState{Placeholder: subtleStyle, Prompt: cursorFocusedStyle}
+	st.Blurred = textarea.StyleState{Placeholder: subtleStyle}
 	st.Cursor.Color = lipgloss.NoColor{}
 	return st
 }
