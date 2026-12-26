@@ -4,13 +4,15 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"image"
 	_ "image/gif"
 	_ "image/jpeg"
-	_ "image/png"
+	"image/png"
 	"io"
 	"log"
 	"mime"
@@ -184,6 +186,40 @@ func thumbQuery(width, height int, method string) map[string]string {
 // Avatar loads a small square version of a picture.
 func (c *Client) Avatar(ctx context.Context, url string) (image.Image, error) {
 	return c.picture(ctx, url, "thumbnail", thumbQuery(96, 96, "crop"), nil)
+}
+
+// AvatarFile writes an avatar as a PNG for other programs, such as the
+// notification server, and returns its path. Like opened files, it is gone
+// after the next start.
+func (c *Client) AvatarFile(ctx context.Context, url string) (string, error) {
+	dir, err := openedDir()
+	if err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256([]byte(url))
+	path := filepath.Join(dir, "avatar-"+hex.EncodeToString(sum[:16])+".png")
+	if _, err := os.Stat(path); err == nil {
+		return path, nil
+	}
+	img, err := c.Avatar(ctx, url)
+	if err != nil {
+		return "", err
+	}
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return "", err
+	}
+	tmp, err := os.CreateTemp(dir, "avatar-*.part")
+	if err != nil {
+		return "", err
+	}
+	if err = errors.Join(png.Encode(tmp, img), tmp.Close()); err == nil {
+		err = os.Rename(tmp.Name(), path)
+	}
+	if err != nil {
+		_ = os.Remove(tmp.Name())
+		return "", err
+	}
+	return path, nil
 }
 
 // HasPreview reports whether Preview can show something for an attachment.

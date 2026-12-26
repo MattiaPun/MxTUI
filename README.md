@@ -20,7 +20,7 @@ A lightweight, keyboard-first [Matrix](https://matrix.org) client for the termin
 - Pictures and avatars right in the timeline, in full quality in terminals that can show pictures, and with colored half blocks in the others. Send, save and open files, also in encrypted rooms.
 - Formatted messages: code blocks, quotes, lists, links and spoilers. Links open in the browser, links to rooms and messages in MxTUI.
 - Polls: see the votes and vote. When the poll hides them, they show after its end.
-- Desktop notifications and terminal bell that follow your push rules, with a level per room. Presence of your direct chats.
+- Desktop notifications with the avatar of the sender, and a terminal bell, that follow your push rules, with a level per room. Presence of your direct chats.
 - Search for messages, people and public rooms.
 - Composer with Markdown, slash commands, tab completion and typing notifications. Reply, edit, react and delete from the keyboard.
 - End-to-end encryption: cross-signing set up on first login, emoji (SAS) verification of your sessions and other users, a recovery key, server-side key backup, and trust shields on messages.
@@ -149,6 +149,14 @@ After the path, `u` asks for a caption: Markdown and mentions work, and `enter` 
 Files you send to an encrypted room are encrypted before the upload, their name included. Previews go into a disk cache as the server stores them, so encrypted pictures stay encrypted there.
 
 MxTUI asks the terminal how it can show pictures. They are sharp with kitty graphics (kitty, Ghostty), Sixel (such as foot) and iTerm2 images (iTerm2, WezTerm). Terminals without any of these, such as Alacritty, show colored half blocks. Inside tmux, sharp pictures may need `set -g allow-passthrough on`.
+
+## Notifications
+
+Notifications show the room, the sender with their avatar, and the message. They use `notify-send` on Linux and FreeBSD, and `osascript` on macOS.
+
+On macOS notifications have no avatar.
+
+`N` turns notifications off until you quit, `n` sets the level of a room, and `desktop_notifications` in the config turns them off for good.
 
 ## Search
 

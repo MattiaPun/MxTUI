@@ -39,7 +39,7 @@ func fakeNotifySend(t *testing.T) (read func() string) {
 	}
 	dir := t.TempDir()
 	out := filepath.Join(dir, "out")
-	script := "#!/bin/sh\nprintf '%s|%s\\n' \"$2\" \"$3\" >> " + out + "\n"
+	script := "#!/bin/sh\nfor a in \"$@\"; do case $a in --*) ;; *) printf '%s|' \"$a\" ;; esac; done >> " + out + "; echo >> " + out + "\n"
 	if err := os.WriteFile(filepath.Join(dir, "notify-send"), []byte(script), 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -60,12 +60,12 @@ func TestNotices(t *testing.T) {
 	}
 
 	run(m.noticeCmd([]matrix.Notice{notice("!a", "seen", ""), notice("!b", "a <b> & c\nd", "")}))
-	if got := read(); got != "Bob in bees|a &lt;b&gt; &amp; c d\n" {
+	if got := read(); got != "bees|<b>Bob</b>\na &lt;b&gt; &amp; c d|\n" {
 		t.Errorf("focused: %q", got)
 	}
 	m = feed(m, tea.BlurMsg{})
 	run(m.noticeCmd([]matrix.Notice{notice("!a", "-x", "")}))
-	if got := read(); got != "Bob in bees| -x\n" {
+	if got := read(); got != "bees|<b>Bob</b>\n-x|\n" {
 		t.Errorf("open room of an unfocused terminal: %q", got)
 	}
 	run(m.noticeCmd([]matrix.Notice{notice("!b", "it is Snape", "it is <span data-mx-spoiler>Snape</span>")}))
@@ -77,7 +77,7 @@ func TestNotices(t *testing.T) {
 		many = append(many, notice("!b", "x", ""))
 	}
 	run(m.noticeCmd(many))
-	if got := read(); strings.Count(got, "\n") != 4 || !strings.HasSuffix(got, "MxTUI|4 more messages\n") {
+	if got := read(); strings.Count(got, "bees|") != 3 || !strings.HasSuffix(got, "MxTUI|4 more messages|\n") {
 		t.Errorf("many: %q", got)
 	}
 	m, _ = update(t, m, "N")

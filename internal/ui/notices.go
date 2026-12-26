@@ -34,24 +34,34 @@ func (m model) noticeCmd(notices []matrix.Notice) tea.Cmd {
 	shown := min(len(notices), maxNotifications)
 	var cmds []tea.Cmd
 	for _, n := range notices[:shown] {
-		if cmd := notifyCmd(noticeText(n)); cmd != nil {
+		if cmd := notifyCmd(m.noticeText(n)); cmd != nil {
 			cmds = append(cmds, cmd)
 		}
 	}
 	if rest := len(notices) - shown; rest > 0 {
-		if cmd := notifyCmd("MxTUI", plural(rest, "more message")); cmd != nil {
+		if cmd := notifyCmd(notification{title: "MxTUI", body: plural(rest, "more message")}); cmd != nil {
 			cmds = append(cmds, cmd)
 		}
 	}
 	return tea.Batch(tea.Sequence(cmds...), bellCmd())
 }
 
-func noticeText(n matrix.Notice) (title, body string) {
-	title = matrix.OneLine(n.Msg.SenderName)
-	if !n.Direct && n.RoomName != "" && n.RoomName != title {
-		title += " in " + n.RoomName
+// noticeText puts the room in the title and the sender above the message. In
+// a direct chat the title is the sender.
+func (m model) noticeText(n matrix.Notice) notification {
+	out := notification{
+		title: matrix.OneLine(n.Msg.SenderName),
+		body:  ansi.Truncate(matrix.OneLine(preview(&n.Msg)), noticeLength, "…"),
 	}
-	return title, ansi.Truncate(matrix.OneLine(preview(&n.Msg)), noticeLength, "…")
+	if !n.Direct && n.RoomName != "" && n.RoomName != out.title {
+		out.title, out.sender = n.RoomName, out.title
+	}
+	avatar := n.Msg.Avatar
+	if room := m.roomByID(n.RoomID); avatar == "" && room != nil {
+		avatar = room.Avatar
+	}
+	out.icon = avatarIcon(m.client, avatar)
+	return out
 }
 
 func bellCmd() tea.Cmd {

@@ -1,33 +1,71 @@
 package ui
 
 import (
+	"context"
+	"log"
 	"os/exec"
 	"runtime"
 	"strings"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"git.punjwani.pm/Mattia/MxTUI/internal/config"
+	"git.punjwani.pm/Mattia/MxTUI/internal/matrix"
 )
+
+// notification is what a desktop notification shows.
+type notification struct {
+	title  string
+	sender string // Who wrote the body, empty when the title says so
+	body   string
+	icon   func() string // Loads a picture and returns its path, may be nil
+}
 
 // notifyCmd shows a desktop notification when desktop_notifications is on.
 // It uses notify-send, or osascript on macOS; without them it does nothing.
-func notifyCmd(title, body string) tea.Cmd {
+func notifyCmd(n notification) tea.Cmd {
 	if !config.AppConfig.App.Notifications {
 		return nil
 	}
-	title, body = notOption(title), notOption(body)
 	return func() tea.Msg {
-		// Notification servers read markup in the body, not in the title
-		cmd := exec.Command("notify-send", "--app-name=MxTUI", title, markupEscaper.Replace(body))
 		if runtime.GOOS == "darwin" {
 			// Text as arguments, never inside the script
-			cmd = exec.Command("osascript",
+			_ = exec.Command("osascript",
 				"-e", "on run argv",
-				"-e", "display notification (item 2 of argv) with title (item 1 of argv)",
-				"-e", "end run", title, body)
+				"-e", "display notification (item 3 of argv) with title (item 1 of argv) subtitle (item 2 of argv)",
+				"-e", "end run", notOption(n.title), notOption(n.sender), notOption(n.body)).Run()
+			return nil
 		}
-		_ = cmd.Run()
+		args := []string{"--app-name=MxTUI", "--category=im.received"}
+		if n.icon != nil {
+			if path := n.icon(); path != "" {
+				args = append(args, "--icon="+path)
+			}
+		}
+		// Notification servers read markup in the body, not in the title
+		body := markupEscaper.Replace(n.body)
+		if n.sender != "" {
+			body = "<b>" + markupEscaper.Replace(n.sender) + "</b>\n" + body
+		}
+		_ = exec.Command("notify-send", append(args, notOption(n.title), notOption(body))...).Run()
 		return nil
+	}
+}
+
+// avatarIcon loads the avatar for a notification, which does not wait long
+// for it. Nil without one.
+func avatarIcon(client *matrix.Client, url string) func() string {
+	if client == nil || url == "" || !config.AppConfig.Theme.DisplayAvatars {
+		return nil
+	}
+	return func() string {
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		path, err := client.AvatarFile(ctx, url)
+		if err != nil {
+			log.Printf("[MEDIA] Notification avatar: %v", err)
+		}
+		return path
 	}
 }
 

@@ -365,9 +365,9 @@ func (m *model) handleVerify(msg matrix.VerifyMsg) tea.Cmd {
 		return nil
 	}
 	if msg.Step == matrix.VerifyRequested {
-		notify := notifyCmd("Verification request", msg.UserID+" wants to verify a session with you.")
+		notify := notifyCmd(notification{title: "Verification request", body: msg.UserID + " wants to verify a session with you."})
 		if msg.Self(m.client.UserID()) {
-			notify = notifyCmd("Verification request", "Your session "+msg.DeviceID+" wants to verify this one.")
+			notify = notifyCmd(notification{title: "Verification request", body: "Your session " + msg.DeviceID + " wants to verify this one."})
 		}
 		if s.verify != nil && s.verify.TxnID != msg.TxnID {
 			s.pending = append(s.pending, msg)

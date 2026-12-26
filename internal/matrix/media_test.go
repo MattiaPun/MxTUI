@@ -58,6 +58,10 @@ func (s *mediaServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.WriteString(w, `{"event_id":"$sent"}`)
 	case strings.Contains(r.URL.Path, "/thumbnail/"):
 		s.gets = append(s.gets, r.URL.Path)
+		if data, ok := s.files["thumb-"+filepath.Base(r.URL.Path)]; ok {
+			_, _ = w.Write(data)
+			return
+		}
 		fail(http.StatusBadRequest, `{"errcode":"M_UNKNOWN"}`)
 	case strings.Contains(r.URL.Path, "/v1/media/") && strings.HasSuffix(r.URL.Path, "/old"):
 		fail(http.StatusNotFound, `{"errcode":"M_UNRECOGNIZED"}`)
@@ -85,6 +89,22 @@ func mediaClient(t *testing.T) (*Client, *mediaServer) {
 	}
 	c.media = mediacache.New(t.TempDir(), 1<<20)
 	return c, s
+}
+
+func TestAvatarFile(t *testing.T) {
+	c, s := mediaClient(t)
+	s.files["thumb-face"] = pngBytes(t, 8, 8)
+	path, err := c.AvatarFile(context.Background(), "mxc://example.org/face")
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, _ := os.ReadFile(path)
+	if img, err := decodeImage(data); err != nil || img.Bounds().Dx() != 8 {
+		t.Errorf("%s: %v", path, err)
+	}
+	if path, err = c.AvatarFile(context.Background(), "mxc://example.org/none"); err == nil || path != "" {
+		t.Errorf("missing avatar: %q", path)
+	}
 }
 
 func TestPreview(t *testing.T) {
