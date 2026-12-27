@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"git.punjwani.pm/Mattia/MxTUI/internal/config"
-	"git.punjwani.pm/Mattia/MxTUI/internal/matrix"
+	"github.com/MattiaPun/MxTUI/internal/config"
+	"github.com/MattiaPun/MxTUI/internal/matrix"
 )
 
 func TestVerificationRequestNotifies(t *testing.T) {

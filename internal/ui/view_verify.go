@@ -9,8 +9,8 @@ import (
 	"time"
 
 	"charm.land/lipgloss/v2"
-	"git.punjwani.pm/Mattia/MxTUI/internal/format"
-	"git.punjwani.pm/Mattia/MxTUI/internal/matrix"
+	"github.com/MattiaPun/MxTUI/internal/format"
+	"github.com/MattiaPun/MxTUI/internal/matrix"
 	"github.com/boombuler/barcode/qr"
 	"github.com/charmbracelet/x/ansi"
 )

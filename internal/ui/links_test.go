@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"git.punjwani.pm/Mattia/MxTUI/internal/matrix"
+	"github.com/MattiaPun/MxTUI/internal/matrix"
 )
 
 func TestOpenLinks(t *testing.T) {

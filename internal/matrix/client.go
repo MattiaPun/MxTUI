@@ -14,8 +14,8 @@ import (
 	"sync"
 	"time"
 
-	"git.punjwani.pm/Mattia/MxTUI/internal/config"
-	"git.punjwani.pm/Mattia/MxTUI/internal/mediacache"
+	"github.com/MattiaPun/MxTUI/internal/config"
+	"github.com/MattiaPun/MxTUI/internal/mediacache"
 	"github.com/rs/zerolog"
 	"go.mau.fi/util/dbutil"
 	"maunium.net/go/mautrix"
@@ -31,7 +31,7 @@ import (
 
 const (
 	clientName = "MxTUI"
-	clientURI  = "https://git.punjwani.pm/Mattia/MxTUI"
+	clientURI  = "https://github.com/MattiaPun/MxTUI"
 )
 
 // Client wraps mautrix and owns the in-memory room state fed by sync.

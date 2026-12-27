@@ -3,7 +3,7 @@ package matrix
 import (
 	"strings"
 
-	"git.punjwani.pm/Mattia/MxTUI/internal/format"
+	"github.com/MattiaPun/MxTUI/internal/format"
 )
 
 func clean(s string) string { return format.Clean(s) }

@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"git.punjwani.pm/Mattia/MxTUI/internal/config"
+	"github.com/MattiaPun/MxTUI/internal/config"
 )
 
 func TestMarkedUnread(t *testing.T) {

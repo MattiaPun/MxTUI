@@ -4,7 +4,7 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
-	"git.punjwani.pm/Mattia/MxTUI/internal/matrix"
+	"github.com/MattiaPun/MxTUI/internal/matrix"
 )
 
 func click(t *testing.T, m model, button tea.MouseButton, x, y int) model {

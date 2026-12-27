@@ -10,8 +10,8 @@ import (
 	"syscall"
 
 	tea "charm.land/bubbletea/v2"
-	"git.punjwani.pm/Mattia/MxTUI/internal/config"
-	"git.punjwani.pm/Mattia/MxTUI/internal/ui"
+	"github.com/MattiaPun/MxTUI/internal/config"
+	"github.com/MattiaPun/MxTUI/internal/ui"
 )
 
 var (

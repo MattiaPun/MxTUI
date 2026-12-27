@@ -5,9 +5,9 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
-	"git.punjwani.pm/Mattia/MxTUI/internal/config"
-	"git.punjwani.pm/Mattia/MxTUI/internal/format"
-	"git.punjwani.pm/Mattia/MxTUI/internal/matrix"
+	"github.com/MattiaPun/MxTUI/internal/config"
+	"github.com/MattiaPun/MxTUI/internal/format"
+	"github.com/MattiaPun/MxTUI/internal/matrix"
 )
 
 // The timeline cursor is a message ID, so it stays on its message while

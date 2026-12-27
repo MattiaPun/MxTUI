@@ -3,8 +3,8 @@ package ui
 import (
 	"context"
 
-	"git.punjwani.pm/Mattia/MxTUI/internal/config"
-	"git.punjwani.pm/Mattia/MxTUI/internal/matrix"
+	"github.com/MattiaPun/MxTUI/internal/config"
+	"github.com/MattiaPun/MxTUI/internal/matrix"
 	"time"
 
 	"charm.land/bubbles/v2/textarea"

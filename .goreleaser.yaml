@@ -2,16 +2,6 @@ version: 2
 
 project_name: MxTUI
 
-# The Gitea server that runs the release workflow
-gitea_urls:
-  api: '{{ .Env.GITHUB_SERVER_URL }}/api/v1'
-  download: '{{ .Env.GITHUB_SERVER_URL }}'
-
-release:
-  gitea:
-    owner: Mattia
-    name: MxTUI
-
 before:
   hooks:
     - go mod tidy
@@ -55,7 +45,7 @@ nfpms:
     package_name: mxtui
     file_name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
 
-    homepage: https://git.punjwani.pm/Mattia/MxTUI
+    homepage: https://github.com/MattiaPun/MxTUI
     maintainer: Mattia Pun <mattia@punjwani.pm>
     vendor: Mattia Pun
     description: "A keyboard-first Matrix TUI client"

@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"git.punjwani.pm/Mattia/MxTUI/internal/config"
+	"github.com/MattiaPun/MxTUI/internal/config"
 )
 
 // stateServer keeps one state event, as the server of the room does. It

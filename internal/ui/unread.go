@@ -1,7 +1,7 @@
 package ui
 
 import (
-	"git.punjwani.pm/Mattia/MxTUI/internal/matrix"
+	"github.com/MattiaPun/MxTUI/internal/matrix"
 )
 
 // The "New messages" line of the open room. It stands where the user stopped

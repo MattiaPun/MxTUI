@@ -4,7 +4,7 @@ A lightweight, keyboard-first [Matrix](https://matrix.org) client for the termin
 
 ![MxTUI with a room, a picture and an open thread](docs/screenshot.png)
 
-> Early development. All planned features work (see [PLAN.md](PLAN.md)), but so far MxTUI has only been tested on Linux against a local Tuwunel server. Reports from other homeservers and from macOS and FreeBSD are welcome in the [issues](https://git.punjwani.pm/Mattia/MxTUI/issues).
+> Early development. All planned features work (see [PLAN.md](PLAN.md)), but so far MxTUI has only been tested on Linux against a local Tuwunel server. Reports from other homeservers and from macOS and FreeBSD are welcome in the [issues](https://github.com/MattiaPun/MxTUI/issues).
 
 Questions, ideas or just want to talk? Join the Matrix space: [#mxtui:punjwani.pm](https://matrix.to/#/#mxtui:punjwani.pm).
 
@@ -37,7 +37,7 @@ On Arch Linux, from the [AUR](https://aur.archlinux.org/packages/mxtui-git):
 yay -S mxtui-git
 ```
 
-Or download an archive for Linux, macOS or FreeBSD (amd64 or arm64), or a `.deb`, `.rpm` or `.apk` package, from the [releases page](https://git.punjwani.pm/Mattia/MxTUI/releases), and check it against `checksums.txt`:
+Or download an archive for Linux, macOS or FreeBSD (amd64 or arm64), or a `.deb`, `.rpm` or `.apk` package, from the [releases page](https://github.com/MattiaPun/MxTUI/releases), and check it against `checksums.txt`:
 
 ```sh
 sha256sum --check --ignore-missing checksums.txt
@@ -48,18 +48,18 @@ tar -xzf MxTUI_linux_amd64.tar.gz mxtui
 With Nix flakes:
 
 ```sh
-nix run git+https://git.punjwani.pm/Mattia/MxTUI
+nix run github:MattiaPun/MxTUI
 ```
 
 Or build it from source with Go 1.27 or newer:
 
 ```sh
-git clone https://git.punjwani.pm/Mattia/MxTUI.git
+git clone https://github.com/MattiaPun/MxTUI.git
 cd MxTUI
 CGO_ENABLED=0 go build -tags goolm -o mxtui .
 ```
 
-`go install -tags goolm git.punjwani.pm/Mattia/MxTUI@latest` works too, but names the binary `MxTUI`. The `goolm` tag is required: it selects the encryption library in pure Go.
+`go install -tags goolm github.com/MattiaPun/MxTUI@latest` works too, but names the binary `MxTUI`. The `goolm` tag is required: it selects the encryption library in pure Go.
 
 ## Usage
 
@@ -221,7 +221,7 @@ go test -tags goolm ./...
 golangci-lint run
 ```
 
-Gitea Actions runs the workflows in [.gitea/workflows](.gitea/workflows):
+GitHub Actions runs the workflows in [.github/workflows](.github/workflows):
 
 - `ci.yml` checks the formatting, lints, tests and builds every target, on pull requests and on `main`.
 - `nix.yml` builds the flake when the Go modules change. When it fails with a hash mismatch, put the hash after `got:` into `vendorHash` in `flake.nix`.

@@ -1,7 +1,7 @@
 package ui
 
 import (
-	"git.punjwani.pm/Mattia/MxTUI/internal/matrix"
+	"github.com/MattiaPun/MxTUI/internal/matrix"
 )
 
 // Every room and thread has a draft of its own. The composer holds the one

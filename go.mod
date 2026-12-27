@@ -1,4 +1,4 @@
-module git.punjwani.pm/Mattia/MxTUI
+module github.com/MattiaPun/MxTUI
 
 go 1.27.0
 

@@ -5,7 +5,7 @@ import (
 	"image/color"
 
 	"charm.land/lipgloss/v2"
-	"git.punjwani.pm/Mattia/MxTUI/internal/config"
+	"github.com/MattiaPun/MxTUI/internal/config"
 )
 
 type Styles struct {

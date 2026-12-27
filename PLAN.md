@@ -1,6 +1,6 @@
 # MxTUI — Planning Document
 
-> Name: **MxTUI** (module `git.punjwani.pm/Mattia/MxTUI`, binary `mxtui`, config `~/.config/mxtui`, env prefix `MXTUI_`). Layout: **Draft C**. Input: vim-like modes. Secrets: `credentials.toml`.
+> Name: **MxTUI** (module `github.com/MattiaPun/MxTUI`, binary `mxtui`, config `~/.config/mxtui`, env prefix `MXTUI_`). Layout: **Draft C**. Input: vim-like modes. Secrets: `credentials.toml`.
 >
 > Status: phases 0 to 7 done, see section 12. Section 13 is the plan of phase 7.
 
@@ -208,7 +208,7 @@ Keeps SubTUI's layout: `main.go` at the root, everything else in `internal/`, on
 ├── .golangci.yaml              # build tag goolm for the linter
 ├── README.md / LICENSE
 ├── docs/screenshot.png
-├── .gitea/
+├── .github/
 │   ├── workflows/{ci.yml,nix.yml,release.yml}
 │   └── ISSUE_TEMPLATE/{bug_report.md,feature_request.md}
 └── internal/
@@ -442,7 +442,7 @@ Same approach as SubTUI: plain `go test`, table tests, no framework.
 
 - Copy SubTUI's goreleaser config. Add `flags: [-tags=goolm]` to builds. Package dependencies: none (no `mpv` equivalent), unless phase 0 forces libolm.
 - `ldflags` set `main.version` and `main.commit`, as in SubTUI.
-- The code, CI and releases live on Gitea (`git.punjwani.pm`), see `.gitea/workflows`. GoReleaser publishes archives and nfpm packages (deb/rpm/apk) there; the Nix flake and the AUR package `mxtui-git` build from the repository. No Homebrew tap yet.
+- The code, CI and releases live on GitHub, see `.github/workflows`. GoReleaser publishes archives and nfpm packages (deb/rpm/apk) there; the Nix flake and the AUR package `mxtui-git` build from the repository. No Homebrew tap yet.
 - Conventional commits.
 
 ---
