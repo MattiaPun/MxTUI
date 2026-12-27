@@ -442,7 +442,7 @@ Same approach as SubTUI: plain `go test`, table tests, no framework.
 
 - Copy SubTUI's goreleaser config. Add `flags: [-tags=goolm]` to builds. Package dependencies: none (no `mpv` equivalent), unless phase 0 forces libolm.
 - `ldflags` set `main.version` and `main.commit`, as in SubTUI.
-- The code, CI and releases live on GitHub, see `.github/workflows`. GoReleaser publishes archives and nfpm packages (deb/rpm/apk) there; the Nix flake and the AUR package `mxtui-git` build from the repository. No Homebrew tap yet.
+- The code, CI and releases live on GitHub, see `.github/workflows`. GoReleaser publishes archives and nfpm packages (deb/rpm/apk) there, and updates `mxtui` and `mxtui-bin` on the AUR; the Nix flake and the AUR package `mxtui-git` build from the repository. No Homebrew tap yet.
 - Conventional commits.
 
 ---

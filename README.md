@@ -31,11 +31,13 @@ Questions, ideas or just want to talk? Join the Matrix space: [#mxtui:punjwani.p
 
 ## Install
 
-On Arch Linux, from the [AUR](https://aur.archlinux.org/packages/mxtui-git):
+On Arch Linux, from the AUR:
 
 ```sh
-yay -S mxtui-git
+yay -S mxtui
 ```
+
+[`mxtui`](https://aur.archlinux.org/packages/mxtui) builds the latest release, [`mxtui-bin`](https://aur.archlinux.org/packages/mxtui-bin) installs it ready-built, and [`mxtui-git`](https://aur.archlinux.org/packages/mxtui-git) builds the latest commit.
 
 Or download an archive for Linux, macOS or FreeBSD (amd64 or arm64), or a `.deb`, `.rpm` or `.apk` package, from the [releases page](https://github.com/MattiaPun/MxTUI/releases), and check it against `checksums.txt`:
 
@@ -225,7 +227,7 @@ GitHub Actions runs the workflows in [.github/workflows](.github/workflows):
 
 - `ci.yml` checks the formatting, lints, tests and builds every target, on pull requests and on `main`.
 - `nix.yml` builds the flake when the Go modules change. When it fails with a hash mismatch, put the hash after `got:` into `vendorHash` in `flake.nix`.
-- `release.yml` publishes a release with GoReleaser when a version tag is pushed:
+- `release.yml` publishes a release with GoReleaser when a version tag is pushed, and updates `mxtui` and `mxtui-bin` on the AUR (with the SSH key in the repo secret `AUR_KEY`):
 
 ```sh
 git tag v0.1.0

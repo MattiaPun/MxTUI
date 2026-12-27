@@ -30,6 +30,12 @@ archives:
       {{- .Os }}_
       {{- .Arch }}
 
+# Source archive for the AUR package mxtui
+source:
+  enabled: true
+  name_template: 'mxtui-{{ .Version }}'
+  prefix_template: 'mxtui-{{ .Version }}/'
+
 checksum:
   name_template: 'checksums.txt'
 
@@ -57,3 +63,55 @@ nfpms:
       - apk
 
     bindir: /usr/bin
+
+# Each release updates two packages on the AUR: mxtui builds from source, mxtui-bin
+# installs the binary from the release. Needs the private SSH key of the AUR account as
+# the repo secret AUR_KEY, and skips the upload without it.
+aur_sources:
+  - name: mxtui
+    homepage: https://github.com/MattiaPun/MxTUI
+    description: "Lightweight, keyboard-first Matrix client for the terminal"
+    maintainers: &maintainers
+      - 'MattiaPun <mattia@punjwani.pm>'
+    license: MIT
+    git_url: 'ssh://aur@aur.archlinux.org/mxtui.git'
+    private_key: '{{ .Env.AUR_KEY }}'
+    skip_upload: &skip '{{ if isEnvSet "AUR_KEY" }}auto{{ else }}true{{ end }}'
+    commit_author: &author
+      name: MattiaPun
+      email: mattia@punjwani.pm
+    provides: [mxtui]
+    conflicts: [mxtui]
+    makedepends: ['go>=2:1.27']
+    optdepends: &optdepends
+      - 'libnotify: desktop notifications'
+      - 'xdg-utils: open links and files'
+      - 'wl-clipboard: copy text and paste pictures on Wayland'
+      - 'xclip: copy text and paste pictures on X11'
+    build: |-
+      cd "mxtui-$pkgver"
+      export CGO_ENABLED=0
+      go build -tags goolm -trimpath -mod=readonly -modcacherw -ldflags "-s -w -X main.version=$pkgver" -o mxtui .
+    package: |-
+      cd "mxtui-$pkgver"
+      install -Dm755 mxtui "$pkgdir/usr/bin/mxtui"
+      install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+      install -Dm644 README.md "$pkgdir/usr/share/doc/$pkgname/README.md"
+
+aurs:
+  - name: mxtui-bin
+    homepage: https://github.com/MattiaPun/MxTUI
+    description: "Lightweight, keyboard-first Matrix client for the terminal"
+    maintainers: *maintainers
+    license: MIT
+    git_url: 'ssh://aur@aur.archlinux.org/mxtui-bin.git'
+    private_key: '{{ .Env.AUR_KEY }}'
+    skip_upload: *skip
+    commit_author: *author
+    provides: [mxtui]
+    conflicts: [mxtui]
+    optdepends: *optdepends
+    package: |-
+      install -Dm755 mxtui "$pkgdir/usr/bin/mxtui"
+      install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+      install -Dm644 README.md "$pkgdir/usr/share/doc/$pkgname/README.md"
