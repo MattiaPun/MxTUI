@@ -1,10 +1,27 @@
 package ui
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/MattiaPun/MxTUI/internal/matrix"
 )
+
+func TestWhoReactedScroll(t *testing.T) {
+	msg := bobMsg
+	for i := range 30 {
+		msg.Reactions = append(msg.Reactions, matrix.Reaction{Key: fmt.Sprint("r", i), Events: map[string]string{"$a": "@bob:example.org"}})
+	}
+	m := resize(roomWithTimeline(t, msg), 80, 24)
+	m, _ = update(t, m, "W")
+	for range 40 {
+		m, _ = update(t, m, "j")
+	}
+	end := m.render()
+	if m, _ = update(t, m, "k"); m.render() == end {
+		t.Error("up does nothing past the end")
+	}
+}
 
 func TestWhoReacted(t *testing.T) {
 	msg := bobMsg

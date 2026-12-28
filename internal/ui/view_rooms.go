@@ -145,7 +145,7 @@ func (m model) roomPopup() string {
 
 	case ropReactions:
 		title = "Reactions"
-		hints = []string{"[up/down] Scroll", "[esc] Close"}
+		hints = reactionHints
 
 	case ropForward:
 		title = "Forward to"
@@ -229,7 +229,7 @@ func (m model) roomPopup() string {
 	}
 	if s.popup == ropReactions { // Lines around them: title, and a blank on each side
 		lines := m.reactionLines(width)
-		rows := max(m.popupHeight()-3-len(flow(hints, width)), 1)
+		rows := m.reactionRows(width)
 		start := clamp(s.idx, 0, max(len(lines)-rows, 0))
 		body = lines[start:min(start+rows, len(lines))]
 	}
