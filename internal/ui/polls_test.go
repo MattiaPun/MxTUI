@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/MattiaPun/MxTUI/internal/config"
 	"github.com/MattiaPun/MxTUI/internal/matrix"
 	"github.com/charmbracelet/x/ansi"
 )
@@ -112,9 +113,12 @@ func TestPollEndsWhileOpen(t *testing.T) {
 	m, _ = update(t, m, "enter")
 	ended := pollMsg(1)
 	ended.Poll.Ended = true
-	for _, timeline := range [][]matrix.Message{{ended}, nil} {
-		m.timeline = timeline
-		shows(t, "ended", m, "The poll has ended", "[esc] Close")
+	for _, tc := range []struct {
+		timeline []matrix.Message
+		want     string
+	}{{[]matrix.Message{ended}, "The poll has ended"}, {nil, "The poll is not loaded"}} {
+		m.timeline = tc.timeline
+		shows(t, "ended", m, tc.want, "[esc] Close")
 		next, cmd := update(t, m, "enter")
 		if cmd != nil || next.rs.err == "" {
 			t.Error("votes on an ended poll")
@@ -168,5 +172,86 @@ func TestVote(t *testing.T) {
 	m.timeline = []matrix.Message{msg}
 	if m, _ = update(t, m, "enter"); m.rs.popup != ropNone || m.status == "" || m.threadRoot != "" {
 		t.Errorf("ended: popup %d status %q thread %q", m.rs.popup, m.status, m.threadRoot)
+	}
+}
+
+// A shrinking window hides the thread: the popup is about a message of the
+// pane that is not active anymore.
+func TestPopupsLookInBothPanes(t *testing.T) {
+	msg := pollMsg(1)
+	msg.Reactions = []matrix.Reaction{{Key: "+1", Events: map[string]string{"$a": "@bob:example.org"}}}
+	for key, want := range map[string]string{"enter": "Lunch?", "W": "+1  bob"} {
+		m := roomWithTimeline(t, msg)
+		m, _ = update(t, m, key)
+		m.pane, m.other = m.other, m.pane
+		shows(t, key, m, want)
+		if view := ansi.Strip(m.render()); strings.Contains(view, "has ended") || strings.Contains(view, "not loaded") {
+			t.Errorf("%s: %s", key, view)
+		}
+		if key == "enter" {
+			if _, cmd := update(t, m, "enter"); cmd == nil {
+				t.Error("no vote")
+			}
+		}
+	}
+}
+
+// An edit that reorders the answers must not change what enter votes for.
+func TestPollHighlightFollowsTheAnswer(t *testing.T) {
+	m := roomWithTimeline(t, pollMsg(1))
+	m, _ = update(t, m, "enter") // On Soup, our vote
+	edited := pollMsg(1)
+	edited.Poll.Answers = []matrix.PollAnswer{{ID: "b", Text: "Soup"}, {ID: "a", Text: "Pizza"}}
+	m.timeline = []matrix.Message{edited}
+	shows(t, "reordered", m, "> ✓ Soup")
+	m, _ = update(t, m, "x") // Any key takes the new poll
+	if got := m.rs.poll.Poll.Answers[m.rs.idx].ID; got != "b" {
+		t.Errorf("highlight on %s", got)
+	}
+
+	edited = pollMsg(1)
+	edited.Poll.Answers = edited.Poll.Answers[:1] // The highlighted one is gone
+	edited.Poll.Answers[0] = matrix.PollAnswer{ID: "c", Text: "Salad"}
+	m.timeline = []matrix.Message{edited}
+	shows(t, "dropped", m, "> Salad")
+}
+
+func TestPollNavigationWinsOverEndKey(t *testing.T) {
+	m := roomWithTimeline(t, pollMsg(1))
+	config.AppConfig.Keybinds.Navigation.Up = []string{"x"}
+	m, _ = update(t, m, "enter")
+	if m, _ = update(t, m, "x", "x"); m.rs.idx != 0 || m.rs.ending || m.rs.busy {
+		t.Errorf("idx %d ending %v busy %v", m.rs.idx, m.rs.ending, m.rs.busy)
+	}
+	if strings.Contains(ansi.Strip(m.render()), "End poll") {
+		t.Error("offers a key that moves instead")
+	}
+}
+
+func TestFailedEndKeepsThePopup(t *testing.T) {
+	m := roomWithTimeline(t, pollMsg(1))
+	m, _ = update(t, m, "enter", "x", "x")
+	m = feed(m, roomResultMsg{from: m.rs.opened, status: "poll ended", err: errTest})
+	if m.rs.popup != ropPoll || m.rs.busy {
+		t.Fatalf("popup %d busy %v", m.rs.popup, m.rs.busy)
+	}
+	shows(t, "failed", m, "boom", "[x] End poll")
+}
+
+func TestPollWhileEditingOrReplying(t *testing.T) {
+	m := roomWithTimeline(t, bobMsg, myMsg)
+	m, _ = update(t, m, "e")
+	m.composer.SetValue("/poll q|a|b")
+	if m, cmd := update(t, m, "enter"); cmd != nil || m.editing != "$2" || m.status == "" || m.composer.Value() != "/poll q|a|b" {
+		t.Errorf("editing: %q %q %q", m.editing, m.status, m.composer.Value())
+	}
+
+	m = roomWithTimeline(t, bobMsg)
+	m, _ = update(t, m, "R", "/poll q|a|b")
+	if m.replyTo != "$1" {
+		t.Fatalf("reply %q", m.replyTo)
+	}
+	if m, cmd := update(t, m, "enter"); cmd == nil || m.replyTo != "" || m.composer.Value() != "" {
+		t.Errorf("replying: %q %q", m.replyTo, m.composer.Value())
 	}
 }

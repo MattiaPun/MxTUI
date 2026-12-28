@@ -94,23 +94,38 @@ func (m *model) openPoll(msg *matrix.Message) {
 	}
 }
 
-// syncPoll gives the popup the poll as sync has it now. It reports false when
-// that one takes no votes anymore: ended or gone.
-func (m *model) syncPoll() bool {
-	i := indexOf(m.timeline, m.rs.poll.ID)
-	if i < 0 {
-		return false
+// syncPoll gives the popup the poll as sync has it now. When that one takes no
+// votes anymore, it says why. The highlight stays on its answer: an edit may
+// move it.
+func (m *model) syncPoll() (closed string) {
+	found := m.loaded(m.rs.poll.ID)
+	if found == nil {
+		return "The poll is not loaded"
 	}
-	msg := m.timeline[i]
+	msg := *found
 	if msg.Poll == nil || msg.Poll.Ended || len(msg.Poll.Answers) == 0 {
-		return false
+		return "The poll has ended"
 	}
-	m.rs.poll, m.rs.idx = &msg, min(m.rs.idx, len(msg.Poll.Answers)-1)
+	highlighted := m.rs.poll.Poll.Answers[m.rs.idx].ID
+	idx := slices.IndexFunc(msg.Poll.Answers, func(a matrix.PollAnswer) bool { return a.ID == highlighted })
+	if idx < 0 {
+		idx = min(m.rs.idx, len(msg.Poll.Answers)-1)
+	}
+	m.rs.poll, m.rs.idx = &msg, idx
 	// An edit may have dropped an answer we picked
 	m.rs.picked = slices.DeleteFunc(slices.Clone(m.rs.picked), func(id string) bool {
 		return !slices.ContainsFunc(msg.Poll.Answers, func(a matrix.PollAnswer) bool { return a.ID == id })
 	})
-	return true
+	return ""
+}
+
+// endPollKeys are the keys that end a poll. Those that also move or vote do
+// that instead: ending cannot be undone.
+func endPollKeys() []string {
+	nav := config.AppConfig.Keybinds.Navigation
+	return slices.DeleteFunc(slices.Clone(config.AppConfig.Keybinds.Messages.EndPoll), func(key string) bool {
+		return keyMatches(key, nav.Up) || keyMatches(key, nav.Down) || keyMatches(key, nav.Select)
+	})
 }
 
 // canEndPoll reports whether the popup offers to end the poll: only our own.
@@ -122,8 +137,8 @@ func (m model) canEndPoll() bool { return m.client != nil && m.rs.poll.Sender ==
 // press: there is no way back.
 func (m *model) pollKeys(key string) tea.Cmd {
 	s := &m.rs
-	if !m.syncPoll() {
-		s.err = "The poll has ended"
+	if closed := m.syncPoll(); closed != "" {
+		s.err = closed
 		return nil
 	}
 	poll := s.poll.Poll
@@ -136,7 +151,7 @@ func (m *model) pollKeys(key string) tea.Cmd {
 		s.err = ""
 	}
 	switch {
-	case keyMatches(key, config.AppConfig.Keybinds.Messages.EndPoll) && m.canEndPoll():
+	case keyMatches(key, endPollKeys()) && m.canEndPoll():
 		if !ending {
 			s.ending = true
 			s.err = "Press " + key + " again to end the poll for everyone"

@@ -17,6 +17,17 @@ type pane struct {
 	scroll    int    // Lines scrolled up from the bottom
 }
 
+// loaded finds a message in the room or the thread: a popup may be about one
+// that only the pane behind has, after a shrinking window hid it.
+func (m model) loaded(id string) *matrix.Message {
+	for _, msgs := range [][]matrix.Message{m.timeline, m.other.timeline} {
+		if i := indexOf(msgs, id); i >= 0 {
+			return &msgs[i]
+		}
+	}
+	return nil
+}
+
 type threadMsg struct {
 	room, root string
 	err        error

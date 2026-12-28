@@ -40,3 +40,18 @@ func TestWhoReacted(t *testing.T) {
 		t.Error("esc keeps the popup")
 	}
 }
+
+func TestWhoReactedAfterDeletion(t *testing.T) {
+	msg := bobMsg
+	msg.Reactions = []matrix.Reaction{{Key: "+1", Events: map[string]string{"$a": "@bob:example.org"}}}
+	m, _ := update(t, roomWithTimeline(t, msg), "W")
+	deleted := bobMsg
+	deleted.Kind = matrix.KindRedacted
+	m.timeline = []matrix.Message{deleted}
+	shows(t, "deleted", m, "No reactions")
+	m.timeline = nil
+	shows(t, "gone", m, "The message is not loaded")
+	if m, _ = update(t, m, "j", "k", "esc"); m.rs.popup != ropNone {
+		t.Error("esc keeps the popup")
+	}
+}

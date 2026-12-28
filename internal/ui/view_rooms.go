@@ -56,7 +56,10 @@ func (m model) railContent(height int) string {
 
 // roomPopup renders the open room popup, or "" when there is none.
 func (m model) roomPopup() string {
-	open := m.rs.popup != ropPoll || m.syncPoll()
+	closed := ""
+	if m.rs.popup == ropPoll {
+		closed = m.syncPoll()
+	}
 	s := m.rs
 	width := m.popupWidth(popupText)
 	name := "this room"
@@ -158,7 +161,7 @@ func (m model) roomPopup() string {
 			to = matrix.OneLine(room.Name)
 		}
 		text := ansi.Truncate(to, 2*width, "…") + " is not encrypted: the server can read what you forward there."
-		if i := indexOf(m.timeline, s.user); i >= 0 && m.timeline[i].Media != nil && m.timeline[i].Media.File != nil {
+		if msg := m.loaded(s.user); msg != nil && msg.Media != nil && msg.Media.File != nil {
 			text += " It also gets the key of the file."
 		}
 		body = []string{text}
@@ -175,11 +178,11 @@ func (m model) roomPopup() string {
 			title = fmt.Sprintf("Vote for up to %d answers", s.poll.Poll.Max)
 			hints = append([]string{"[space] Pick"}, hints...)
 		}
-		if keys := config.AppConfig.Keybinds.Messages.EndPoll; len(keys) > 0 && m.canEndPoll() {
+		if keys := endPollKeys(); len(keys) > 0 && m.canEndPoll() {
 			hints = slices.Insert(hints, len(hints)-1, "["+keys[0]+"] End poll")
 		}
-		if !open {
-			s.err, hints = "The poll has ended", []string{"[esc] Close"}
+		if closed != "" {
+			s.err, hints = closed, []string{"[esc] Close"}
 		}
 
 	case ropPrompt:

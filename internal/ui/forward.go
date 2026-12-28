@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/MattiaPun/MxTUI/internal/matrix"
 	"github.com/charmbracelet/x/ansi"
 )
@@ -34,8 +35,8 @@ func (m *model) openForward(msg *matrix.Message) tea.Cmd {
 	return s.input.Focus()
 }
 
-// forwardRooms are the rooms of every space that we can write in and that fit
-// the filter.
+// forwardRooms are the joined rooms of every space that fit the filter. A room
+// where our power level is too low is listed: the server refuses the message.
 func (m model) forwardRooms() []matrix.Room {
 	query := strings.ToLower(m.rs.input.Value())
 	var out []matrix.Room
@@ -65,7 +66,10 @@ func (m *model) forwardKeys(msg tea.Msg) tea.Cmd {
 		if len(rooms) == 0 {
 			return nil
 		}
-		s.target = rooms[i].ID
+		if s.target != rooms[i].ID { // The picked one left the list: show the new pick first
+			s.target = rooms[i].ID
+			return nil
+		}
 		// A source that we do not know counts as encrypted
 		if from := m.roomByID(s.room); (from == nil || from.Encrypted) && !rooms[i].Encrypted {
 			s.popup = ropForwardOK
@@ -115,10 +119,11 @@ func (m model) forwardLines(width, rows int) []string {
 			cursor = cursorFocusedStyle.Render("> ")
 		}
 		name := matrix.OneLine(rooms[i].Name)
+		mark := ""
 		if rooms[i].Encrypted {
-			name += subtleStyle.Render("  encrypted")
+			mark = subtleStyle.Render("  encrypted") // Stays when the name is cut
 		}
-		lines = append(lines, cursor+ansi.Truncate(name, max(width-2, 1), "…"))
+		lines = append(lines, cursor+ansi.Truncate(name, max(width-2-lipgloss.Width(mark), 1), "…")+mark)
 	}
 	return lines
 }

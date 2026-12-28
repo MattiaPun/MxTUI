@@ -20,12 +20,15 @@ func (m model) reactionRows(width int) int { // Around them: title, and a blank 
 // reactionLines lists each reaction of the message with the names of its
 // senders. It reads the timeline, so the popup follows what sync brings.
 func (m model) reactionLines(width int) []string {
-	i := indexOf(m.timeline, m.rs.user)
-	if i < 0 || len(m.timeline[i].Reactions) == 0 {
+	msg := m.loaded(m.rs.user)
+	if msg == nil {
+		return []string{subtleStyle.Render("The message is not loaded")}
+	}
+	if len(msg.Reactions) == 0 {
 		return []string{subtleStyle.Render("No reactions")}
 	}
 	var lines []string
-	for _, re := range m.timeline[i].Reactions {
+	for _, re := range msg.Reactions {
 		var users []string
 		for _, user := range re.Events {
 			users = append(users, user)
