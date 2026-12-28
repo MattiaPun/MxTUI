@@ -4,7 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
+	"strings"
 	"time"
+
+	"golang.org/x/net/html"
 
 	"maunium.net/go/mautrix/event"
 	"maunium.net/go/mautrix/id"
@@ -24,6 +28,7 @@ func (c *Client) Forward(ctx context.Context, fromRoom, eventID, toRoom string) 
 	if err != nil {
 		return err
 	}
+	unpill(content)
 
 	rid := id.RoomID(toRoom)
 	txn := c.NewTxn()
@@ -70,6 +75,37 @@ func forwardContent(msg *Message) (event.Type, *event.MessageEventContent, error
 		return event.Type{}, nil, errors.New("this message cannot be forwarded")
 	}
 	return event.EventMessage, content, nil
+}
+
+// unpill turns mentions of users into their text, so no user ID travels with
+// the copy. The plain body of a markdown message repeats the link.
+func unpill(content *event.MessageEventContent) {
+	var out, text strings.Builder
+	var href string // Of the mention we are in
+	z := html.NewTokenizer(strings.NewReader(content.FormattedBody))
+	for z.Next() != html.ErrorToken {
+		raw := string(z.Raw()) // Token changes the buffer
+		switch t := z.Token(); {
+		case t.Data == "a" && t.Type == html.StartTagToken:
+			i := slices.IndexFunc(t.Attr, func(a html.Attribute) bool { return a.Key == "href" })
+			if i >= 0 {
+				uri, err := id.ParseMatrixURIOrMatrixToURL(strings.TrimSpace(t.Attr[i].Val))
+				if err == nil && uri.UserID() != "" {
+					href = t.Attr[i].Val
+					text.Reset()
+					continue
+				}
+			}
+		case t.Data == "a" && t.Type == html.EndTagToken && href != "":
+			content.Body = strings.ReplaceAll(content.Body, "["+text.String()+"]("+href+")", text.String())
+			href = ""
+			continue
+		case t.Type == html.TextToken && href != "":
+			text.WriteString(t.Data)
+		}
+		out.WriteString(raw)
+	}
+	content.FormattedBody = out.String()
 }
 
 func forwardMedia(content *event.MessageEventContent, media *Media) (event.Type, *event.MessageEventContent, error) {

@@ -4,7 +4,21 @@ import (
 	"context"
 	"reflect"
 	"testing"
+
+	"maunium.net/go/mautrix/format"
 )
+
+func TestForwardDropsMentions(t *testing.T) {
+	content := format.RenderMarkdown("[Bob](https://matrix.to/#/@bob:x.org): see [docs](https://a.b)", true, false)
+	content.FormattedBody += ` <a href="matrix:u/eve:x.org"><b>Eve</b></a>`
+	unpill(&content)
+	if want := "Bob: see [docs](https://a.b)"; content.Body != want {
+		t.Errorf("body %q", content.Body)
+	}
+	if want := `Bob: see <a href="https://a.b">docs</a> <b>Eve</b>`; content.FormattedBody != want {
+		t.Errorf("html %q", content.FormattedBody)
+	}
+}
 
 func TestForward(t *testing.T) {
 	c, s := mediaClient(t)
