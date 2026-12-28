@@ -56,8 +56,11 @@ type roomData struct {
 	Replacement    id.RoomID `json:",omitempty"` // The room this one was upgraded to
 	ReplacementVia string    `json:",omitempty"` // A server that knows it
 
+	// Edits, reactions and votes whose target is not loaded yet. Saved: the
+	// server does not send them again.
+	Pending []*event.Event `json:",omitempty"`
+
 	typing  []id.UserID
-	pending []*event.Event       // Edits and reactions whose target is not loaded yet
 	threads map[string][]Message // Loaded thread messages from before Timeline, by root
 	late    map[id.EventID]bool  // New undecryptable messages, to judge once readable; true may notify
 }
@@ -335,23 +338,44 @@ func isRelation(evt *event.Event) bool {
 	return isPollRelation(evt)
 }
 
-// applyRelations applies edits, reactions and redactions in order. Edits
-// and reactions whose target is not buffered yet wait in r.pending until
-// sync or back-pagination brings it. Caller holds c.mu.
-// ponytail: pending is never trimmed; relations to messages beyond the
-// start of history stay until restart.
+// applyRelations applies edits, reactions and redactions in order, as they
+// come in. Edits, reactions and votes whose target is not buffered yet wait in
+// r.Pending until sync or back-pagination brings it. Caller holds c.mu.
 func (c *Client) applyRelations(r *roomData, evts []*event.Event) {
 	for _, evt := range evts {
-		if !c.applyRelation(r, evt) {
-			r.pending = append(r.pending, evt)
+		// In an encrypted room anyone on the way could have written a vote in
+		// the clear. Checked here only: the state file does not keep how an
+		// event arrived.
+		if r.Encrypted && !evt.Mautrix.WasEncrypted && isPollRelation(evt) {
+			continue
 		}
+		c.applyOrWait(r, evt)
+	}
+}
+
+// ponytail: Pending is only trimmed in the state file (savedPending);
+// relations to messages beyond the start of history stay until then.
+func (c *Client) applyOrWait(r *roomData, evt *event.Event) {
+	if !c.applyRelation(r, evt) && !slices.ContainsFunc(r.Pending, func(p *event.Event) bool { return p.ID == evt.ID }) {
+		r.Pending = append(r.Pending, evt)
 	}
 }
 
 func (c *Client) retryPending(r *roomData) {
-	pending := r.pending
-	r.pending = nil
-	c.applyRelations(r, pending)
+	pending := r.Pending
+	r.Pending = nil
+	// The end of a poll first: it decides which edits and votes still count
+	notEnd := func(evt *event.Event) int {
+		if evt.Type.Type == event.EventUnstablePollEnd.Type {
+			return 0
+		}
+		return 1
+	}
+	slices.SortStableFunc(pending, func(a, b *event.Event) int { return notEnd(a) - notEnd(b) })
+	for _, evt := range pending {
+		parse(evt) // From the state file
+		c.applyOrWait(r, evt)
+	}
 }
 
 func (r *roomData) find(eventID string) *Message {
@@ -443,9 +467,9 @@ func (c *Client) redact(r *roomData, target, body string) {
 			return
 		}
 	}
-	for i, evt := range r.pending {
+	for i, evt := range r.Pending {
 		if evt.ID.String() == target {
-			r.pending = append(r.pending[:i], r.pending[i+1:]...)
+			r.Pending = append(r.Pending[:i], r.Pending[i+1:]...)
 			return
 		}
 	}

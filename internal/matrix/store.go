@@ -1,6 +1,7 @@
 package matrix
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -34,6 +35,9 @@ const stateVersion = 4
 
 // Timeline messages kept per room in the state file.
 const savedTimeline = 100
+
+// Waiting relations kept per room, the newest: the file must not grow for good.
+const savedPending = 500
 
 // savedState is the state file. Sync tokens are saved together with the room
 // state they belong to, so a restart continues exactly where it stopped.
@@ -115,7 +119,7 @@ func (c *Client) loadState() {
 		r.ID = roomID
 		r.Order = min(r.Order, time.Now().UnixMilli())
 		if st.Version != stateVersion {
-			r.Timeline, r.PrevBatch, r.UTD = nil, "", nil
+			r.Timeline, r.PrevBatch, r.UTD, r.Pending = nil, "", nil, nil
 		}
 		if r.Members == nil {
 			r.Members = make(map[id.UserID]string)
@@ -158,6 +162,11 @@ func (c *Client) saveState() error {
 		}
 		// A local echo still sending would show as sending forever
 		saved.Timeline = slices.DeleteFunc(slices.Clone(saved.Timeline), func(m Message) bool { return m.Pending })
+		if n := len(saved.Pending) - savedPending; n > 0 {
+			saved.Pending = slices.Clone(saved.Pending)
+			slices.SortStableFunc(saved.Pending, func(a, b *event.Event) int { return cmp.Compare(a.Timestamp, b.Timestamp) })
+			saved.Pending = saved.Pending[n:]
+		}
 		saved.UTD = nil
 		for _, m := range saved.Timeline {
 			if evt, ok := r.UTD[id.EventID(m.ID)]; ok {
@@ -176,8 +185,8 @@ func (c *Client) saveState() error {
 		return err
 	}
 
-	// ponytail: decrypted message bodies are saved in clear text, protected
-	// by the file mode only, for an instant timeline after a restart. Encrypt
+	// ponytail: decrypted messages and waiting relations are saved in clear
+	// text, protected by the file mode only, for an instant timeline after a restart. Encrypt
 	// the file with the pickle key if the data dir is not trusted.
 	tmp := path + ".tmp"
 	err = os.WriteFile(tmp, data, 0600)

@@ -201,13 +201,16 @@ func (c *Client) applyPollRelation(r *roomData, evt *event.Event) bool {
 
 	switch evt.Type {
 	case event.EventUnstablePollStart:
-		if content.NewContent == nil || evt.Sender.String() != msg.Sender || at.Before(msg.EditedAt) {
+		if content.NewContent == nil || evt.Sender.String() != msg.Sender || at.Before(msg.EditedAt) || poll.Ended && at.After(poll.EndedAt) {
 			return true
 		}
 		msg.setPoll(content.NewContent.Start)
 		msg.Edited, msg.EditedAt = true, at
 
 	case event.EventUnstablePollResponse:
+		// ponytail: one vote per user. A vote, a change and then an end dated
+		// between the two, arriving in that order, lose the first vote until the
+		// poll is loaded anew; keep every response if that matters.
 		user := evt.Sender.String()
 		if old, voted := poll.Votes[user]; voted && at.Before(old.At) || poll.Ended && at.After(poll.EndedAt) {
 			return true

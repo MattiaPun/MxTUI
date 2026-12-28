@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"log"
+	"maps"
 	"slices"
 	"time"
 
@@ -217,7 +218,10 @@ func (c *Client) retryUTDLocked(roomID id.RoomID, sessionID id.SessionID) (verif
 	if !ok {
 		return nil
 	}
-	for eventID, evt := range r.UTD {
+	// In the order sent: the end of a poll before a later edit
+	utd := slices.SortedFunc(maps.Values(r.UTD), func(a, b *event.Event) int { return cmp.Compare(a.Timestamp, b.Timestamp) })
+	for _, evt := range utd {
+		eventID := evt.ID
 		parse(evt)
 		evt.RoomID = roomID
 		content, ok := evt.Content.Parsed.(*event.EncryptedEventContent)
