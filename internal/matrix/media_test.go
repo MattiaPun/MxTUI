@@ -383,3 +383,45 @@ func TestMediaContent(t *testing.T) {
 		t.Errorf("file: %+v", got[2])
 	}
 }
+
+func TestSetAvatarFailures(t *testing.T) {
+	c, s := mediaClient(t)
+	dir := t.TempDir()
+	for name, data := range map[string][]byte{"missing.png": nil, "empty.png": {}, "note.txt": []byte("text"), "big.png": make([]byte, 6000)} {
+		path := filepath.Join(dir, name)
+		if data != nil {
+			if err := os.WriteFile(path, data, 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if c.SetAvatar(context.Background(), path) == nil || s.profile != nil || len(s.files) != 0 {
+			t.Errorf("%s: uploaded", name)
+		}
+	}
+	// A folder, and a server that does not take the upload
+	if c.SetAvatar(context.Background(), dir) == nil {
+		t.Error("a folder")
+	}
+	path := filepath.Join(dir, "a.png")
+	if err := os.WriteFile(path, pngBytes(t, 2, 2), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if c.SetAvatar(canceled(), path) == nil || s.profile != nil {
+		t.Error("set although the upload failed")
+	}
+}
+
+func TestNames(t *testing.T) {
+	c := testClient(t)
+	c.applyRoom(roomID, roomUpdate{state: events(t, `{"type":"m.room.member","state_key":"@me:example.org","content":{"membership":"join","displayname":"Mia"}}`)})
+	for got, want := range map[string]string{
+		c.MyName(roomID.String()):                "Mia",
+		c.MyName("!other:example.org"):           "me",
+		c.Name(roomID.String(), "@bob:x.org"):    "bob",
+		c.Name("!other:example.org", "@e:x.org"): "e",
+	} {
+		if got != want {
+			t.Errorf("got %q, want %q", got, want)
+		}
+	}
+}

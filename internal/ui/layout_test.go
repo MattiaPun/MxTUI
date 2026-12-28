@@ -279,9 +279,11 @@ func TestPictureReachesTerminal(t *testing.T) {
 			time.Sleep(200 * time.Millisecond) // A few frames
 			p.Quit()
 		}()
-		if _, err := p.Run(); err != nil {
+		final, err := p.Run()
+		if err != nil {
 			t.Fatal(err)
 		}
+		Close(final) // Init started the sync: the next run starts it again
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("%v: no picture in the output", protocol)
 		}

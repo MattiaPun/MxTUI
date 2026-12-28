@@ -110,3 +110,31 @@ func TestSaveTokensAfterLogout(t *testing.T) {
 		t.Errorf("a late refresh undid the logout: %+v, %v", CurrentAccount(), err)
 	}
 }
+
+// A config from before has no line for the new keys; [] turns one off.
+func TestNewKeys(t *testing.T) {
+	load := func(user string) (MessageKeybinds, ComposerKeybinds) {
+		t.Helper()
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, "config.toml"), []byte(user), 0644); err != nil {
+			t.Fatal(err)
+		}
+		for range 2 { // The second time from the migrated file
+			AppConfig = Config{}
+			if err := LoadConfig(dir); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return AppConfig.Keybinds.Messages, AppConfig.Keybinds.Composer
+	}
+	msg, comp := load("[keybinds.messages]\nreact = ['r']\n")
+	for name, keys := range map[string][]string{"who_reacted": msg.WhoReacted, "forward": msg.Forward, "end_poll": msg.EndPoll, "suggest_up": comp.SuggestUp, "suggest_down": comp.SuggestDown} {
+		if len(keys) == 0 {
+			t.Errorf("%s has no default", name)
+		}
+	}
+	msg, comp = load("[keybinds.messages]\nwho_reacted = []\nforward = []\nend_poll = []\n[keybinds.composer]\nsuggest_up = []\nsuggest_down = []\n")
+	if n := len(msg.WhoReacted) + len(msg.Forward) + len(msg.EndPoll) + len(comp.SuggestUp) + len(comp.SuggestDown); n != 0 {
+		t.Errorf("%d keys although turned off: %+v %+v", n, msg, comp)
+	}
+}
