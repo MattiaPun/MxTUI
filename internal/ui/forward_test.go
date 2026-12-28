@@ -92,6 +92,18 @@ func TestForwardPicker(t *testing.T) {
 	}
 }
 
+// Opened before the rooms arrived: the first enter sends to the shown pick.
+func TestForwardRoomsArriveLate(t *testing.T) {
+	m := roomWithTimeline(t, bobMsg)
+	rooms := m.rooms
+	m.rooms = nil
+	m, _ = update(t, m, "F")
+	m.rooms = rooms
+	if m, cmd := update(t, m, "enter"); cmd == nil || m.rs.popup != ropNone {
+		t.Errorf("not sent: popup=%d", m.rs.popup)
+	}
+}
+
 func TestForwardLongNameKeepsEncrypted(t *testing.T) {
 	m := roomWithTimeline(t, bobMsg)
 	m.rooms[0].Name, m.rooms[0].Encrypted = strings.Repeat("long 日本 ", 40), true

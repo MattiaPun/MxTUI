@@ -57,6 +57,9 @@ func (m *model) forwardKeys(msg tea.Msg) tea.Cmd {
 	s := &m.rs
 	rooms := m.forwardRooms()
 	i := m.forwardIndex(rooms)
+	if s.target == "" && len(rooms) > 0 {
+		s.target = rooms[0].ID // The rooms came after the popup opened: the first looks picked
+	}
 	switch keyOf(msg) {
 	case "up":
 		i--
