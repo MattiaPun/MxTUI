@@ -18,9 +18,15 @@ import (
 	"github.com/MattiaPun/MxTUI/internal/matrix"
 )
 
-var commands = []string{"/dm", "/html", "/ignore", "/invite", "/join", "/leave", "/me", "/nick", "/plain", "/react", "/roomname", "/shrug", "/topic", "/unignore", "/upload"}
+var commands = []string{"/dm", "/html", "/ignore", "/invite", "/join", "/leave", "/lenny", "/me", "/nick", "/plain", "/react", "/roomname", "/shrug", "/spoiler", "/tableflip", "/topic", "/unflip", "/unignore", "/upload"}
 
-const shrug = `¯\_(ツ)_/¯`
+// Commands that send a face, after the text typed with them.
+var faces = map[string]string{
+	"shrug":     `¯\_(ツ)_/¯`,
+	"tableflip": `(╯°□°)╯︵ ┻━┻`,
+	"unflip":    `┬─┬ノ( º _ ºノ)`,
+	"lenny":     `( ͡° ͜ʖ ͡°)`,
+}
 
 // Refresh our typing notification this often while the user types.
 const typingRefresh = matrix.TypingTimeout * 2 / 3
@@ -259,7 +265,7 @@ func (m *model) runCommand(name, args string) (*matrix.Draft, tea.Cmd, string) {
 	needArgs := map[string]string{
 		"join": "<#alias or !id>", "invite": "<@user:server>", "nick": "<name>", "dm": "<@user:server>",
 		"react": "<emoji>", "me": "<action>", "plain": "<text>", "html": "<html>",
-		"upload": "<path>", "roomname": "<name>",
+		"upload": "<path>", "roomname": "<name>", "spoiler": "<text>",
 	}
 	if usage, ok := needArgs[name]; ok && args == "" {
 		return nil, nil, fmt.Sprintf("usage: /%s %s", name, usage)
@@ -269,8 +275,10 @@ func (m *model) runCommand(name, args string) (*matrix.Draft, tea.Cmd, string) {
 	switch name {
 	case "me":
 		return &matrix.Draft{Text: args, Emote: true}, nil, ""
-	case "shrug":
-		return &matrix.Draft{Text: strings.TrimSpace(shrug + " " + args), Format: matrix.FormatPlain}, nil, ""
+	case "shrug", "tableflip", "unflip", "lenny":
+		return &matrix.Draft{Text: strings.TrimSpace(faces[name] + " " + args), Format: matrix.FormatPlain}, nil, ""
+	case "spoiler":
+		return &matrix.Draft{Text: args, Format: matrix.FormatSpoiler}, nil, ""
 	case "plain":
 		return &matrix.Draft{Text: args, Format: matrix.FormatPlain}, nil, ""
 	case "html":

@@ -314,6 +314,27 @@ func TestCompleteAtCursor(t *testing.T) {
 	}
 }
 
+func TestTextCommands(t *testing.T) {
+	var m model
+	for _, tt := range []struct{ name, args, want string }{
+		{"shrug", "", `¯\_(ツ)_/¯`},
+		{"tableflip", "", `(╯°□°)╯︵ ┻━┻`},
+		{"unflip", "ok", `┬─┬ノ( º _ ºノ) ok`},
+		{"lenny", "hm", `( ͡° ͜ʖ ͡°) hm`},
+	} {
+		d, _, errText := m.runCommand(tt.name, tt.args)
+		if errText != "" || d.Text != tt.want || d.Format != matrix.FormatPlain {
+			t.Errorf("/%s %s: %+v %q", tt.name, tt.args, d, errText)
+		}
+	}
+	if d, _, _ := m.runCommand("spoiler", "x"); d == nil || d.Format != matrix.FormatSpoiler {
+		t.Errorf("/spoiler: %+v", d)
+	}
+	if _, _, errText := m.runCommand("spoiler", ""); errText == "" {
+		t.Error("/spoiler without text")
+	}
+}
+
 func TestTabLeavesComposer(t *testing.T) {
 	base := roomWithTimeline(t, bobMsg)
 	base, _ = update(t, base, "i")

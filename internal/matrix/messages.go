@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"html"
 	"regexp"
 	"slices"
 	"strings"
@@ -23,6 +24,7 @@ const (
 	FormatMarkdown Format = iota // Markdown when enabled in the config
 	FormatPlain
 	FormatHTML
+	FormatSpoiler // Hidden until the reader reveals it
 )
 
 // Draft is a message to send. Everything goes through SendMessageEvent, so
@@ -35,6 +37,19 @@ type Draft struct {
 	Thread  string // Event ID of the thread root
 	EditOf  string // Event ID of the own message to replace
 	Txn     string // From NewTxn; the same one again does not send twice
+}
+
+const spoilerOpen, spoilerClose = "<span data-mx-spoiler>", "</span>"
+
+// SpoilerText is the hidden text of a message that is one spoiler as a whole,
+// as sent with FormatSpoiler. An edit needs it: the plain body lacks it.
+func SpoilerText(formatted string) (string, bool) {
+	rest, open := strings.CutPrefix(formatted, spoilerOpen)
+	rest, closed := strings.CutSuffix(rest, spoilerClose)
+	if !open || !closed || strings.Contains(strings.ReplaceAll(rest, "<br>", ""), "<") {
+		return "", false
+	}
+	return html.UnescapeString(strings.ReplaceAll(rest, "<br>", "\n")), true
 }
 
 // NewTxn makes a transaction ID for a Draft.
@@ -51,6 +66,12 @@ func (c *Client) renderDraft(roomID id.RoomID, d Draft) event.MessageEventConten
 		return format.TextToContent(d.Text)
 	case FormatHTML:
 		return format.HTMLToContent(d.Text)
+	case FormatSpoiler:
+		// The plain body shows in notifications and simple clients: no text there
+		content := format.TextToContent("[spoiler]")
+		content.Format = event.FormatHTML
+		content.FormattedBody = spoilerOpen + strings.ReplaceAll(html.EscapeString(d.Text), "\n", "<br>") + spoilerClose
+		return content
 	}
 	if !config.AppConfig.App.Markdown {
 		return format.TextToContent(d.Text)

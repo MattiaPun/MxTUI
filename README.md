@@ -130,6 +130,10 @@ In the composer `enter` sends, `alt+enter` adds a line (so does `shift+enter` in
 |---|---|
 | `/me <action>` | Send an emote |
 | `/shrug [text]` | Send ¯\\\_(ツ)\_/¯ |
+| `/tableflip [text]` | Send (╯°□°)╯︵ ┻━┻ |
+| `/unflip [text]` | Send ┬─┬ノ( º \_ ºノ) |
+| `/lenny [text]` | Send ( ͡° ͜ʖ ͡°) |
+| `/spoiler <text>` | Send hidden text, as written. Simple clients and notifications show only `[spoiler]` |
 | `/plain <text>` | Send without Markdown |
 | `/html <html>` | Send raw HTML |
 | `/upload <path>` | Send a file |

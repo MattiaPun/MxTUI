@@ -129,6 +129,17 @@ func TestRenderDraft(t *testing.T) {
 	if html.Format != event.FormatHTML || html.FormattedBody != "<b>x</b>" {
 		t.Errorf("/html: %+v", html)
 	}
+	spoiler := c.renderDraft(roomID, Draft{Text: "a <b> & c\nd", Format: FormatSpoiler})
+	if spoiler.Body != "[spoiler]" || spoiler.Format != event.FormatHTML ||
+		spoiler.FormattedBody != "<span data-mx-spoiler>a &lt;b&gt; &amp; c<br>d</span>" {
+		t.Errorf("/spoiler: %+v", spoiler)
+	}
+	if got, ok := SpoilerText(spoiler.FormattedBody); !ok || got != "a <b> & c\nd" {
+		t.Errorf("SpoilerText: %q %v", got, ok)
+	}
+	if _, ok := SpoilerText("<span data-mx-spoiler>a</span> b <span>c</span>"); ok {
+		t.Error("SpoilerText: took a part of a message")
+	}
 }
 
 func TestNoPlaintextBeforeCrypto(t *testing.T) {

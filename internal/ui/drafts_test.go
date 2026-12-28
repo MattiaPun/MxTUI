@@ -82,6 +82,14 @@ func TestCommandEndsEdit(t *testing.T) {
 	wantDraft(t, m, "", "", "")
 }
 
+func TestEditSpoiler(t *testing.T) {
+	msg := myMsg
+	msg.Body, msg.HTML = "[spoiler]", "<span data-mx-spoiler>the butler</span>"
+	m := roomWithTimeline(t, bobMsg, msg)
+	m, _ = press(t, m, "e")
+	wantDraft(t, m, "/spoiler the butler", "$2", "")
+}
+
 func TestFailedSendComesBack(t *testing.T) {
 	m := roomWithTimeline(t, bobMsg, myMsg)
 	m, _ = press(t, m, "e", "!")

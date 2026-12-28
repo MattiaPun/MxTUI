@@ -94,6 +94,9 @@ func (m *model) startEdit(msg *matrix.Message) {
 		m.nextDraft()
 	}
 	edit := draft{text: msg.Body, editing: msg.ID, editEmote: msg.Kind == matrix.KindEmote}
+	if text, ok := matrix.SpoilerText(msg.HTML); ok {
+		edit.text = "/spoiler " + text
+	}
 	if d := m.currentDraft(); !d.empty() {
 		edit.next = &d
 	}
