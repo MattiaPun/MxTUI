@@ -94,15 +94,39 @@ func (m *model) openPoll(msg *matrix.Message) {
 	}
 }
 
+// syncPoll gives the popup the poll as sync has it now. It reports false when
+// that one takes no votes anymore: ended or gone.
+func (m *model) syncPoll() bool {
+	i := indexOf(m.timeline, m.rs.poll.ID)
+	if i < 0 {
+		return false
+	}
+	msg := m.timeline[i]
+	if msg.Poll == nil || msg.Poll.Ended || len(msg.Poll.Answers) == 0 {
+		return false
+	}
+	m.rs.poll, m.rs.idx = &msg, min(m.rs.idx, len(msg.Poll.Answers)-1)
+	// An edit may have dropped an answer we picked
+	m.rs.picked = slices.DeleteFunc(slices.Clone(m.rs.picked), func(id string) bool {
+		return !slices.ContainsFunc(msg.Poll.Answers, func(a matrix.PollAnswer) bool { return a.ID == id })
+	})
+	return true
+}
+
 // canEndPoll reports whether the popup offers to end the poll: only our own.
-// openPoll has refused the ended ones.
+// The ended ones are refused: see openPoll and syncPoll.
 func (m model) canEndPoll() bool { return m.client != nil && m.rs.poll.Sender == m.client.UserID() }
 
 // pollKeys: enter votes for the selected answer. When the poll allows
 // several, space picks them first. The end key ends an own poll on the second
 // press: there is no way back.
 func (m *model) pollKeys(key string) tea.Cmd {
-	s, poll := &m.rs, m.rs.poll.Poll
+	s := &m.rs
+	if !m.syncPoll() {
+		s.err = "The poll has ended"
+		return nil
+	}
+	poll := s.poll.Poll
 	nav := config.AppConfig.Keybinds.Navigation
 	answer := poll.Answers[s.idx].ID
 	picked := slices.Clone(s.picked) // Bubble Tea copies the model: do not change the old one

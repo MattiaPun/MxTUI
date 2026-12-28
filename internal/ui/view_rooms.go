@@ -56,6 +56,7 @@ func (m model) railContent(height int) string {
 
 // roomPopup renders the open room popup, or "" when there is none.
 func (m model) roomPopup() string {
+	open := m.rs.popup != ropPoll || m.syncPoll()
 	s := m.rs
 	width := m.popupWidth(popupText)
 	name := "this room"
@@ -176,6 +177,9 @@ func (m model) roomPopup() string {
 		}
 		if keys := config.AppConfig.Keybinds.Messages.EndPoll; len(keys) > 0 && m.canEndPoll() {
 			hints = slices.Insert(hints, len(hints)-1, "["+keys[0]+"] End poll")
+		}
+		if !open {
+			s.err, hints = "The poll has ended", []string{"[esc] Close"}
 		}
 
 	case ropPrompt:

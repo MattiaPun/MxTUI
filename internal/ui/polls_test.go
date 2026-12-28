@@ -107,6 +107,24 @@ func TestEndPoll(t *testing.T) {
 	}
 }
 
+func TestPollEndsWhileOpen(t *testing.T) {
+	m := roomWithTimeline(t, pollMsg(1))
+	m, _ = update(t, m, "enter")
+	ended := pollMsg(1)
+	ended.Poll.Ended = true
+	for _, timeline := range [][]matrix.Message{{ended}, nil} {
+		m.timeline = timeline
+		shows(t, "ended", m, "The poll has ended", "[esc] Close")
+		next, cmd := update(t, m, "enter")
+		if cmd != nil || next.rs.err == "" {
+			t.Error("votes on an ended poll")
+		}
+		if _, cmd = update(t, m, "x", "x"); cmd != nil {
+			t.Error("ends an ended poll")
+		}
+	}
+}
+
 func TestVote(t *testing.T) {
 	m := roomWithTimeline(t, pollMsg(1))
 	m, _ = update(t, m, "enter")
