@@ -145,6 +145,23 @@ func (m model) roomPopup() string {
 		title = "Reactions"
 		hints = []string{"[up/down] Scroll", "[esc] Close"}
 
+	case ropForward:
+		title = "Forward to"
+		hints = []string{"[enter] Forward", "[up/down] Select", "[esc] Cancel"}
+
+	case ropForwardOK:
+		title = "Forward without encryption?"
+		to := s.target
+		if room := m.roomByID(s.target); room != nil {
+			to = matrix.OneLine(room.Name)
+		}
+		text := ansi.Truncate(to, 2*width, "…") + " is not encrypted: the server can read what you forward there."
+		if i := indexOf(m.timeline, s.user); i >= 0 && m.timeline[i].Media != nil && m.timeline[i].Media.File != nil {
+			text += " It also gets the key of the file."
+		}
+		body = []string{text}
+		hints = []string{"[y] Forward", "[n] Cancel"}
+
 	case ropLinks:
 		title = "Open a link"
 		hints = []string{"[up/down] Select", "[enter] Open", "[esc] Cancel"}
@@ -196,6 +213,11 @@ func (m model) roomPopup() string {
 		// Lines around the answers: title, three blanks, the question and the hints
 		rows := m.popupHeight() - 4 - len(question) - len(failed) - len(flow(hints, width))
 		body = append(append(question, ""), m.pollRows(width, max(rows, 1))...)
+	}
+	if s.popup == ropForward {
+		// Lines around the rooms: title, input, three blanks and the hints
+		rows := m.popupHeight() - 5 - len(failed) - len(flow(hints, width))
+		body = append([]string{s.input.View(), ""}, m.forwardLines(width, clamp(rows, 1, directoryRows))...)
 	}
 	if s.popup == ropReactions { // Lines around them: title, and a blank on each side
 		lines := m.reactionLines(width)

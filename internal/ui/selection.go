@@ -178,6 +178,10 @@ func (m model) messageKeys(key string) (tea.Model, tea.Cmd, bool) {
 		return m, nil, true
 	}
 
+	if keyMatches(key, kb.Messages.Forward) {
+		return m, m.openForward(msg), true
+	}
+
 	selectKey := keyMatches(key, kb.Navigation.Select)
 	if msg != nil && msg.Media != nil && msg.Kind == matrix.KindMedia {
 		open := keyMatches(key, kb.Messages.OpenMedia) || selectKey && !hasThread(msg)

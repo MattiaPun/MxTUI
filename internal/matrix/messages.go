@@ -113,13 +113,19 @@ func (c *Client) Send(ctx context.Context, roomID string, d Draft) error {
 
 	msg := Message{ID: txn, Sender: c.cli.UserID.String(), Time: time.Now(), ReplyTo: d.ReplyTo, ThreadRoot: d.Thread, Pending: true}
 	fillContent(&msg, &content)
+	return c.sendEchoed(ctx, rid, event.EventMessage, &content, msg, req)
+}
+
+// sendEchoed shows msg as a local echo while its content is sent. req is
+// from sendRequest, and msg.ID is its transaction ID.
+func (c *Client) sendEchoed(ctx context.Context, rid id.RoomID, evtType event.Type, content *event.MessageEventContent, msg Message, req mautrix.ReqSendEvent) error {
 	c.echo(rid, msg)
-	resp, err := c.cli.SendMessageEvent(ctx, rid, event.EventMessage, &content, req)
+	resp, err := c.cli.SendMessageEvent(ctx, rid, evtType, content, req)
 	var eventID string
 	if err == nil {
 		eventID = resp.EventID.String()
 	}
-	c.confirmEcho(rid, txn, eventID)
+	c.confirmEcho(rid, msg.ID, eventID)
 	return err
 }
 

@@ -18,12 +18,17 @@ func (m model) roomList() []matrix.Room {
 		if !m.inSpace(r) {
 			continue
 		}
-		if query == "" || strings.Contains(strings.ToLower(r.Name), query) || strings.Contains(strings.ToLower(r.Alias), query) {
+		if roomMatches(r, query) {
 			out = append(out, r)
 		}
 	}
 	slices.SortStableFunc(out, func(a, b matrix.Room) int { return section(a) - section(b) })
 	return out
+}
+
+// roomMatches reports whether a room fits a filter, given in lower case.
+func roomMatches(r matrix.Room, query string) bool {
+	return query == "" || strings.Contains(strings.ToLower(r.Name), query) || strings.Contains(strings.ToLower(r.Alias), query)
 }
 
 // filterKeys edits the filter line. Every key filters at once: it is local,

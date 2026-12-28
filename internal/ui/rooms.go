@@ -30,6 +30,8 @@ const (
 	ropJoin      // Confirm joining a room that is not in the list, see askJoin
 	ropLinks     // Pick a link of a message, see links.go
 	ropReactions // Who reacted to a message, see reactions.go
+	ropForward   // Pick the room to forward a message to, see forward.go
+	ropForwardOK // Confirm forwarding out of encryption
 )
 
 // What a prompt is for.
@@ -66,6 +68,7 @@ type roomState struct {
 	room   string   // Room the popup is about
 	via    []string // Servers to join it through, for ropJoin
 	user   string   // Member or message the prompt is about
+	target string   // Room picked for ropForward, by ID: the list reorders
 	err    string
 	busy   bool
 	prompt int
@@ -654,6 +657,17 @@ func (m model) popupKeys(msg tea.Msg) (model, tea.Cmd) {
 
 	case ropReactions:
 		m.reactionKeys(key)
+
+	case ropForward:
+		return m, m.forwardKeys(msg)
+
+	case ropForwardOK:
+		switch key {
+		case "y": // Not enter: it has just picked the room
+			return m, m.forward()
+		case "n":
+			s.open(ropNone, "")
+		}
 
 	case ropRole:
 		return m, m.roleKeys(key)

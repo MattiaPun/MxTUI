@@ -101,6 +101,7 @@ Only one instance can run at a time, because two processes sharing one encryptio
 | `R` / `e` | Reply to / edit the selected message |
 | `r` | React (pick `1`-`9` or type an emoji or `:shortcode:`; again removes it) |
 | `W` | Who reacted: each reaction of the selected message with the names |
+| `F` | Forward the selected message to another room (type to filter). Polls and state lines cannot be forwarded |
 | `d` | Delete the selected message (`r` in the popup adds a reason that everyone sees) |
 | `!` | Report the selected message to the admins of your server |
 | `t` | Open the thread of the selected message, or start one |
@@ -124,6 +125,8 @@ Only one instance can run at a time, because two processes sharing one encryptio
 In the room list, a dot shows the presence of the other person in a direct chat: green `●` online, yellow `●` away, `○` offline. No dot means that the server does not say. On the right are the unread count, `@` and a number for mentions, or `•` for a room marked as unread.
 
 `enter` on an invite asks to join or decline. The room info view lists its own keys at the bottom: `i` invite, and on the selected member `d` direct chat, `v` verify, `g` ignore or stop that, `p` role, `x` remove, `b` ban or unban. `r` changes the name of the room and `t` its topic. Keys that your power level does not allow are left out.
+
+A forwarded message is a copy of the newest version, without reply, thread or mentions. Files are not uploaded again. From an encrypted room to an unencrypted one you are asked first: the server can then read the message, and for a file it also gets the key.
 
 In the composer `enter` sends, `alt+enter` adds a line (so does `shift+enter` in terminals with the kitty keyboard protocol), `tab` completes `/commands`, `@users`, `#rooms` and `:emoji:` and switches pane after any other text (`shift+tab` always does), `ctrl+e` opens the text in `$VISUAL` or `$EDITOR`, `:name:` turns into its emoji as you type it, `ctrl+z` undoes (also that), after `:` and two characters a list of matching emoji opens (`up`/`down` select, `tab` or `enter` inserts, `esc` closes it), `ctrl+backspace` deletes a word, and `esc` goes back (and cancels a reply or edit). Every room and thread keeps its own draft until you quit, and a message that could not be sent comes back as a draft. Messages are Markdown; `@user:server` becomes a mention.
 

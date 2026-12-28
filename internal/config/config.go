@@ -153,6 +153,7 @@ type MessageKeybinds struct {
 	Report          []string `toml:"report"`
 	React           []string `toml:"react"`
 	WhoReacted      []string `toml:"who_reacted"`
+	Forward         []string `toml:"forward"`
 	OpenThread      []string `toml:"open_thread"`
 	GoToReply       []string `toml:"go_to_reply"`
 	Copy            []string `toml:"copy"`
