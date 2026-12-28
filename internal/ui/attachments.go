@@ -62,6 +62,15 @@ func openMediaCmd(client *matrix.Client, media *matrix.Media) tea.Cmd {
 	})
 }
 
+func avatarCmd(client *matrix.Client, path string) tea.Cmd {
+	return transfer(func(ctx context.Context) (string, error) {
+		if err := client.SetAvatar(ctx, path); err != nil {
+			return "", fmt.Errorf("avatar: %w", err)
+		}
+		return "profile picture changed", nil
+	})
+}
+
 // outgoing is a file to send: one on disk, or a pasted picture in data.
 type outgoing struct {
 	name string

@@ -18,7 +18,7 @@ import (
 	"github.com/MattiaPun/MxTUI/internal/matrix"
 )
 
-var commands = []string{"/dm", "/html", "/ignore", "/invite", "/join", "/leave", "/lenny", "/me", "/nick", "/plain", "/react", "/roomname", "/shrug", "/spoiler", "/tableflip", "/topic", "/unflip", "/unignore", "/upload"}
+var commands = []string{"/avatar", "/dm", "/html", "/ignore", "/invite", "/join", "/leave", "/lenny", "/me", "/nick", "/plain", "/react", "/roomname", "/shrug", "/spoiler", "/tableflip", "/topic", "/unflip", "/unignore", "/upload"}
 
 // Commands that send a face, after the text typed with them.
 var faces = map[string]string{
@@ -265,7 +265,7 @@ func (m *model) runCommand(name, args string) (*matrix.Draft, tea.Cmd, string) {
 	needArgs := map[string]string{
 		"join": "<#alias or !id>", "invite": "<@user:server>", "nick": "<name>", "dm": "<@user:server>",
 		"react": "<emoji>", "me": "<action>", "plain": "<text>", "html": "<html>",
-		"upload": "<path>", "roomname": "<name>", "spoiler": "<text>",
+		"upload": "<path>", "roomname": "<name>", "spoiler": "<text>", "avatar": "<path>",
 	}
 	if usage, ok := needArgs[name]; ok && args == "" {
 		return nil, nil, fmt.Sprintf("usage: /%s %s", name, usage)
@@ -313,6 +313,13 @@ func (m *model) runCommand(name, args string) (*matrix.Draft, tea.Cmd, string) {
 			return nil, nil, err.Error()
 		}
 		return nil, m.upload(file, ""), ""
+	case "avatar":
+		file, err := m.pickFile(args)
+		if err != nil {
+			return nil, nil, err.Error()
+		}
+		m.status = "uploading " + file.name + "..."
+		return nil, avatarCmd(m.client, file.path), ""
 	case "react":
 		target := m.selectedMessage()
 		if target == nil || !canRelate(target) {

@@ -37,6 +37,8 @@ type mediaServer struct {
 	files map[string][]byte
 	gets  []string // Paths of the downloads
 	sent  map[string]any
+	// The body of the last profile change
+	profile map[string]string
 }
 
 func (s *mediaServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -47,6 +49,9 @@ func (s *mediaServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.WriteString(w, body)
 	}
 	switch {
+	case strings.HasSuffix(r.URL.Path, "/avatar_url"):
+		_ = json.NewDecoder(r.Body).Decode(&s.profile)
+		_, _ = io.WriteString(w, `{}`)
 	case strings.HasSuffix(r.URL.Path, "/media/config"):
 		_, _ = io.WriteString(w, `{"m.upload.size":5000}`)
 	case strings.HasSuffix(r.URL.Path, "/upload"):
@@ -309,6 +314,32 @@ func TestUpload(t *testing.T) {
 	}
 	if n := len(c.rooms[roomID].Timeline); n != 1 {
 		t.Errorf("%d messages, want no echo of failed uploads", n)
+	}
+}
+
+func TestSetAvatar(t *testing.T) {
+	c, s := mediaClient(t)
+	ctx := context.Background()
+	dir := t.TempDir()
+	file := func(name string, data []byte) string {
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, data, 0600); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+
+	for _, path := range []string{file("a.txt", []byte("x")), file("fake.png", []byte("x")), file("big.png", make([]byte, 5001))} {
+		if err := c.SetAvatar(ctx, path); err == nil || len(s.files) != 0 || s.profile != nil {
+			t.Errorf("uploaded %s", path)
+		}
+	}
+	data := pngBytes(t, 3, 2)
+	if err := c.SetAvatar(ctx, file("face.png", data)); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(s.files["up"], data) || s.profile["avatar_url"] != "mxc://example.org/up" {
+		t.Errorf("profile %v", s.profile)
 	}
 }
 

@@ -145,6 +145,7 @@ In the composer `enter` sends, `alt+enter` adds a line (so does `shift+enter` in
 | `/ignore [@user]` | Hide everything a user writes, on all your clients. Without a user: show who you ignore |
 | `/unignore <@user>` | Stop ignoring a user |
 | `/nick <name>` | Set your display name |
+| `/avatar <path>` | Set your profile picture. Images only. The upload is not encrypted, because a profile picture is public |
 | `/topic <text>` | Set the room topic |
 | `/roomname <name>` | Set the room name |
 

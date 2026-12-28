@@ -193,6 +193,18 @@ func TestUploadPrompt(t *testing.T) {
 	m = feed(m, actionResultMsg{err: errTest, to: place{room: "!a"}, unsent: &draft{text: "look"}})
 	wantDraft(t, m, "look", "", "")
 	m.nextDraft()
+	// /avatar reads the path as /upload does
+	m.client = nil // The command must not run here
+	t.Setenv("HOME", t.TempDir())
+	if err := os.WriteFile(filepath.Join(os.Getenv("HOME"), "me.png"), []byte("x"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, cmd, errText := m.runCommand("avatar", "~/me.png"); cmd == nil || errText != "" {
+		t.Errorf("/avatar: %q", errText)
+	}
+	if _, cmd, errText := m.runCommand("avatar", "~/nope.png"); cmd != nil || errText == "" {
+		t.Error("/avatar with a missing file")
+	}
 	// A typo in /upload keeps the text
 	m, _ = update(t, m, "i", "/upload /nope", "enter")
 	if m.composer.Value() != "/upload /nope" {

@@ -496,8 +496,43 @@ func (c *Client) UploadData(ctx context.Context, roomID, name string, data []byt
 	return c.sendFile(ctx, roomID, name, data, d)
 }
 
+// SetAvatar uploads a picture and makes it the own profile picture. It is not
+// encrypted: a profile picture is public.
+func (c *Client) SetAvatar(ctx context.Context, path string) error {
+	info, err := os.Stat(path)
+	if err != nil {
+		return err
+	}
+	name := filepath.Base(path)
+	if err := c.checkSize(ctx, name, info.Size()); err != nil {
+		return err
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	content := fileContent(name, data)
+	if content.MsgType != event.MsgImage {
+		return fmt.Errorf("%s is not a picture", name)
+	}
+	resp, err := c.cli.UploadMedia(ctx, mautrix.ReqUploadMedia{ContentBytes: data, ContentType: content.Info.MimeType, Client: mediaHTTP})
+	if err != nil {
+		return fmt.Errorf("upload: %w", err)
+	}
+	return c.cli.SetAvatarURL(ctx, resp.ContentURI)
+}
+
 // checkUpload refuses a file that the server or the room would not take.
 func (c *Client) checkUpload(ctx context.Context, roomID, name string, size int64) error {
+	if err := c.checkSize(ctx, name, size); err != nil {
+		return err
+	}
+	_, err := c.sendRequest(id.RoomID(roomID), "")
+	return err // Set when encryption is not ready
+}
+
+// checkSize refuses a file that the server would not take.
+func (c *Client) checkSize(ctx context.Context, name string, size int64) error {
 	if size == 0 {
 		return fmt.Errorf("%s is empty", name)
 	}
@@ -508,8 +543,7 @@ func (c *Client) checkUpload(ctx context.Context, roomID, name string, size int6
 	if size > limit {
 		return fmt.Errorf("%s is too large: the server accepts files up to %.1f MB", name, float64(limit)/(1<<20))
 	}
-	_, err := c.sendRequest(id.RoomID(roomID), "")
-	return err // Set when encryption is not ready
+	return nil
 }
 
 func (c *Client) sendFile(ctx context.Context, roomID, name string, data []byte, d Draft) error {
