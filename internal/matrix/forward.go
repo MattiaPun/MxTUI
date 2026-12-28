@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -11,6 +12,7 @@ import (
 	"golang.org/x/net/html"
 
 	"maunium.net/go/mautrix/event"
+	"maunium.net/go/mautrix/format"
 	"maunium.net/go/mautrix/id"
 )
 
@@ -18,9 +20,10 @@ import (
 func (c *Client) Forward(ctx context.Context, fromRoom, eventID, toRoom string) error {
 	c.mu.Lock()
 	var msg Message // A copy: sync changes the original
+	var sender string
 	if r := c.rooms[id.RoomID(fromRoom)]; r != nil {
 		if found := r.find(eventID); found != nil {
-			msg = *found
+			msg, sender = *found, r.displayName(id.UserID(found.Sender))
 		}
 	}
 	c.mu.Unlock()
@@ -29,6 +32,13 @@ func (c *Client) Forward(ctx context.Context, fromRoom, eventID, toRoom string) 
 		return err
 	}
 	unpill(content)
+	// The action of somebody else must not become ours
+	if content.MsgType == event.MsgEmote && msg.Sender != c.cli.UserID.String() {
+		content.MsgType, content.Body = event.MsgText, "* "+sender+" "+content.Body
+		if content.FormattedBody != "" {
+			content.FormattedBody = "* " + html.EscapeString(sender) + " " + content.FormattedBody
+		}
+	}
 
 	rid := id.RoomID(toRoom)
 	txn := c.NewTxn()
@@ -78,34 +88,41 @@ func forwardContent(msg *Message) (event.Type, *event.MessageEventContent, error
 }
 
 // unpill turns mentions of users into their text, so no user ID travels with
-// the copy. The plain body of a markdown message repeats the link.
+// the copy. The plain body of a markdown message repeats the link, in any
+// spelling: it is written anew from what is left.
 func unpill(content *event.MessageEventContent) {
-	var out, text strings.Builder
-	var href string // Of the mention we are in
+	var out strings.Builder
+	var mention, found bool
 	z := html.NewTokenizer(strings.NewReader(content.FormattedBody))
 	for z.Next() != html.ErrorToken {
 		raw := string(z.Raw()) // Token changes the buffer
 		switch t := z.Token(); {
-		case t.Data == "a" && t.Type == html.StartTagToken:
-			i := slices.IndexFunc(t.Attr, func(a html.Attribute) bool { return a.Key == "href" })
-			if i >= 0 {
-				uri, err := id.ParseMatrixURIOrMatrixToURL(strings.TrimSpace(t.Attr[i].Val))
-				if err == nil && uri.UserID() != "" {
-					href = t.Attr[i].Val
-					text.Reset()
-					continue
-				}
-			}
-		case t.Data == "a" && t.Type == html.EndTagToken && href != "":
-			content.Body = strings.ReplaceAll(content.Body, "["+text.String()+"]("+href+")", text.String())
-			href = ""
+		case t.Data == "a" && t.Type == html.StartTagToken && slices.ContainsFunc(t.Attr, isUserLink):
+			mention, found = true, true
 			continue
-		case t.Type == html.TextToken && href != "":
-			text.WriteString(t.Data)
+		case t.Data == "a" && t.Type == html.EndTagToken && mention:
+			mention = false
+			continue
 		}
 		out.WriteString(raw)
 	}
-	content.FormattedBody = out.String()
+	if found {
+		content.FormattedBody = out.String()
+		content.Body = format.HTMLToMarkdown(content.FormattedBody)
+	}
+}
+
+// isUserLink reports an href that names a user. Not the parser of mautrix: it
+// gives up on a user ID with a "/", which is allowed.
+func isUserLink(a html.Attribute) bool {
+	u, err := url.Parse(strings.TrimSpace(a.Val))
+	switch {
+	case a.Key != "href" || err != nil:
+		return false
+	case u.Scheme == "matrix":
+		return strings.HasPrefix(u.Opaque, "u/") || strings.HasPrefix(u.Opaque, "user/")
+	}
+	return strings.HasSuffix(strings.ToLower(u.Hostname()), "matrix.to") && strings.HasPrefix(u.Fragment, "/@")
 }
 
 func forwardMedia(content *event.MessageEventContent, media *Media) (event.Type, *event.MessageEventContent, error) {
