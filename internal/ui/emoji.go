@@ -2,11 +2,13 @@ package ui
 
 import (
 	"maps"
+	"regexp"
 	"slices"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/charmbracelet/x/ansi"
+	"github.com/forPelevin/gomoji"
 	"go.mau.fi/util/emojishortcodes"
 	"go.mau.fi/util/variationselector"
 )
@@ -15,17 +17,39 @@ import (
 var defaultEmoji = []string{"👍", "❤️", "😂", "🎉", "👀", "🙏", "😮", "😢", "🔥"}
 
 // emojiShortcodes maps every :shortcode: name to its emoji, from the
-// emoji-data table in go.mau.fi/util plus a few common aliases it lacks.
+// emoji-data table in go.mau.fi/util plus a few common aliases it lacks, and
+// the Unicode names from gomoji, which cover all emoji and skin tones.
 // shortcodes is its keys, sorted, for completion.
 var emojiShortcodes, shortcodes = loadShortcodes()
+
+// plainName makes a gomoji slug one that can be typed.
+var plainName = strings.NewReplacer("-", "_", "’", "", "“", "", "”", "",
+	"å", "a", "ã", "a", "ç", "c", "é", "e", "í", "i", "ñ", "n", "ô", "o")
+
+var emojiVersion = regexp.MustCompile(`^E\d`)
 
 func loadShortcodes() (map[string]string, []string) {
 	codes := map[string]string{
 		"thumbsup": "👍", "thumbsdown": "👎", "thinking": "🤔",
 		"check": "✅", "facepalm": "🤦", "party": "🥳",
+		// Names from Discord and Slack
+		"clown": "🤡", "rofl": "🤣",
+		"slight_smile": "🙂", "upside_down": "🙃", "rolling_eyes": "🙄",
+		"100": "💯", "poop": "💩", "nerd": "🤓", "hugging": "🤗", "shrugging": "🤷",
 	}
 	for e, code := range emojishortcodes.GetMap() {
 		codes[code] = variationselector.FullyQualify(e) // The form other clients send
+	}
+	for _, e := range gomoji.AllEmojis() {
+		// gomoji also lists symbols and names that are not from Unicode: only
+		// its emoji carry the version they came in ("E0.6 thumbs up")
+		if !emojiVersion.MatchString(e.UnicodeName) {
+			continue
+		}
+		name := plainName.Replace(e.Slug)
+		if _, taken := codes[name]; !taken {
+			codes[name] = variationselector.FullyQualify(e.Character)
+		}
 	}
 	return codes, slices.Sorted(maps.Keys(codes))
 }

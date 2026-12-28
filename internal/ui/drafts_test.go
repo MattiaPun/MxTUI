@@ -199,3 +199,30 @@ func TestComposerUndo(t *testing.T) {
 		}
 	}
 }
+
+func TestEmojiAsYouType(t *testing.T) {
+	for typed, want := range map[string]string{
+		"hi :thumbsup:":                "hi 👍",
+		":sob:":                        "😭",
+		":thumbs_up:":                  "👍",
+		":clown:":                      "🤡",
+		":thumbs_up_medium_skin_tone:": "👍🏽",
+		":flag_italy:":                 "🇮🇹",
+		":pinata:":                     "🪅",
+		"10:party:":                    "10:party:",
+		"`:party:":                     "`:party:",
+		":nope:":                       ":nope:",
+	} {
+		m, _ := press(t, roomWithTimeline(t, bobMsg), "i")
+		for _, r := range typed {
+			k := string(r)
+			if k == " " {
+				k = "space"
+			}
+			m, _ = press(t, m, k)
+		}
+		if got := m.composer.Value(); got != want {
+			t.Errorf("%q: got %q, want %q", typed, got, want)
+		}
+	}
+}

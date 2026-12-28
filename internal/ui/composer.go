@@ -3,9 +3,11 @@ package ui
 import (
 	"fmt"
 	"math"
+	"slices"
 	"sort"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"charm.land/bubbles/v2/textarea"
@@ -152,6 +154,9 @@ func (m model) composerKeys(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.undoKind = "" // Undo goes word by word
 			}
 			m.remember(before, kind)
+			if key == ":" {
+				m.expandEmoji()
+			}
 		}
 		return m, tea.Batch(cmd, m.typing())
 	}
@@ -344,14 +349,40 @@ func (m *model) complete() bool {
 	if !strings.HasPrefix(m.completion.suffix, " ") && !strings.HasPrefix(m.completion.suffix, "\n") {
 		head += " "
 	}
+	m.setText(head, m.completion.suffix)
+	return true
+}
+
+// setText fills the composer and puts the cursor between head and suffix.
+func (m *model) setText(head, suffix string) {
 	m.composer.SetValue(head)
 	row, col := m.composer.Line(), utf8.RuneCountInString(head[strings.LastIndex(head, "\n")+1:])
-	m.composer.InsertString(m.completion.suffix)
+	m.composer.InsertString(suffix)
 	for m.composer.Line() > row {
 		m.composer.CursorUp()
 	}
 	m.composer.SetCursorColumn(col)
-	return true
+}
+
+// expandEmoji turns the ":name:" just typed into its emoji. Text stuck to a
+// word ("10:100:") and code between backticks stay as they are.
+func (m *model) expandEmoji() {
+	value := m.composer.Value()
+	cur := cursorIndex(m.composer)
+	head := value[:cur]
+	start := strings.LastIndexByte(head[:max(len(head)-1, 0)], ':')
+	if start < 0 || strings.Count(head, "`")%2 == 1 {
+		return
+	}
+	if r, _ := utf8.DecodeLastRuneInString(head[:start]); unicode.IsLetter(r) || unicode.IsDigit(r) {
+		return
+	}
+	emoji := shortcodeToEmoji(head[start:])
+	if emoji == head[start:] || emoji != strings.TrimSpace(emoji) {
+		return
+	}
+	m.remember(value, "") // Undo brings the name back
+	m.setText(head[:start]+emoji, value[cur:])
 }
 
 // cursorIndex is the byte offset of the cursor in the textarea's value.
@@ -399,8 +430,12 @@ func completions(word string, first bool, members []matrix.Member, rooms []matri
 			return nil
 		}
 		for _, code := range shortcodes {
-			if strings.HasPrefix(":"+code+":", lower) {
-				out = append(out, emojiShortcodes[code])
+			if strings.Contains(code, "skin_tone") && !strings.Contains(lower, "skin") {
+				continue // Or tab would go through every tone
+			}
+			// Once, also when two of its names match
+			if e := emojiShortcodes[code]; strings.HasPrefix(":"+code+":", lower) && !slices.Contains(out, e) {
+				out = append(out, e)
 			}
 		}
 		return out

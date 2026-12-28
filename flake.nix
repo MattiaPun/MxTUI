@@ -18,7 +18,7 @@
 
             src = lib.cleanSource self;
             # Changes with go.mod and go.sum: .github/workflows/nix.yml prints the new hash
-            vendorHash = "sha256-NHyf0Ns/r86fPfZkFUgMPlBHx882WepNmGmJT/ZxC2U=";
+            vendorHash = "sha256-Rv3ZkXwPGg3n8IRlzeb2BD3op5NAI5MYRRyYa81oBIk=";
 
             proxyVendor = true;
 

@@ -10,6 +10,7 @@ require (
 	github.com/boombuler/barcode v1.0.1
 	github.com/charmbracelet/colorprofile v0.4.3
 	github.com/charmbracelet/x/ansi v0.12.1
+	github.com/forPelevin/gomoji v1.4.1
 	github.com/pelletier/go-toml/v2 v2.4.3
 	github.com/rs/zerolog v1.35.1
 	go.mau.fi/util v0.12.0
