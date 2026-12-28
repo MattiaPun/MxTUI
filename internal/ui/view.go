@@ -165,6 +165,11 @@ func (m model) BaseView() string {
 		style = activeBorderStyle
 	}
 	timeline := lipgloss.NewStyle().Height(l.timelineH).MaxHeight(l.timelineH).Render(room.timelineContent())
+	if list := m.suggestionLines(); len(list) > 0 { // Over the newest lines: the layout stays
+		lines := strings.Split(timeline, "\n")
+		copy(lines[len(lines)-len(list):], list)
+		timeline = strings.Join(lines, "\n")
+	}
 	cols = append(cols, box(style, l.mainW, l.listH, timeline+"\n\n"+m.composerContent()))
 	if l.threadW > 0 {
 		cols = append(cols, box(thread.border(focusTimeline), l.threadW, l.listH, thread.timelineContent()))

@@ -111,6 +111,10 @@ func key(k string) tea.KeyPressMsg {
 		return tea.KeyPressMsg{Code: tea.KeySpace, Text: " "}
 	case "backspace":
 		return tea.KeyPressMsg{Code: tea.KeyBackspace}
+	case "up":
+		return tea.KeyPressMsg{Code: tea.KeyUp}
+	case "down":
+		return tea.KeyPressMsg{Code: tea.KeyDown}
 	case "ctrl+z":
 		return tea.KeyPressMsg{Code: 'z', Mod: tea.ModCtrl}
 	case "esc":
@@ -295,7 +299,7 @@ func TestCompleteAtCursor(t *testing.T) {
 	m.composer.SetValue("hi :thumbs\nsee you")
 	m.composer.CursorUp()
 	m.composer.CursorEnd()
-	m, _ = update(t, m, "tab", "tab", "!")
+	m, _ = update(t, m, "tab", "!")
 	if got := m.composer.Value(); got != "hi 👍!\nsee you" {
 		t.Errorf("multiline: %q", got)
 	}
@@ -303,7 +307,7 @@ func TestCompleteAtCursor(t *testing.T) {
 	m.composer.SetValue("säy :thum later")
 	m.composer.SetCursorColumn(9)
 	m, _ = update(t, m, "tab", "!")
-	if got := m.composer.Value(); got != "säy 👎! later" {
+	if got := m.composer.Value(); got != "säy 👍! later" {
 		t.Errorf("mid line: %q", got)
 	}
 
@@ -451,5 +455,62 @@ func TestCancelledBrowserLogin(t *testing.T) {
 	}
 	if m = feed(m, loginResultMsg{err: errTest, login: current}); m.browser != nil || m.loading || m.loginErr == "" {
 		t.Error("the error of the login does not show")
+	}
+}
+
+func TestEmojiSuggestions(t *testing.T) {
+	// A new model each time: copies share the text of the composer
+	typed := func() model {
+		m := testModel(t)
+		m.openRoom, m.rooms = "!a", []matrix.Room{{ID: "!a", Name: "a"}}
+		m.focus = focusComposer
+		m.composer.Focus()
+		m, _ = press(t, m, "h", "i", "space", ":", "s")
+		if got := m.suggestions(); got != nil {
+			t.Fatalf("list after one character: %v", got)
+		}
+		m, _ = press(t, m, "m")
+		return m
+	}
+	m := typed()
+	list := m.suggestions()
+	if len(list) != maxSuggestions || !strings.HasPrefix(list[0], "sm") {
+		t.Fatalf("suggestions %v", list)
+	}
+	if !strings.Contains(m.render(), ":"+list[0]+":") {
+		t.Error("the list is not on screen")
+	}
+
+	// A click on the list does not reach the messages under it
+	l := m.layout()
+	click := tea.MouseClickMsg{X: m.width / 2, Y: l.timelineH, Button: tea.MouseLeft}
+	if next, _ := m.Update(click); next.(model).focus != focusComposer {
+		t.Error("a click on the list left the composer")
+	}
+
+	// esc closes the list and stays; the next one leaves the composer
+	m, _ = press(t, m, "esc")
+	if m.suggestions() != nil || m.focus != focusComposer {
+		t.Fatal("esc did not only close the list")
+	}
+	if m, _ = press(t, m, "i"); m.suggestions() != nil {
+		t.Error("the list came back for the same word")
+	}
+	if m, _ = press(t, m, "esc"); m.focus == focusComposer {
+		t.Error("second esc stayed in the composer")
+	}
+
+	for _, k := range []string{"enter", "tab"} {
+		m, _ := press(t, typed(), "down", "down", "up", k)
+		if want := "hi " + emojiShortcodes[list[1]]; m.composer.Value() != want {
+			t.Errorf("%s: %q, want %q", k, m.composer.Value(), want)
+		}
+		if m, _ = press(t, m, "ctrl+z"); m.composer.Value() != "hi :sm" {
+			t.Errorf("undo gave %q", m.composer.Value())
+		}
+	}
+
+	if got := matchEmoji("smile"); got[0] != "smile" {
+		t.Errorf("exact match is not first: %v", got)
 	}
 }

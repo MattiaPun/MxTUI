@@ -172,6 +172,8 @@ type ComposerKeybinds struct {
 	Cancel         []string `toml:"cancel"`
 	ExternalEditor []string `toml:"external_editor"`
 	Undo           []string `toml:"undo"`
+	SuggestUp      []string `toml:"suggest_up"`
+	SuggestDown    []string `toml:"suggest_down"`
 }
 
 type OtherKeybinds struct {

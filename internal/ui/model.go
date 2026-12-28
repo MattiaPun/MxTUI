@@ -67,7 +67,11 @@ type model struct {
 	draft      // What the text in the composer is for, see drafts.go
 	drafts     map[place]draft
 	completion completion
-	typingSent time.Time // Last typing notification, zero when not typing
+
+	// Emoji list above the composer, see emoji.go
+	emojiPick   int
+	emojiClosed bool      // esc closed it for the current ":name"
+	typingSent  time.Time // Last typing notification, zero when not typing
 
 	readSent map[string]string
 	readAt   int64 // Messages of the open room after this time are new, see newLine; 0 for none

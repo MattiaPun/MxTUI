@@ -54,6 +54,9 @@ func (m model) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	}
+	if wheel == 0 && (!inThread || l.threadW == 0) && y >= l.timelineH-len(m.suggestions()) {
+		return m, nil // The emoji list covers these lines
+	}
 	if wheel != 0 {
 		// Scrolls the pane under the pointer without making it active
 		swap := inThread != m.inThread

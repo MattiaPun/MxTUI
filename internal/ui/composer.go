@@ -115,7 +115,23 @@ func (m model) composerKeys(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	before := m.composer.Value()
 
+	if _, _, ok := m.emojiWord(); !ok {
+		m.emojiClosed = false // The next ":name" gets the list again
+	}
+	list := m.suggestions()
+	pick := m.emojiPick
+	m.emojiPick = 0 // Any other key goes back to the best match
+
 	switch {
+	case len(list) > 0 && keyMatches(key, kb.Cancel):
+		m.emojiClosed = true
+	case len(list) > 0 && keyMatches(key, kb.SuggestUp):
+		m.emojiPick = (pick + len(list) - 1) % len(list)
+	case len(list) > 0 && keyMatches(key, kb.SuggestDown):
+		m.emojiPick = (pick + 1) % len(list)
+	case len(list) > 0 && (keyMatches(key, kb.Send) || keyMatches(key, kb.Complete)):
+		m.insertEmoji(list[min(pick, len(list)-1)])
+		return m, m.typing()
 	case keyMatches(key, kb.Cancel):
 		if m.editing != "" {
 			m.nextDraft()

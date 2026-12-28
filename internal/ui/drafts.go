@@ -61,6 +61,7 @@ func (m *model) setDraft(d draft) {
 	m.draft = d
 	m.undo, m.undoKind = nil, ""
 	m.completion = completion{}
+	m.emojiPick, m.emojiClosed = 0, false
 	m.composer.SetValue(d.text)
 }
 
