@@ -258,6 +258,55 @@ func TestVote(t *testing.T) {
 	}
 }
 
+func TestCreateAndEndPoll(t *testing.T) {
+	var path, body string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		data, _ := io.ReadAll(r.Body)
+		path, body = r.URL.Path, string(data)
+		_, _ = w.Write([]byte(`{"event_id":"$p"}`))
+	}))
+	defer srv.Close()
+	c, err := New(config.Account{Homeserver: srv.URL, UserID: "@me:example.org", AccessToken: "x"}, func(any) {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.applyRoom(roomID, roomUpdate{Timeline: events(t, pollEvent("$old", "bob", 500, "disclosed", 1, ""))})
+	draft := Draft{Poll: []string{"Lunch?", "Pizza", "Soup"}, Thread: "$old"}
+	if err := c.Send(context.Background(), roomID.String(), draft); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`"org.matrix.msc1767.text":"Lunch?\n1. Pizza\n2. Soup"`, `"kind":"org.matrix.msc3381.poll.disclosed"`, `"max_selections":1`, `"rel_type":"m.thread"`, `"m.mentions":{}`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("no %s in %s", want, body)
+		}
+	}
+	if !strings.Contains(path, "/send/org.matrix.msc3381.poll.start/") {
+		t.Errorf("path %s", path)
+	}
+	echo := c.rooms[roomID].find("$p")
+	if echo == nil || echo.Kind != KindPoll || echo.Pending || echo.ThreadRoot != "$old" || len(echo.Poll.Answers) != 2 || echo.Poll.Max != 1 || !echo.Poll.Disclosed {
+		t.Fatalf("echo %+v", echo)
+	}
+
+	if err := c.EndPoll(context.Background(), roomID.String(), "$p"); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(path, "/send/org.matrix.msc3381.poll.end/") || !strings.Contains(body, `"org.matrix.msc1767.text":`) {
+		t.Errorf("end: %s %s", path, body)
+	}
+	c.applyRoom(roomID, roomUpdate{Timeline: events(t, fmt.Sprintf(`{"type":"org.matrix.msc3381.poll.end","event_id":"$e","sender":"@me:example.org","origin_server_ts":%d,"content":%s}`, echo.Time.UnixMilli()+1, body))})
+	if !c.rooms[roomID].find("$p").Poll.Ended {
+		t.Error("our end event does not end the poll")
+	}
+
+	// Never in clear text into an encrypted room
+	path = ""
+	c.rooms[roomID].Encrypted = true
+	if c.Send(context.Background(), roomID.String(), draft) == nil || c.EndPoll(context.Background(), roomID.String(), "$p") == nil || path != "" {
+		t.Errorf("sent to %q", path)
+	}
+}
+
 func TestIgnoredVotesDoNotCount(t *testing.T) {
 	c := testClient(t)
 	c.applyRoom(roomID, roomUpdate{Timeline: events(t, pollEvent("$p", "carol", 1000, "disclosed", 1, ""),

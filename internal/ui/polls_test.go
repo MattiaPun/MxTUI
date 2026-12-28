@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -55,6 +56,54 @@ func TestPollFits(t *testing.T) {
 		m, _ = update(t, m, "G", "j", "j", "j", "j", "j", "j", "j", "j", "j", "j", "j", "j")
 		m.rs.err = "failed " + long
 		shows(t, "vote error", m, "[space] Pick", "[enter] Vote", "> [ ] long", "failed long")
+	}
+}
+
+func TestPollCommand(t *testing.T) {
+	m := roomWithTimeline(t)
+	d, _, errText := m.runCommand("poll", "Lunch? |Pizza| Soup ")
+	if errText != "" || d == nil || !slices.Equal(d.Poll, []string{"Lunch?", "Pizza", "Soup"}) {
+		t.Errorf("%+v %q", d, errText)
+	}
+	for _, args := range []string{"", "Lunch?", "Lunch? | Pizza", "Lunch? | Pizza |", "| a | b", "q" + strings.Repeat("|a", 21)} {
+		if d, _, errText := m.runCommand("poll", args); d != nil || errText == "" {
+			t.Errorf("%q: %+v", args, d)
+		}
+	}
+	m.editing = "$old"
+	if d, _, _ := m.runCommand("poll", "q|a|b"); d != nil {
+		t.Error("edits a message into a poll")
+	}
+}
+
+func TestEndPoll(t *testing.T) {
+	m := roomWithTimeline(t, pollMsg(1))
+	m, _ = update(t, m, "enter")
+	shows(t, "own poll", m, "[x] End poll")
+	m, cmd := update(t, m, "x")
+	if cmd != nil || m.rs.err == "" {
+		t.Fatal("ends at the first press")
+	}
+	if m, cmd = update(t, m, "k", "x"); cmd != nil {
+		t.Error("another key does not reset the question")
+	}
+	if m, cmd = update(t, m, "x"); cmd == nil || !m.rs.busy {
+		t.Error("the second press does not end the poll")
+	}
+
+	other := pollMsg(1)
+	other.Sender = "@bob:example.org"
+	m = roomWithTimeline(t, other)
+	m, _ = update(t, m, "enter")
+	if m, cmd = update(t, m, "x", "x"); cmd != nil || strings.Contains(ansi.Strip(m.render()), "End poll") {
+		t.Error("offers to end the poll of another user")
+	}
+
+	pending := pollMsg(1)
+	pending.Pending = true
+	m = roomWithTimeline(t, pending)
+	if m, _ = update(t, m, "enter"); m.rs.popup != ropNone {
+		t.Error("opens a poll that is not sent yet")
 	}
 }
 

@@ -78,6 +78,7 @@ type roomState struct {
 	links  []string        // For ropLinks
 	poll   *matrix.Message // For ropPoll, as it was when the popup opened
 	picked []string        // Answer IDs
+	ending bool            // The end key was pressed once in ropPoll
 
 	results  []matrix.PublicRoom
 	idx      int

@@ -21,7 +21,7 @@ A lightweight, keyboard-first Matrix client for the terminal. It reuses SubTUI's
 **Non-goals (v1)**
 - VoIP / Element Call.
 - Multiple accounts at once (the config allows one account; revisit after v1).
-- Widgets, polls creation, location sharing (render them as plain text fallbacks).
+- Widgets, location sharing (render them as plain text fallbacks).
 - Room admin UI beyond the basics (name, topic and the role of a member; no other power levels).
 
 ---

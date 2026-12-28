@@ -18,7 +18,7 @@ import (
 	"github.com/MattiaPun/MxTUI/internal/matrix"
 )
 
-var commands = []string{"/avatar", "/dm", "/html", "/ignore", "/invite", "/join", "/leave", "/lenny", "/me", "/nick", "/plain", "/react", "/roomname", "/shrug", "/spoiler", "/tableflip", "/topic", "/unflip", "/unignore", "/upload"}
+var commands = []string{"/avatar", "/dm", "/html", "/ignore", "/invite", "/join", "/leave", "/lenny", "/me", "/nick", "/plain", "/poll", "/react", "/roomname", "/shrug", "/spoiler", "/tableflip", "/topic", "/unflip", "/unignore", "/upload"}
 
 // Commands that send a face, after the text typed with them.
 var faces = map[string]string{
@@ -282,6 +282,7 @@ func (m *model) runCommand(name, args string) (*matrix.Draft, tea.Cmd, string) {
 		"join": "<#alias or !id>", "invite": "<@user:server>", "nick": "<name>", "dm": "<@user:server>",
 		"react": "<emoji>", "me": "<action>", "plain": "<text>", "html": "<html>",
 		"upload": "<path>", "roomname": "<name>", "spoiler": "<text>", "avatar": "<path>",
+		"poll": pollUsage,
 	}
 	if usage, ok := needArgs[name]; ok && args == "" {
 		return nil, nil, fmt.Sprintf("usage: /%s %s", name, usage)
@@ -295,6 +296,15 @@ func (m *model) runCommand(name, args string) (*matrix.Draft, tea.Cmd, string) {
 		return &matrix.Draft{Text: strings.TrimSpace(faces[name] + " " + args), Format: matrix.FormatPlain}, nil, ""
 	case "spoiler":
 		return &matrix.Draft{Text: args, Format: matrix.FormatSpoiler}, nil, ""
+	case "poll":
+		if m.editing != "" {
+			return nil, nil, "a message cannot become a poll"
+		}
+		poll, errText := parsePoll(args)
+		if errText != "" {
+			return nil, nil, errText
+		}
+		return &matrix.Draft{Poll: poll}, nil, ""
 	case "plain":
 		return &matrix.Draft{Text: args, Format: matrix.FormatPlain}, nil, ""
 	case "html":

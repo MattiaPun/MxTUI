@@ -3,6 +3,7 @@ package ui
 import (
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 
 	"charm.land/lipgloss/v2"
@@ -172,6 +173,9 @@ func (m model) roomPopup() string {
 		if s.poll.Poll.Max > 1 {
 			title = fmt.Sprintf("Vote for up to %d answers", s.poll.Poll.Max)
 			hints = append([]string{"[space] Pick"}, hints...)
+		}
+		if keys := config.AppConfig.Keybinds.Messages.EndPoll; len(keys) > 0 && m.canEndPoll() {
+			hints = slices.Insert(hints, len(hints)-1, "["+keys[0]+"] End poll")
 		}
 
 	case ropPrompt:

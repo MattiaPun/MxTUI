@@ -37,6 +37,8 @@ type Draft struct {
 	Thread  string // Event ID of the thread root
 	EditOf  string // Event ID of the own message to replace
 	Txn     string // From NewTxn; the same one again does not send twice
+	// A new poll: the question, then the answers. Text and Format are unused.
+	Poll []string
 }
 
 const spoilerOpen, spoilerClose = "<span data-mx-spoiler>", "</span>"
@@ -100,6 +102,9 @@ func (c *Client) Send(ctx context.Context, roomID string, d Draft) error {
 	if err != nil {
 		return err
 	}
+	if len(d.Poll) > 0 {
+		return c.sendPoll(ctx, rid, d, txn, req)
+	}
 	content := c.renderDraft(rid, d)
 	if d.Emote {
 		content.MsgType = event.MsgEmote
@@ -118,7 +123,7 @@ func (c *Client) Send(ctx context.Context, roomID string, d Draft) error {
 
 // sendEchoed shows msg as a local echo while its content is sent. req is
 // from sendRequest, and msg.ID is its transaction ID.
-func (c *Client) sendEchoed(ctx context.Context, rid id.RoomID, evtType event.Type, content *event.MessageEventContent, msg Message, req mautrix.ReqSendEvent) error {
+func (c *Client) sendEchoed(ctx context.Context, rid id.RoomID, evtType event.Type, content any, msg Message, req mautrix.ReqSendEvent) error {
 	c.echo(rid, msg)
 	resp, err := c.cli.SendMessageEvent(ctx, rid, evtType, content, req)
 	var eventID string

@@ -15,7 +15,24 @@ import (
 const (
 	pollBar      = 20 // Widest bar of an answer
 	pollQuestion = 3  // Most lines of the question in the popup
+	pollUsage    = "Question? | Answer | Answer"
 )
+
+// parsePoll splits the text of /poll into the question and the answers.
+// ponytail: "|" cannot be part of them, add an escape if someone needs it.
+func parsePoll(args string) (poll []string, errText string) {
+	for part := range strings.SplitSeq(args, "|") {
+		part = matrix.OneLine(strings.TrimSpace(part))
+		if part == "" {
+			return nil, "usage: /poll " + pollUsage
+		}
+		poll = append(poll, part)
+	}
+	if n := len(poll) - 1; n < 2 || n > matrix.MaxPollAnswers {
+		return nil, fmt.Sprintf("a poll needs 2 to %d answers", matrix.MaxPollAnswers)
+	}
+	return poll, ""
+}
 
 // pollLines are the lines below the question: the answers with their votes,
 // our own marked, and the state of the poll.
@@ -59,6 +76,9 @@ func pollLines(p *matrix.Poll, width int, me []string) []string {
 // openPoll opens the vote popup with our last vote picked.
 func (m *model) openPoll(msg *matrix.Message) {
 	switch {
+	case msg.Pending:
+		m.status = "the poll is not sent yet"
+		return
 	case msg.Poll.Ended:
 		m.status = "the poll has ended"
 		return
@@ -68,20 +88,39 @@ func (m *model) openPoll(msg *matrix.Message) {
 	}
 	s, poll := &m.rs, *msg
 	s.open(ropPoll, m.openRoom)
-	s.poll, s.picked, s.idx = &poll, poll.Poll.Picks(m.client.UserID()), 0
+	s.poll, s.picked, s.idx, s.ending = &poll, poll.Poll.Picks(m.client.UserID()), 0, false
 	if len(s.picked) > 0 {
 		s.idx = slices.IndexFunc(poll.Poll.Answers, func(a matrix.PollAnswer) bool { return a.ID == s.picked[0] })
 	}
 }
 
+// canEndPoll reports whether the popup offers to end the poll: only our own.
+// openPoll has refused the ended ones.
+func (m model) canEndPoll() bool { return m.client != nil && m.rs.poll.Sender == m.client.UserID() }
+
 // pollKeys: enter votes for the selected answer. When the poll allows
-// several, space picks them first.
+// several, space picks them first. The end key ends an own poll on the second
+// press: there is no way back.
 func (m *model) pollKeys(key string) tea.Cmd {
 	s, poll := &m.rs, m.rs.poll.Poll
 	nav := config.AppConfig.Keybinds.Navigation
 	answer := poll.Answers[s.idx].ID
 	picked := slices.Clone(s.picked) // Bubble Tea copies the model: do not change the old one
+	ending := s.ending
+	s.ending = false
+	if ending {
+		s.err = ""
+	}
 	switch {
+	case keyMatches(key, config.AppConfig.Keybinds.Messages.EndPoll) && m.canEndPoll():
+		if !ending {
+			s.ending = true
+			s.err = "Press " + key + " again to end the poll for everyone"
+			return nil
+		}
+		client, room, id := m.client, s.room, s.poll.ID
+		s.busy, s.err = true, ""
+		return memberCmd("poll ended", func(ctx context.Context) error { return client.EndPoll(ctx, room, id) })
 	case keyMatches(key, nav.Up):
 		s.idx = max(s.idx-1, 0)
 	case keyMatches(key, nav.Down):

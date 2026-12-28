@@ -21,7 +21,7 @@ Questions, ideas or just want to talk? Join the Matrix space: [#mxtui:punjwani.p
 - Pinned messages in a list, to go to or unpin.
 - Pictures and avatars right in the timeline, in full quality in terminals that can show pictures, and with colored half blocks in the others. Send, save and open files, also in encrypted rooms.
 - Formatted messages: code blocks, quotes, lists, links and spoilers. Links open in the browser, links to rooms and messages in MxTUI.
-- Polls: see the votes and vote. When the poll hides them, they show after its end.
+- Polls: see the votes, vote, create them with `/poll` and end your own. When a poll hides the votes, they show after its end.
 - Desktop notifications with the avatar of the sender, and a terminal bell, that follow your push rules, with a level per room. A click on a notification opens the chat. Presence of your direct chats.
 - Search for messages, people and public rooms.
 - Composer with Markdown, slash commands, tab completion and typing notifications. Reply, edit, react and delete from the keyboard.
@@ -102,6 +102,7 @@ Only one instance can run at a time, because two processes sharing one encryptio
 | `r` | React (pick `1`-`9` or type an emoji or `:shortcode:`; again removes it) |
 | `W` | Who reacted: each reaction of the selected message with the names |
 | `F` | Forward the selected message to another room (type to filter). Polls and state lines cannot be forwarded |
+| `x` | In the popup of your own poll: press twice to end it |
 | `d` | Delete the selected message (`r` in the popup adds a reason that everyone sees) |
 | `!` | Report the selected message to the admins of your server |
 | `t` | Open the thread of the selected message, or start one |
@@ -137,6 +138,7 @@ In the composer `enter` sends, `alt+enter` adds a line (so does `shift+enter` in
 | `/tableflip [text]` | Send (╯°□°)╯︵ ┻━┻ |
 | `/unflip [text]` | Send ┬─┬ノ( º \_ ºノ) |
 | `/lenny [text]` | Send ( ͡° ͜ʖ ͡°) |
+| `/poll Question? \| Answer \| Answer` | Start a poll: one vote each, votes visible, 2 to 20 answers. In the popup of your own poll, `x` twice ends it |
 | `/spoiler <text>` | Send hidden text, as written. Simple clients and notifications show only `[spoiler]` |
 | `/plain <text>` | Send without Markdown |
 | `/html <html>` | Send raw HTML |

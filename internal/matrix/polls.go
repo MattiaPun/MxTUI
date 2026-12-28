@@ -6,16 +6,18 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
+	"maunium.net/go/mautrix"
 	"maunium.net/go/mautrix/event"
 	"maunium.net/go/mautrix/id"
 )
 
 // Polls (MSC3381). Clients use the unstable event names.
 
-const maxPollAnswers = 20 // The MSC ignores the rest
+const MaxPollAnswers = 20 // The MSC ignores the rest
 
 // Poll is a question with the votes that are loaded.
 type Poll struct {
@@ -92,7 +94,7 @@ func (m *Message) setPoll(start event.PollStart) {
 	m.Body = "[poll] " + poll.Question
 	for _, a := range start.Answers {
 		known := func(b PollAnswer) bool { return b.ID == a.ID }
-		if len(poll.Answers) == maxPollAnswers || a.ID == "" || slices.ContainsFunc(poll.Answers, known) {
+		if len(poll.Answers) == MaxPollAnswers || a.ID == "" || slices.ContainsFunc(poll.Answers, known) {
 			continue
 		}
 		poll.Answers = append(poll.Answers, PollAnswer{a.ID, a.GetText()})
@@ -116,6 +118,48 @@ func (c *Client) Vote(ctx context.Context, roomID, pollID string, answers []stri
 	_, err = c.cli.SendMessageEvent(ctx, rid, event.EventUnstablePollResponse, &event.PollResponseEventContent{
 		RelatesTo: event.RelatesTo{Type: event.RelReference, EventID: id.EventID(pollID)},
 		Response:  event.PollResponse{Answers: append([]string{}, answers...)}, // Never null
+	}, req)
+	return err
+}
+
+// pollContent adds the text that clients without polls show: mautrix lacks it.
+type pollContent struct {
+	event.PollStartEventContent
+	Text string `json:"org.matrix.msc1767.text"`
+}
+
+// sendPoll is Send for a Draft with a poll: one vote each, votes visible.
+func (c *Client) sendPoll(ctx context.Context, rid id.RoomID, d Draft, txn string, req mautrix.ReqSendEvent) error {
+	text := func(s string) event.MSC1767Message { return event.MSC1767Message{Text: s} }
+	start := event.PollStart{Kind: "org.matrix.msc3381.poll.disclosed", MaxSelections: 1, Question: text(d.Poll[0])}
+	fallback := d.Poll[0]
+	for i, answer := range d.Poll[1:] {
+		start.Answers = append(start.Answers, event.PollOption{ID: strconv.Itoa(i + 1), MSC1767Message: text(answer)})
+		fallback += fmt.Sprintf("\n%d. %s", i+1, answer)
+	}
+	var rel event.MessageEventContent // For the reply and the thread
+	c.relate(rid, &rel, d)
+	if rel.Mentions == nil {
+		rel.Mentions = &event.Mentions{} // Empty, or old push rules search the text
+	}
+	content := &pollContent{event.PollStartEventContent{RelatesTo: rel.RelatesTo, Mentions: rel.Mentions, PollStart: start}, fallback}
+
+	msg := Message{ID: txn, Sender: c.cli.UserID.String(), Time: time.Now(), ReplyTo: d.ReplyTo, ThreadRoot: d.Thread, Pending: true}
+	msg.setPoll(start)
+	return c.sendEchoed(ctx, rid, event.EventUnstablePollStart, content, msg, req)
+}
+
+// EndPoll closes a poll: later votes do not count. Sync brings the result.
+func (c *Client) EndPoll(ctx context.Context, roomID, pollID string) error {
+	rid := id.RoomID(roomID)
+	req, err := c.sendRequest(rid, c.NewTxn())
+	if err != nil {
+		return err
+	}
+	_, err = c.cli.SendMessageEvent(ctx, rid, event.EventUnstablePollEnd, map[string]any{
+		"m.relates_to":                event.RelatesTo{Type: event.RelReference, EventID: id.EventID(pollID)},
+		"org.matrix.msc3381.poll.end": struct{}{},
+		"org.matrix.msc1767.text":     "The poll has ended",
 	}, req)
 	return err
 }
@@ -172,7 +216,7 @@ func (c *Client) applyPollRelation(r *roomData, evt *event.Event) bool {
 			poll.Votes = make(map[string]PollVote)
 		}
 		answers := content.Response.Answers
-		poll.Votes[user] = PollVote{evt.ID.String(), answers[:min(len(answers), maxPollAnswers)], at}
+		poll.Votes[user] = PollVote{evt.ID.String(), answers[:min(len(answers), MaxPollAnswers)], at}
 
 	case event.EventUnstablePollEnd:
 		if evt.Sender.String() != msg.Sender {
