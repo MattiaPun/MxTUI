@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -679,5 +680,53 @@ func TestRoomKeyRotation(t *testing.T) {
 				t.Errorf("v2=%v step %d %s %s: rotated %v, want %v", v2, i, step.id, step.membership, got, step.rotate)
 			}
 		}
+	}
+}
+
+// A departure that only the member fetch shows must still rotate the room key.
+func TestMemberFetchRotatesRoomKey(t *testing.T) {
+	var chunk string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, `{"chunk":[`+chunk+`]}`)
+	}))
+	defer srv.Close()
+	member := func(user string) string {
+		return `{"type":"m.room.member","room_id":"` + roomID.String() + `","state_key":"` + user + `","sender":"` + user + `","content":{"membership":"join"}}`
+	}
+	c := testClient(t)
+	c.cli, _ = mautrix.NewClient(srv.URL, "@me:example.org", "tok")
+	withMachine(t, c)
+	c.cli.StateStore = c.mach.StateStore.(mautrix.StateStore)
+	c.applyRoom(roomID, roomUpdate{})
+	ctx, mach := t.Context(), c.mach
+
+	rotates := func(members ...string) bool {
+		t.Helper()
+		chunk = strings.Join(members, ",")
+		if err := mach.CryptoStore.AddOutboundGroupSession(ctx, &crypto.OutboundGroupSession{RoomID: roomID}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := c.RoomInfo(ctx, roomID.String()); err != nil {
+			t.Fatal(err)
+		}
+		sess, err := mach.CryptoStore.GetOutboundGroupSession(ctx, roomID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return sess == nil
+	}
+	me, bob := member("@me:example.org"), member("@bob:x")
+	rotates(me, bob)
+	if rotates(me, bob) {
+		t.Error("rotated with the same members")
+	}
+	c.mach = nil // Crypto still starting: the stored list must keep bob
+	rotates(me)
+	c.mach = mach
+	if !rotates(me) {
+		t.Error("bob left and keeps the key")
+	}
+	if !rotates(me, bob) {
+		t.Error("bob came back and gets no key")
 	}
 }

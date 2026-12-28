@@ -9,6 +9,7 @@ import (
 	"slices"
 	"time"
 
+	"maunium.net/go/mautrix"
 	"maunium.net/go/mautrix/crypto"
 	"maunium.net/go/mautrix/crypto/cryptohelper"
 	"maunium.net/go/mautrix/event"
@@ -44,11 +45,52 @@ func (e roomEncrypter) Encrypt(ctx context.Context, roomID id.RoomID, evtType ev
 	e.c.encMu.Lock()
 	defer e.c.encMu.Unlock()
 	if fetched, err := e.c.cli.StateStore.HasFetchedMembers(ctx, roomID); err == nil && !fetched {
-		if _, err := e.c.cli.Members(ctx, roomID); err != nil {
+		if _, err := e.c.fetchMembers(ctx, e.Machine(), roomID, true); err != nil {
 			return nil, err
 		}
 	}
 	return e.CryptoHelper.Encrypt(ctx, roomID, evtType, content)
+}
+
+// fetchMembers is cli.Members for every caller. The fetch replaces the member
+// list of the state store, so someone who left without sync telling us shows up
+// only here: drop the room key then, or they keep reading. Someone new drops it
+// too, a shared key is not shared again. locked: the caller holds encMu.
+func (c *Client) fetchMembers(ctx context.Context, mach *crypto.OlmMachine, roomID id.RoomID, locked bool, req ...mautrix.ReqMembers) (*mautrix.RespMembers, error) {
+	if mach == nil {
+		// The key cannot be dropped yet: leave the stored list as it is, so
+		// that a later fetch still sees who left.
+		cli, err := mautrix.NewClient(c.cli.HomeserverURL.String(), c.cli.UserID, c.cli.AccessToken)
+		if err != nil {
+			return nil, err
+		}
+		cli.Client = c.cli.Client
+		return cli.Members(ctx, roomID, req...)
+	}
+	list := func() ([]id.UserID, error) {
+		users, err := c.cli.StateStore.GetRoomJoinedOrInvitedMembers(ctx, roomID)
+		slices.Sort(users)
+		return users, err
+	}
+	before, err := list()
+	if err != nil {
+		return nil, err
+	}
+	resp, err := c.cli.Members(ctx, roomID, req...)
+	if err != nil {
+		return nil, err
+	}
+	after, err := list()
+	if err != nil || !slices.Equal(before, after) {
+		if !locked { // Waits for a message that is being encrypted with the old list
+			c.encMu.Lock()
+			defer c.encMu.Unlock()
+		}
+		if err := mach.CryptoStore.RemoveOutboundGroupSession(ctx, roomID); err != nil {
+			return nil, err
+		}
+	}
+	return resp, nil
 }
 
 // markResent marks a membership event we already handled as no change.
@@ -400,7 +442,7 @@ func (c *Client) RoomTrust(ctx context.Context, roomID string) (RoomTrust, error
 		return TrustEncrypted, nil
 	}
 	if fetched, err := c.cli.StateStore.HasFetchedMembers(ctx, id.RoomID(roomID)); err == nil && !fetched {
-		if _, err := c.cli.Members(ctx, id.RoomID(roomID)); err != nil {
+		if _, err := c.fetchMembers(ctx, mach, id.RoomID(roomID), false); err != nil {
 			return TrustEncrypted, err
 		}
 	}

@@ -427,7 +427,8 @@ func (r *roomData) levels() *event.PowerLevelsEventContent {
 // wrote something.
 func (c *Client) RoomInfo(ctx context.Context, roomID string) (RoomInfo, error) {
 	rid := id.RoomID(roomID)
-	resp, err := c.cli.Members(ctx, rid, mautrix.ReqMembers{NotMembership: event.MembershipLeave})
+	mach := c.refs().mach
+	resp, err := c.fetchMembers(ctx, mach, rid, false, mautrix.ReqMembers{NotMembership: event.MembershipLeave})
 	if err != nil {
 		return RoomInfo{}, err
 	}
@@ -446,7 +447,6 @@ func (c *Client) RoomInfo(ctx context.Context, roomID string) (RoomInfo, error) 
 	info.Named, info.DefaultPower = named, pl.UsersDefault
 	info.CanName, info.CanTopic = me >= pl.GetEventLevel(event.StateRoomName), me >= pl.GetEventLevel(event.StateTopic)
 	info.CanRole = me >= pl.GetEventLevel(event.StatePowerLevels)
-	mach := c.refs().mach
 	for _, evt := range resp.Chunk {
 		content, ok := evt.Content.Parsed.(*event.MemberEventContent)
 		if !ok {
