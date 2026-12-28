@@ -108,7 +108,10 @@ func unpill(content *event.MessageEventContent) {
 	}
 	if found {
 		content.FormattedBody = out.String()
-		content.Body = format.HTMLToMarkdown(content.FormattedBody)
+		// Without pills: they would drop the labels of room and event links
+		parser := *format.MarkdownHTMLParser
+		parser.PillConverter = nil
+		content.Body, _ = format.HTMLToMarkdownFull(&parser, content.FormattedBody)
 	}
 }
 

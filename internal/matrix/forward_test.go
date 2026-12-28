@@ -35,6 +35,8 @@ func TestForwardDropsMentions(t *testing.T) {
 		"formatting": {md("[**Bob**](https://matrix.to/#/@bob:x.org)"), "**Bob**", "<strong>Bob</strong>"},
 		"escapes":    {md(`[a\_b](https://matrix.to/#/@a_b:x.org) hi`), "a_b hi", "a_b hi"},
 		"room link":  {md("[r](https://matrix.to/#/%23r:x.org)"), "#r:x.org", `<a href="https://matrix.to/#/%23r:x.org">r</a>`},
+		// Unpilling the user must not cost the other links their labels
+		"labels": {md("[Bob](https://matrix.to/#/@bob:x.org) [r](https://matrix.to/#/%23r:x.org) [e](https://matrix.to/#/!r:x.org/$e)"), "Bob [r](https://matrix.to/#/%23r:x.org) [e](https://matrix.to/#/!r:x.org/$e)", `Bob <a href="https://matrix.to/#/%23r:x.org">r</a> <a href="https://matrix.to/#/!r:x.org/$e">e</a>`},
 	} {
 		unpill(&tc.in)
 		if tc.in.Body != tc.body || tc.in.FormattedBody != tc.html {
