@@ -107,12 +107,12 @@ Only one instance can run at a time, because two processes sharing one encryptio
 | `o` | Open the file or link of the selected message (with several links, pick one) |
 | `s` | Save the file of the selected message |
 | `u` | Send a file (`tab` completes the path), with a caption if you like |
-| `alt+v` | Send the picture on the clipboard, also from the composer |
+| `alt+v` | Send the picture on the clipboard, also from the composer (there `ctrl+v` too) |
 | `v` | Select a range of messages |
 | `y` / `Y` | Copy the message text / a matrix.to link |
 | `p` / `ctrl+p` | Pin or unpin the selected message / list the pinned messages |
 | `tab` / `shift+tab` | Switch pane |
-| `esc` | Leave the composer, end the selection, close the thread, back to the room list |
+| `esc` | Leave the composer, end the selection, close the thread, close the room |
 | `N` | Notifications on or off until you quit |
 | `P` | Show yourself as online, away or offline |
 | `ctrl+v` | Encryption: verify this session, recovery key, sessions |
@@ -124,7 +124,7 @@ In the room list, a dot shows the presence of the other person in a direct chat:
 
 `enter` on an invite asks to join or decline. The room info view lists its own keys at the bottom: `i` invite, and on the selected member `d` direct chat, `v` verify, `g` ignore or stop that, `p` role, `x` remove, `b` ban or unban. `r` changes the name of the room and `t` its topic. Keys that your power level does not allow are left out.
 
-In the composer `enter` sends, `alt+enter` adds a line (so does `shift+enter` in terminals with the kitty keyboard protocol), `tab` completes `/commands`, `@users`, `#rooms` and `:emoji:` and switches pane after any other text (`shift+tab` always does), `ctrl+e` opens the text in `$VISUAL` or `$EDITOR`, and `esc` goes back (and cancels a reply or edit). Every room and thread keeps its own draft until you quit, and a message that could not be sent comes back as a draft. Messages are Markdown; `@user:server` becomes a mention.
+In the composer `enter` sends, `alt+enter` adds a line (so does `shift+enter` in terminals with the kitty keyboard protocol), `tab` completes `/commands`, `@users`, `#rooms` and `:emoji:` and switches pane after any other text (`shift+tab` always does), `ctrl+e` opens the text in `$VISUAL` or `$EDITOR`, `ctrl+z` undoes, `ctrl+backspace` deletes a word, and `esc` goes back (and cancels a reply or edit). Every room and thread keeps its own draft until you quit, and a message that could not be sent comes back as a draft. Messages are Markdown; `@user:server` becomes a mention.
 
 | Command | Action |
 |---|---|
@@ -150,7 +150,7 @@ Start a message with `//` to send a leading slash. Copying uses `xclip`, `xsel` 
 
 Pictures show a preview in the timeline. `s` saves a file to `download_dir` (`~/Downloads` when empty) and never replaces an existing one. `o` hands pictures, video, audio, PDF and plain text to `xdg-open` (`open` on macOS), judged by the content and not by the name; save other files first. Files opened this way are deleted at the next start.
 
-After the path, `u` asks for a caption: Markdown and mentions work, and `enter` alone sends the file without one. If the upload fails, the caption comes back as a draft. `alt+v` sends a picture you copied, and needs `wl-paste` (Wayland) or `xclip` (X11) on Linux.
+After the path, `u` asks for a caption: Markdown and mentions work, and `enter` alone sends the file without one. If the upload fails, the caption comes back as a draft. `alt+v` (or `ctrl+v` in the composer) sends a picture you copied, and needs `wl-paste` (Wayland) or `xclip` (X11) on Linux.
 
 Files you send to an encrypted room are encrypted before the upload, their name included. Previews go into a disk cache as the server stores them, so encrypted pictures stay encrypted there.
 

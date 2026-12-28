@@ -50,7 +50,10 @@ func (m *model) handleEditor(msg editorMsg) tea.Cmd {
 		return copyCmd(msg.text, "the text, its room was closed")
 	default:
 		text := strings.TrimSuffix(strings.ReplaceAll(msg.text, "\r\n", "\n"), "\n")
-		m.composer.SetValue(text)
+		if text != m.composer.Value() {
+			m.remember(m.composer.Value(), "")
+			m.composer.SetValue(text)
+		}
 	}
 	return m.markRead()
 }

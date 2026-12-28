@@ -183,3 +183,19 @@ func TestFailedReadMarkerIsSentAgain(t *testing.T) {
 		t.Error("an old failure forgot the newer marker")
 	}
 }
+
+func TestEscClosesRoom(t *testing.T) {
+	m, _ := press(t, roomWithTimeline(t, bobMsg), "esc")
+	if m.openRoom != "" || m.focus != focusRooms {
+		t.Fatalf("open=%q focus=%d", m.openRoom, m.focus)
+	}
+}
+
+func TestComposerUndo(t *testing.T) {
+	m, _ := press(t, roomWithTimeline(t, bobMsg), "i", "o", "n", "e", "space", "t", "w", "o", "backspace")
+	for _, want := range []string{"one two", "one", ""} {
+		if m, _ = press(t, m, "ctrl+z"); m.composer.Value() != want {
+			t.Fatalf("got %q, want %q", m.composer.Value(), want)
+		}
+	}
+}

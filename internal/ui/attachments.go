@@ -18,6 +18,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/MattiaPun/MxTUI/internal/config"
 	"github.com/MattiaPun/MxTUI/internal/matrix"
+	"github.com/atotto/clipboard"
 )
 
 const transferTimeout = 15 * time.Minute
@@ -145,11 +146,16 @@ type pasteMsg struct {
 }
 
 func (m model) pasteImageCmd() tea.Cmd {
-	to := m.place()
+	to, text := m.place(), m.focus == focusComposer
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), requestTimeout)
 		defer cancel()
 		data, err := clipboardImage(ctx)
+		if err != nil && text { // No picture: paste the text, as usual
+			if s, e := clipboard.ReadAll(); e == nil && s != "" {
+				return tea.PasteMsg{Content: s}
+			}
+		}
 		return pasteMsg{to: to, data: data, err: err}
 	}
 }

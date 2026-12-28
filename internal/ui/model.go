@@ -91,10 +91,13 @@ type model struct {
 	e2ee e2eeState // Encryption status and popups, see e2ee.go
 	rs   roomState // Spaces, room popups and the room info view, see rooms.go
 
-	blurred bool        // The terminal lost the focus
-	quiet   bool        // Notifications are off for this session
-	search  searchState // Results that replace the room list, see search.go
-	jump    jumpState   // Message to show once its history is loaded, see jump.go
+	blurred  bool     // The terminal lost the focus
+	undo     []string // Earlier texts of the composer
+	undoKind string   // Kind of the last change, see remember
+
+	quiet  bool        // Notifications are off for this session
+	search searchState // Results that replace the room list, see search.go
+	jump   jumpState   // Message to show once its history is loaded, see jump.go
 }
 type loginResultMsg struct {
 	acc   config.Account

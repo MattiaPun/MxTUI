@@ -98,6 +98,15 @@ func (m model) composerKeys(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.completion = completion{} // Any other key ends the tab cycle
 	}
 
+	if keyMatches(key, kb.Undo) {
+		if n := len(m.undo); n > 0 {
+			m.composer.SetValue(m.undo[n-1])
+			m.undo, m.undoKind = m.undo[:n-1], ""
+		}
+		return m, m.typing()
+	}
+	before := m.composer.Value()
+
 	switch {
 	case keyMatches(key, kb.Cancel):
 		if m.editing != "" {
@@ -110,8 +119,12 @@ func (m model) composerKeys(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case keyMatches(key, kb.Send):
 		return m.submit()
 	case keyMatches(key, kb.Newline):
+		m.remember(before, "")
 		m.composer.InsertString("\n")
 	case keyMatches(key, kb.Complete) && m.complete():
+		if m.composer.Value() != before {
+			m.remember(before, "")
+		}
 	case !letter && keyMatches(key, global.CycleFocusNext):
 		return m, m.cycleFromComposer(1)
 	case !letter && keyMatches(key, global.CycleFocusPrev):
@@ -127,9 +140,32 @@ func (m model) composerKeys(msg tea.Msg) (tea.Model, tea.Cmd) {
 	default:
 		var cmd tea.Cmd
 		m.composer, cmd = m.composer.Update(msg)
+		if after := m.composer.Value(); after != before {
+			kind := "" // A paste or a cut of its own
+			switch {
+			case letter || key == "space":
+				kind = "type"
+			case key == "backspace":
+				kind = "erase"
+			}
+			if key == "space" {
+				m.undoKind = "" // Undo goes word by word
+			}
+			m.remember(before, kind)
+		}
 		return m, tea.Batch(cmd, m.typing())
 	}
 	return m, nil
+}
+
+// remember keeps the text before a change for undo. Changes of the same kind
+// in a row are one step; kind "" is always a step of its own.
+// ponytail: whole copies and the cursor goes to the end, store positions if missed.
+func (m *model) remember(text, kind string) {
+	if kind == "" || kind != m.undoKind {
+		m.undo = append(m.undo, text)
+	}
+	m.undoKind = kind
 }
 
 // typing tells the room we type, at most once per refresh interval.

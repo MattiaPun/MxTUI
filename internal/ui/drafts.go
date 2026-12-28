@@ -59,6 +59,7 @@ func (m model) currentDraft() draft {
 
 func (m *model) setDraft(d draft) {
 	m.draft = d
+	m.undo, m.undoKind = nil, ""
 	m.completion = completion{}
 	m.composer.SetValue(d.text)
 }

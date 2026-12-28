@@ -65,7 +65,9 @@ func (m model) handleKeys(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if m.e2ee.active() {
 		return m.e2eeKeys(msg)
 	}
-	if keyMatches(key, kb.Other.VerifySession) {
+	// In the composer, a key bound to both pastes
+	pasting := m.focus == focusComposer && keyMatches(key, kb.Messages.PasteImage)
+	if keyMatches(key, kb.Other.VerifySession) && !pasting {
 		return m, m.e2ee.openWaiting()
 	}
 
@@ -270,6 +272,16 @@ func (m *model) showRoom(room matrix.Room) tea.Cmd {
 	return tea.Batch(stop, unmark, m.maybePaginate(), m.markRead(), roomTrustCmd(m.client, room.ID))
 }
 
+// closeRoom leaves no room open, so that new messages stay unread.
+func (m *model) closeRoom() tea.Cmd {
+	stop := m.stopTyping()
+	m.closeThread()
+	m.changePlace(func() { m.openRoom = "" })
+	m.timeline, m.cursorMsg, m.anchor, m.scroll, m.readAt = nil, "", "", 0, 0
+	m.focus = focusRooms
+	return stop
+}
+
 func (m model) timelineKeys(key string) (tea.Model, tea.Cmd) {
 	kb := config.AppConfig.Keybinds
 	nav := kb.Navigation
@@ -291,8 +303,7 @@ func (m model) timelineKeys(key string) (tea.Model, tea.Cmd) {
 			m.closeThread()
 			return m, m.maybePaginate()
 		}
-		m.focus = focusRooms
-		return m, nil
+		return m, m.closeRoom()
 	case keyMatches(key, nav.Up):
 		m.setCursor(m.cursorIndex() - 1)
 		m.scrollToCursor()
