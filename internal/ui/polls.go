@@ -124,7 +124,7 @@ func (m *model) syncPoll() (closed string) {
 func endPollKeys() []string {
 	nav := config.AppConfig.Keybinds.Navigation
 	return slices.DeleteFunc(slices.Clone(config.AppConfig.Keybinds.Messages.EndPoll), func(key string) bool {
-		return keyMatches(key, nav.Up) || keyMatches(key, nav.Down) || keyMatches(key, nav.Select)
+		return keyMatches(key, nav.Up) || keyMatches(key, nav.Down) || keyMatches(key, nav.Select) || key == "space" // Picks an answer
 	})
 }
 

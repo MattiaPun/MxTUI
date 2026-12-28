@@ -228,6 +228,16 @@ func TestPollNavigationWinsOverEndKey(t *testing.T) {
 	}
 }
 
+func TestPollPickWinsOverEndKey(t *testing.T) {
+	m := roomWithTimeline(t, pollMsg(2))
+	config.AppConfig.Keybinds.Messages.EndPoll = []string{"space"}
+	m, _ = update(t, m, "enter")
+	picked := len(m.rs.picked)
+	if m, _ = update(t, m, "space"); m.rs.ending || len(m.rs.picked) == picked {
+		t.Errorf("ending %v picked %v", m.rs.ending, m.rs.picked)
+	}
+}
+
 func TestFailedEndKeepsThePopup(t *testing.T) {
 	m := roomWithTimeline(t, pollMsg(1))
 	m, _ = update(t, m, "enter", "x", "x")
