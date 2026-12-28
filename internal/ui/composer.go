@@ -115,8 +115,9 @@ func (m model) composerKeys(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	before := m.composer.Value()
 
-	if _, _, ok := m.emojiWord(); !ok {
-		m.emojiClosed = false // The next ":name" gets the list again
+	start, _, ok := m.emojiWord()
+	if !ok {
+		m.emojiClosed = 0 // A name typed here again gets the list
 	}
 	list := m.suggestions()
 	pick := m.emojiPick
@@ -124,7 +125,7 @@ func (m model) composerKeys(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	switch {
 	case len(list) > 0 && keyMatches(key, kb.Cancel):
-		m.emojiClosed = true
+		m.emojiClosed = start + 1
 	case len(list) > 0 && keyMatches(key, kb.SuggestUp):
 		m.emojiPick = (pick + len(list) - 1) % len(list)
 	case len(list) > 0 && keyMatches(key, kb.SuggestDown):

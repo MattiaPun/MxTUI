@@ -88,28 +88,31 @@ func (m model) emojiWord() (start int, query string, ok bool) {
 // suggestions are the names in the list above the composer; none means that
 // the list is closed.
 func (m model) suggestions() []string {
-	if m.focus != focusComposer || m.emojiClosed {
+	if m.focus != focusComposer {
 		return nil
 	}
-	_, query, ok := m.emojiWord()
-	if !ok {
+	start, query, ok := m.emojiWord()
+	if !ok || start+1 == m.emojiClosed {
 		return nil
 	}
 	return matchEmoji(query)
 }
 
 // matchEmoji lists names that match: the exact one, then those that start with
-// the query, then those that contain it. Each emoji shows once.
+// the query, then those with a word that does. Each emoji shows once.
 func matchEmoji(query string) []string {
 	var exact, prefix, inside []string
+	// A number is a time or an amount, not the start of a name: only ":100:" is one
+	number := strings.Trim(query, "0123456789") == ""
 	for _, code := range shortcodes {
 		switch {
 		case strings.Contains(code, "skin_tone") && !strings.Contains(query, "skin"):
 		case code == query:
 			exact = append(exact, code)
+		case number:
 		case strings.HasPrefix(code, query):
 			prefix = append(prefix, code)
-		case strings.Contains(code, query):
+		case strings.Contains(code, "_"+query): // At the start of a word, or ":oo" and the like match
 			inside = append(inside, code)
 		}
 	}
@@ -134,7 +137,12 @@ func (m *model) insertEmoji(code string) {
 	}
 	value := m.composer.Value()
 	m.remember(value, "")
-	m.setText(value[:start]+emojiShortcodes[code], value[cursorIndex(m.composer):])
+	rest := value[cursorIndex(m.composer):]
+	// A closing colon goes with the name, the opening one of the next name stays
+	if after, ok := strings.CutPrefix(rest, ":"); ok && (after == "" || after[0] == ' ' || after[0] == '\n') {
+		rest = after
+	}
+	m.setText(value[:start]+emojiShortcodes[code], rest)
 }
 
 // suggestionLines draws the list, one line for each name.

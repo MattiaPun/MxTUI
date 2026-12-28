@@ -70,7 +70,7 @@ type model struct {
 
 	// Emoji list above the composer, see emoji.go
 	emojiPick   int
-	emojiClosed bool      // esc closed it for the current ":name"
+	emojiClosed int       // esc closed it for the ":name" that starts here, plus one; 0 for none
 	typingSent  time.Time // Last typing notification, zero when not typing
 
 	readSent map[string]string
