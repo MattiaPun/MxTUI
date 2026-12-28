@@ -50,6 +50,27 @@ func (e roomEncrypter) Encrypt(ctx context.Context, roomID id.RoomID, evtType ev
 	return e.CryptoHelper.Encrypt(ctx, roomID, evtType, content)
 }
 
+// markResent marks a membership event we already handled as no change.
+// Servers send state again without prev_content (Tuwunel: our own join after
+// each message), which mautrix reads as a new membership and answers by
+// dropping the room key. It goes by event ID, not membership: a leave and
+// rejoin between two syncs is a new event and must still rotate the key.
+// ponytail: memory only, so each member costs at most one rotation per run.
+func (c *Client) markResent(_ context.Context, evt *event.Event) {
+	if evt.Type.Type != event.StateMember.Type || evt.StateKey == nil || evt.ID == "" {
+		return
+	}
+	key := [2]string{evt.RoomID.String(), *evt.StateKey}
+	if c.memberSeen[key] == evt.ID {
+		evt.Unsigned.PrevContent = &event.Content{Parsed: evt.Content.Parsed}
+		return
+	}
+	if c.memberSeen == nil {
+		c.memberSeen = make(map[[2]string]id.EventID)
+	}
+	c.memberSeen[key] = evt.ID
+}
+
 // decrypt replaces an m.room.encrypted event with its cleartext. On failure
 // the event is kept for a retry when its key arrives. Caller holds c.mu.
 func (c *Client) decrypt(r *roomData, evt *event.Event) (*event.Event, error) {

@@ -57,6 +57,7 @@ func (c *Client) setupSyncer() {
 		c.cli.SyncPresence = event.Presence(c.OwnPresence()) // Only the sync goroutine reads it
 		return true
 	})
+	syncer.OnEvent(c.markResent) // Global listeners run before the crypto helper's member handler
 	c.cli.Syncer = v2Syncer{DefaultSyncer: syncer, c: c}
 	c.cli.Store = c
 	c.cli.SyncPresence = event.Presence(c.OwnPresence()) // Else syncing makes us online

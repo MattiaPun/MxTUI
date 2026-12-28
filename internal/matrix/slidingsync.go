@@ -362,12 +362,13 @@ func (c *Client) forget(seen map[id.RoomID]bool) {
 // as the crypto helper does for /sync v2. Runs on the sync goroutine,
 // outside c.mu.
 func (c *Client) processCrypto(ctx context.Context, resp *ssResponse, state []*event.Event) {
-	if c.crypto == nil {
+	mach := c.mach // Set before sync starts
+	if mach == nil {
 		return
 	}
-	mach := c.crypto.Machine()
 
 	for _, evt := range state {
+		c.markResent(ctx, evt)
 		c.cli.StateStoreSyncHandler(ctx, evt)
 		switch evt.Type {
 		case event.StateMember:

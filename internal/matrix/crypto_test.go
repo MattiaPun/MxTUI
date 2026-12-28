@@ -613,3 +613,71 @@ func TestCancelIsNotHeld(t *testing.T) {
 		t.Error("the cancel is held too")
 	}
 }
+
+// The room key must survive a resent membership event and nothing else.
+func TestRoomKeyRotation(t *testing.T) {
+	ctx := context.Background()
+	member := func(eventID string, membership, prev event.Membership) *event.Event {
+		evt := &event.Event{ID: id.EventID(eventID), RoomID: roomID, Type: event.StateMember,
+			StateKey: new("@bob:example.org"),
+			Content:  event.Content{Parsed: &event.MemberEventContent{Membership: membership}}}
+		if prev != "" {
+			evt.Unsigned.PrevContent = &event.Content{Parsed: &event.MemberEventContent{Membership: prev}}
+		}
+		return evt
+	}
+	for _, v2 := range []bool{false, true} {
+		c := testClient(t)
+		withMachine(t, c)
+		store := c.mach.StateStore.(mautrix.StateStore)
+		c.cli.StateStore = store
+		if err := store.SetEncryptionEvent(ctx, roomID, &event.EncryptionEventContent{Algorithm: id.AlgorithmMegolmV1}); err != nil {
+			t.Fatal(err)
+		}
+		var feed func(*event.Event)
+		if v2 { // As the crypto helper hooks into the syncer
+			c.setupSyncer()
+			syncer := c.cli.Syncer.(v2Syncer)
+			syncer.OnEventType(event.StateMember, c.mach.HandleMemberEvent)
+			syncer.OnEvent(c.cli.StateStoreSyncHandler)
+			feed = func(evt *event.Event) { syncer.Dispatch(ctx, evt) }
+		} else {
+			feed = func(evt *event.Event) { c.processCrypto(ctx, &ssResponse{}, []*event.Event{evt}) }
+		}
+		rotates := func(evt *event.Event) bool {
+			err := c.mach.CryptoStore.AddOutboundGroupSession(ctx, &crypto.OutboundGroupSession{RoomID: roomID})
+			if err != nil {
+				t.Fatal(err)
+			}
+			feed(evt)
+			sess, err := c.mach.CryptoStore.GetOutboundGroupSession(ctx, roomID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return sess == nil
+		}
+		for i, step := range []struct {
+			id               string
+			membership, prev event.Membership
+			rotate           bool
+		}{
+			{"$join", "join", "", true},
+			{"$join", "join", "", false}, // Sent again
+			{"$name", "join", "join", false},
+			{"$leave", "leave", "join", true},
+			{"$leave", "leave", "", false},
+			{"$rejoin", "join", "", true},
+			{"$other", "join", "", true}, // Left and rejoined unseen
+			{"$ban", "ban", "", true},
+			{"$other", "join", "", true}, // State reset to an earlier event
+			{"$kick", "leave", "", true},
+			{"$invite", "invite", "", true},
+			{"", "join", "", true},
+			{"", "join", "", true}, // Without an ID nothing is known to be the same
+		} {
+			if got := rotates(member(step.id, step.membership, step.prev)); got != step.rotate {
+				t.Errorf("v2=%v step %d %s %s: rotated %v, want %v", v2, i, step.id, step.membership, got, step.rotate)
+			}
+		}
+	}
+}
