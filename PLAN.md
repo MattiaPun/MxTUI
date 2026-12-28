@@ -568,3 +568,26 @@ Fourteen features in three batches. Each one is a commit with its tests, its REA
 - Left out: creating polls, upgrading rooms, room avatars, inviting by link.
 
 **Testing**: unit tests per feature, then a review of the whole diff, then a run against the local Tuwunel with two accounts, in plain and encrypted rooms.
+
+---
+
+## 14. Phase 8: chat comforts
+
+Six features, in this order. Each one is a commit with its tests, its README lines and its keys in `config.toml`. No new dependencies.
+
+| # | Feature | Behaviour |
+|---|---|---|
+| 1 | Text commands | `/tableflip`, `/unflip` and `/lenny` work like `/shrug`, with optional text before the face. `/spoiler <text>` sends the text hidden. |
+| 2 | Own avatar | `/avatar <path>` uploads a picture and sets it as the profile picture. Only images. The upload is not encrypted, because a profile picture is public. |
+| 3 | Emoji suggestions | After `:` and two characters, a short list shows above the composer. `up` and `down` select, `tab` or `enter` inserts, `esc` closes the list and stays in the composer. Exact and prefix matches come first. |
+| 4 | Who reacted | `W` on a message lists each reaction with the names of its senders. |
+| 5 | Forward | `F` on a message opens a room picker with a filter. The copy has no reply, thread or mention data. Files are not uploaded again. Polls and state lines cannot be forwarded. |
+| 6 | Create polls | `/poll Question? \| Answer \| Answer` sends a poll: one vote each, votes visible. It needs 2 to 20 answers. In the poll popup, the author can end the poll. |
+
+**Decisions**
+- Forwarding from an encrypted room to an unencrypted one asks first: the server can then read the message, and for a file it also gets the key.
+- The emoji list appears in the composer only. `tab` completion elsewhere stays as it is.
+- Poll options (several votes, hidden results) are left out until someone needs them.
+- Poll creation leaves the v1 non-goals of section 1.
+
+**Testing**: unit tests per feature, then a review of the whole diff, then a run against the local Tuwunel with two accounts, in plain and encrypted rooms. Check one forwarded message and one poll in Element.
