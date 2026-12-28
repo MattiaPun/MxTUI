@@ -100,6 +100,7 @@ Only one instance can run at a time, because two processes sharing one encryptio
 | `i` | Write a message |
 | `R` / `e` | Reply to / edit the selected message |
 | `r` | React (pick `1`-`9` or type an emoji or `:shortcode:`; again removes it) |
+| `W` | Who reacted: each reaction of the selected message with the names |
 | `d` | Delete the selected message (`r` in the popup adds a reason that everyone sees) |
 | `!` | Report the selected message to the admins of your server |
 | `t` | Open the thread of the selected message, or start one |

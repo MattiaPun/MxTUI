@@ -141,6 +141,10 @@ func (m model) roomPopup() string {
 		}
 		hints = []string{"[up/down] Select", "[enter] Set", "[esc] Cancel"}
 
+	case ropReactions:
+		title = "Reactions"
+		hints = []string{"[up/down] Scroll", "[esc] Close"}
+
 	case ropLinks:
 		title = "Open a link"
 		hints = []string{"[up/down] Select", "[enter] Open", "[esc] Cancel"}
@@ -192,6 +196,12 @@ func (m model) roomPopup() string {
 		// Lines around the answers: title, three blanks, the question and the hints
 		rows := m.popupHeight() - 4 - len(question) - len(failed) - len(flow(hints, width))
 		body = append(append(question, ""), m.pollRows(width, max(rows, 1))...)
+	}
+	if s.popup == ropReactions { // Lines around them: title, and a blank on each side
+		lines := m.reactionLines(width)
+		rows := max(m.popupHeight()-3-len(flow(hints, width)), 1)
+		start := clamp(s.idx, 0, max(len(lines)-rows, 0))
+		body = lines[start:min(start+rows, len(lines))]
 	}
 	if s.popup == ropPinned {
 		// Title, a blank line below it, and the hints below another one

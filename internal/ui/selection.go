@@ -168,6 +168,16 @@ func (m model) messageKeys(key string) (tea.Model, tea.Cmd, bool) {
 		return m, m.jumpToEvent(m.openRoom, msg.ReplyTo), true
 	}
 
+	if keyMatches(key, kb.Messages.WhoReacted) {
+		if msg == nil || len(msg.Reactions) == 0 {
+			m.status = "no reactions on this message"
+			return m, nil, true
+		}
+		m.rs.open(ropReactions, m.openRoom)
+		m.rs.user, m.rs.idx = msg.ID, 0
+		return m, nil, true
+	}
+
 	selectKey := keyMatches(key, kb.Navigation.Select)
 	if msg != nil && msg.Media != nil && msg.Kind == matrix.KindMedia {
 		open := keyMatches(key, kb.Messages.OpenMedia) || selectKey && !hasThread(msg)

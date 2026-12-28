@@ -425,13 +425,18 @@ func (c *Client) Members(roomID string) []Member {
 
 // MyName is the own display name in a room.
 func (c *Client) MyName(roomID string) string {
+	return c.Name(roomID, c.cli.UserID.String())
+}
+
+// Name is the display name of a user in a room.
+func (c *Client) Name(roomID, userID string) string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if r, ok := c.rooms[id.RoomID(roomID)]; ok {
-		return r.displayName(c.cli.UserID)
+		return r.displayName(id.UserID(userID))
 	}
-	local, _, _ := c.cli.UserID.Parse()
-	return local
+	local, _, _ := id.UserID(userID).Parse()
+	return OneLine(local)
 }
 
 // EventLink is a matrix.to link to an event.

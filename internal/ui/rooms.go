@@ -29,6 +29,7 @@ const (
 	ropPinned    // Pinned messages, see pins.go
 	ropJoin      // Confirm joining a room that is not in the list, see askJoin
 	ropLinks     // Pick a link of a message, see links.go
+	ropReactions // Who reacted to a message, see reactions.go
 )
 
 // What a prompt is for.
@@ -650,6 +651,9 @@ func (m model) popupKeys(msg tea.Msg) (model, tea.Cmd) {
 
 	case ropPinned:
 		return m, m.pinnedKeys(key)
+
+	case ropReactions:
+		m.reactionKeys(key)
 
 	case ropRole:
 		return m, m.roleKeys(key)

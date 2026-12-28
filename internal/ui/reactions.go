@@ -1,0 +1,45 @@
+package ui
+
+import (
+	"slices"
+	"strings"
+
+	"github.com/MattiaPun/MxTUI/internal/config"
+	"github.com/MattiaPun/MxTUI/internal/matrix"
+)
+
+// The popup that says who reacted to a message.
+
+// reactionLines lists each reaction of the message with the names of its
+// senders. It reads the timeline, so the popup follows what sync brings.
+func (m model) reactionLines(width int) []string {
+	i := indexOf(m.timeline, m.rs.user)
+	if i < 0 || len(m.timeline[i].Reactions) == 0 {
+		return []string{subtleStyle.Render("No reactions")}
+	}
+	var lines []string
+	for _, re := range m.timeline[i].Reactions {
+		var users []string
+		for _, user := range re.Events {
+			users = append(users, user)
+		}
+		slices.Sort(users)
+		users = slices.Compact(users) // Two clients may send the same one
+		for j, user := range users {
+			users[j] = m.client.Name(m.rs.room, user)
+		}
+		lines = append(lines, wrap(matrix.OneLine(re.Key)+"  "+strings.Join(users, ", "), width)...)
+	}
+	return lines
+}
+
+func (m *model) reactionKeys(key string) {
+	s := &m.rs
+	nav := config.AppConfig.Keybinds.Navigation
+	switch {
+	case keyMatches(key, nav.Up):
+		s.idx = max(s.idx-1, 0)
+	case keyMatches(key, nav.Down):
+		s.idx = clamp(s.idx+1, 0, len(m.reactionLines(m.popupWidth(popupText)))-1)
+	}
+}
